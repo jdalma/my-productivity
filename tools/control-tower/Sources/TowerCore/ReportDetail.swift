@@ -16,6 +16,8 @@ public struct ReportDetailInput: Equatable, Sendable {
     public var ticket: String?
     public var diff: String?
     public var review: String?
+    /// Why a code landing's diff is not there: git could not give it, or the landing names no repository (R66 L2).
+    public var noDiff: String? = nil
     /// A document task's landing: it has no commit, and its format is the design doc's.
     public var document: Bool
 }
@@ -32,30 +34,39 @@ public func reportDetailFormatPath(document: Bool, home: String = homeDirectory(
 }
 
 /// The report's text: a file's content when `report` names one, the board's sentence as it is otherwise (T59#1).
-/// A path that cannot be read is a failure, not a sentence.
-func reportDetailReport(_ report: String) -> Result<String, UsageAdviceFailure> {
-    guard report.hasPrefix("/") else { return .success(report) }
-    switch readPage(report, what: "담당 보고서") {
+/// A path that cannot be read is a failure, not a sentence. `~/` is the home folder (R66 L1).
+func reportDetailReport(_ report: String, home: String = homeDirectory()) -> Result<String, UsageAdviceFailure> {
+    let path = report.hasPrefix("~/") ? home + report.dropFirst() : report
+    guard path.hasPrefix("/") else { return .success(report) }
+    switch readPage(path, what: "담당 보고서") {
     case .read(let text): return .success(text)
     case .unreadable(let why): return .failure(UsageAdviceFailure(reason: why))
     }
 }
 
-/// Gathers the four inputs (D#36). A ticket or review report that cannot be read, and a diff git cannot give, are left out.
-public func reportDetailInput(landing: TaskBoardLanding, ticketPath: String?, reviewReport: String?) -> Result<ReportDetailInput, UsageAdviceFailure> {
+/// Gathers the four inputs (D#36). A ticket or review report that cannot be read is left out; a diff git cannot give
+/// is left out with the reason, which the request says.
+public func reportDetailInput(landing: TaskBoardLanding, ticketPath: String?, reviewReport: String?,
+                              home: String = homeDirectory()) -> Result<ReportDetailInput, UsageAdviceFailure> {
     guard let report = landing.reportPath?.nonEmpty else { return .failure(UsageAdviceFailure(reason: "이 제출에는 담당 보고서가 없습니다.")) }
     func page(_ path: String?) -> String? {
         guard let path = path?.nonEmpty, case .read(let text) = readPage(path, what: "보고서") else { return nil }
         return text
     }
     let document = landing.commit.isEmpty
-    var diff: String?
-    if !document, let repo = landing.repo, let base = landing.baseCommit,
-       let r = try? git(.diff, ["--no-color", "--no-ext-diff", "--end-of-options", base, landing.commit], in: repo), r.status == 0 {
-        diff = r.stdout.nonEmpty
+    var diff: String?, noDiff: String?
+    if !document {
+        if let repo = landing.repo, let base = landing.baseCommit {
+            let r = try? git(.diff, ["--no-color", "--no-ext-diff", "--end-of-options", base, landing.commit], in: repo)
+            if let r, r.status == 0 { diff = r.stdout.nonEmpty } else {
+                noDiff = "\(repo)에서 git diff \(base) \(landing.commit)이 실패했다" + (r.map { ": " + $0.stderr.prefix(200) } ?? ".")
+            }
+        } else {
+            noDiff = "제출 기록에 저장소나 기준 커밋이 없다."
+        }
     }
-    return reportDetailReport(report).map {
-        ReportDetailInput(report: $0, ticket: page(ticketPath), diff: diff, review: page(reviewReport), document: document)
+    return reportDetailReport(report, home: home).map {
+        ReportDetailInput(report: $0, ticket: page(ticketPath), diff: diff, review: page(reviewReport), noDiff: noDiff, document: document)
     }
 }
 
@@ -74,6 +85,7 @@ public func reportDetailRequest(_ input: ReportDetailInput, level: ReportDetailL
     ]
     if let t = input.ticket { parts.append("# 티켓\n\n" + t) }
     if let d = input.diff { parts.append("# diff\n\n```diff\n" + d + "\n```") }
+    if let why = input.noDiff { parts.append("# diff\n\ndiff를 읽지 못했다: \(why)\ndiff가 근거인 칸은 빼고, 글 끝에 diff 없이 썼다고 적어라.") }
     if let r = input.review { parts.append("# 리뷰 보고서\n\n" + r) }
     return parts.joined(separator: "\n\n") + "\n"
 }
@@ -102,7 +114,7 @@ public func reportDetail(team: String, landing: TaskBoardLanding, ticketPath: St
     }
     if FileManager.default.fileExists(atPath: path) { return .success(path) }
     let input: ReportDetailInput
-    switch reportDetailInput(landing: landing, ticketPath: ticketPath, reviewReport: reviewReport) {
+    switch reportDetailInput(landing: landing, ticketPath: ticketPath, reviewReport: reviewReport, home: home) {
     case .success(let i): input = i
     case .failure(let f): return .failure(f)
     }

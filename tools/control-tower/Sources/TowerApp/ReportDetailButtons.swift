@@ -24,10 +24,11 @@ final class ReportDetails {
         self.home = home
     }
 
-    static func key(_ landing: String, _ level: ReportDetailLevel) -> String { "\(landing)|\(level.rawValue)" }
+    /// A landing id is a team's own: another team's board has its T1#1 too (R66 S1).
+    static func key(_ team: String, _ landing: String, _ level: ReportDetailLevel) -> String { "\(team)|\(landing)|\(level.rawValue)" }
 
     func convert(team: String, landing: TaskBoardLanding, ticketPath: String?, reviewReport: String?, level: ReportDetailLevel) async {
-        let key = Self.key(landing.id, level)
+        let key = Self.key(team, landing.id, level)
         guard !running.contains(key) else { return }
         running.insert(key)
         failures[key] = nil
@@ -62,7 +63,7 @@ struct ReportDetailButtons: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 ForEach(ReportDetailLevel.allCases, id: \.self) { level in
-                    let going = runs.running.contains(ReportDetails.key(landing.id, level))
+                    let going = runs.running.contains(ReportDetails.key(team, landing.id, level))
                     Button {
                         Task { await runs.convert(team: team, landing: landing, ticketPath: ticketPath, reviewReport: reviewReport, level: level) }
                     } label: {
@@ -77,7 +78,7 @@ struct ReportDetailButtons: View {
                 }
             }
             ForEach(ReportDetailLevel.allCases, id: \.self) { level in
-                let key = ReportDetails.key(landing.id, level)
+                let key = ReportDetails.key(team, landing.id, level)
                 if let why = runs.failures[key] {
                     Text("\(level.rawValue) 실패: \(why)").scaledFont(.callout).foregroundStyle(TaskColor.red).textSelection(.enabled)
                 } else if let path = runs.kept[key] {

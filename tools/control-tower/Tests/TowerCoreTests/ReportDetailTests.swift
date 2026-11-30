@@ -112,3 +112,18 @@ private func landing(id: String = "T9#1", repo: String? = nil, commit: String = 
     for flag in ["--safe-mode", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"] { #expect(a.contains(flag)) }
     #expect(a.filter { $0 == "--system-prompt" }.count == 1)
 }
+
+@Test func aReportPathUnderTheHomeFolderIsRead() throws {
+    let home = try folder()
+    try put("# 간단히", home + "/r.md")
+    #expect(try reportDetailReport("~/r.md", home: home).get() == "# 간단히")
+}
+
+@Test func aCodeLandingWithoutItsDiffSaysSoInTheRequest() throws {
+    let input = try reportDetailInput(landing: landing(commit: "abc", report: "고쳤다."), ticketPath: nil, reviewReport: nil).get()
+    #expect(input.diff == nil && input.noDiff == "제출 기록에 저장소나 기준 커밋이 없다.")
+    let dir = try folder()
+    let failed = try reportDetailInput(landing: landing(repo: dir, commit: "abc", base: "def", report: "고쳤다."), ticketPath: nil, reviewReport: nil).get()
+    #expect(failed.noDiff?.hasPrefix("\(dir)에서 git diff def abc이 실패했다") == true)
+    #expect(reportDetailRequest(input, level: .detailed, format: "F").contains("# diff\n\ndiff를 읽지 못했다: 제출 기록에 저장소나 기준 커밋이 없다."))
+}

@@ -784,6 +784,14 @@ private struct TaskDetailBody: View {
                 if let p = l.reportPath?.nonEmptyText {
                     GridRow { factName("담당 보고서"); path(p, what: "담당 보고서") }
                 }
+                if l.reportPath?.nonEmptyText != nil {
+                    let verdict = d.cards.first { $0.landing.id == l.id }?.verdicts.last?.verdict
+                    GridRow {
+                        factName("보고서 바꾸기")
+                        ReportDetailButtons(team: team, landing: l, ticketPath: d.task.ticketPath,
+                                            reviewReport: (verdict?.reportPath ?? l.reviewReportPath)?.nonEmptyText)
+                    }
+                }
                 if l.deployed { GridRow { factName("설치"); Text("설치됨").scaledFont(.callout).foregroundStyle(TaskColor.green) } }
                 if !l.leftOut.isEmpty {
                     GridRow {

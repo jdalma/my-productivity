@@ -168,13 +168,13 @@ function boardGuidance(teamName, workerName, workerRole, solo) {
         ...decisionGuidance(api),
         `- Leave progress on the board each time you finish one of the ticket's numbered items, and when you have been on one item for more than 30 minutes or are stuck: ${api('board-progress', { id: '<task>', item: 1, note: '<what you did, what is left>', done: false })}. item is the item's number in the ticket's What list (0 for work outside it). Write the note as sentences a person can follow, not only a commit hash or a path.`,
         `- After a context compaction, find your tasks again: board-inbox without "since" lists them, and ${api('board-status', { task: '<task>' })} shows one with its progress and verdicts.`,
-        '- Never run a my-team of another version than the installed one (a branch you work on or review) on a running team\'s board. Try it on a copy of the state root in a temporary folder: set `MY_TEAM_STATE_ROOT_BASE` to that folder AND change `state_root` (an absolute path) and `session_name` in the copied manifest.json to the copy\'s own.',
+        '- Never run a my-team of another version than the installed one (a branch you work on or review) on a running team\'s board. Try it on a copy of the state root in a temporary folder: set `MY_TEAM_STATE_ROOT_BASE` to that folder AND change `state_root` in the copied manifest.json to the copy\'s own folder (it is an absolute path) and `session_name` to one no tmux session has.',
     ];
     if (!(solo && workerRole === 'orchestrator')) lines.push(
         '',
         'As a reviewer (the board names you on a task):',
         `- Take review requests from ${api('board-review-queue', {})}; each row carries the ticket, constraints, commits, focus and open findings.`,
-        '- Before you judge a landing, read "Reviewing a landing" in the `my-team` skill (`/workflow:my-team`): sub-agents, and reruns on a copy (`review-copy`), never in a working tree.',
+        '- Before you judge a landing, read "Reviewing a landing" in the `my-team` skill (`/workflow:my-team`): sub-agents, and reruns on a copy (`review-copy`), never in a working tree. Without skills, read it in `~/.claude/plugins/cache/my-claude-plugin/workflow/<commit>/skills/my-team/SKILL.md` (the `<commit>` folder without `.orphaned_at`).',
         `- Judge with ${api('board-verdict', { landing: '<task#n>', verdict: 'approve|changes|hold', verified_commit: '<commit>', report: '<review report path>', rerun: { cmd: '<command>', result: '<result>', counts: {}, failures: [], excused: [] }, findings: [] })}; verdict is approve, changes or hold. Give each finding a code, severity and a repro command: \`{"code":"M1","severity":"must|should|low","summary":"…","repro":"…"}\`.`,
         '- A document task\'s landing has no commit (`commit` is `""`): read its `report_path` against the ticket, and leave `verified_commit` out of the verdict.',
         '- The review report path is yours to choose; a landing may suggest one (`review_report_path`), and `report` may then be left out.',

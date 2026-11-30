@@ -39,6 +39,8 @@ test('a worker of a board team: inbox on a board notice (kind board), take, land
     assert.match(text, /code, severity and a repro command/);
     // B9 (T55): the reviewer's procedure is read when reviewing, in the my-team skill
     assert.match(text, /Before you judge a landing, read "Reviewing a landing" in the `my-team` skill[^\n]*`review-copy`[^\n]*never in a working tree/);
+    // T63 (R57 L2, D#34): a reviewer that cannot load skills finds the skill file in the plugin cache
+    assert.match(text, /~\/\.claude\/plugins\/cache\/my-claude-plugin\/workflow\/<commit>\/skills\/my-team\/SKILL\.md[^\n]*`\.orphaned_at`/);
     assert.doesNotMatch(text, /mktemp|git archive/);
     assert.doesNotMatch(text, /board-add/, 'adding tasks is pm\'s');
     // T43 (D15, D16): how to run a command is said once; team_name and the worker come from MY_TEAM_WORKER
@@ -186,6 +188,8 @@ test('T159: every worker is told not to run another my-team version on a running
     for (const role of ['worker', 'orchestrator']) {
         const text = overlay('dev', role, { board: { store: 'sqlite' } });
         assert.match(text, /Never run a my-team of another version[^\n]*running team's board[^\n]*MY_TEAM_STATE_ROOT_BASE[^\n]*AND change `state_root`[^\n]*and `session_name`/);
+        // T63 (R57 L1): the copy's session_name names no tmux session, the words of compose.js's refusal
+        assert.match(text, /`session_name` to one no tmux session has/);
         // A6, D17 (T55): a migrating write is refused while the team runs (read-no-migrate.test.js); said once
         assert.equal(text.match(/running team's board/g).length, 1);
     }

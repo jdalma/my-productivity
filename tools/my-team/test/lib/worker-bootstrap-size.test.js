@@ -29,14 +29,16 @@ const render = (workerName, workerRole, extra = {}) => Buffer.byteLength(generat
 // (pm+board 29,607 -> 27,645, dev+board 19,610 -> 18,581): each bound is now the next 500 above its size with 150 to spare.
 // T55 moved what a tool now says or refuses out of the text, the reviewer's procedure into the my-team skill, and said
 // repeated rules once (pm+board 27,872 -> 25,391, dev+board 18,780 -> 17,250): each bound went down by what its render lost.
+// T63 named the copy's session_name rule and the skill file path for a CLI without skills (pm+board 25,591, solo dev
+// 19,054): both bounds rose to keep about 150 to spare.
 const COMBOS = {
     peer: [12_029, () => render('solo', null)],
     'peer+board': [20_731, () => render('solo', null, { board })],
     worker: [13_029, () => render('dev', 'worker')],
     'worker+board': [17_470, () => render('dev', 'worker', { board })],
     orchestrator: [17_529, () => render('pm', 'orchestrator')],
-    'orchestrator+board': [25_519, () => render('pm', 'orchestrator', { board })],
-    'solo dev': [19_023, () => render('pm', 'orchestrator', { board, solo: true })],
+    'orchestrator+board': [25_750, () => render('pm', 'orchestrator', { board })],
+    'solo dev': [19_200, () => render('pm', 'orchestrator', { board, solo: true })],
     'solo reviewer': [17_470, () => render('dev', 'worker', { board, solo: true })],
 };
 

@@ -54,12 +54,13 @@ function checkDetail(v, name) {
 }
 /**
  * Whether an excuse `n` covers the failure `f` (T62): the whole name is the same, or `n` is the failure's file.
- * A failure's file is its name up to the first space or ':' ("test/a.test.js: case", "a.test.js > case"), and
- * `n` names it as written or by its last path parts ("a.test.js" covers "test/a.test.js").
+ * A failure's file is its name up to the first space or ':' ("test/a.test.js: case", "a.test.js > case") when
+ * that part ends in an extension (T65: "deploy installs …" has no file), and `n` names it as written or by its
+ * last path parts ("a.test.js" covers "test/a.test.js").
  */
 const excuses = (n, f) => {
     const file = f.split(/[\s:]/)[0];
-    return f === n || file === n || file.endsWith(`/${n}`);
+    return f === n || (/\.\w+$/.test(file) && (file === n || file.endsWith(`/${n}`)));
 };
 /** Failures counted and not named cannot be compared with anyone's (T53). */
 const unnamedWarning = (d, name) => (d?.counts?.fail > 0 && !d.failures?.length

@@ -1402,15 +1402,15 @@ both('a verdict keeps its structured rerun and warns of failures the landing did
     assert.deepEqual(plain.rerun_detail.failures, rerun.failures);
 });
 
-both('a verdict excuses a failure by its whole name or by its file, not by a piece of it (T62, R54 L1)', async (setup) => {
+both('a verdict excuses a failure by its whole name or by its file, not by a piece of it nor by a first word (T62, R54 L1, T65 R63 L1)', async (setup) => {
     const b = await setup();
     await taskIn(b, 'doing');
     await b.as('core').land(land('T1', H('1'), { check: { cmd: 'npm test', result: 'r', failures: [] } }));
     const rerun = {
         cmd: 'npm test', result: 'r',
-        failures: ['bar.test.js > a case', 'flaky: a', 'test/scripts/deploy.test.js: deploy', 'mydeploy.test.js: x', 'deploy.test.jsx: y'],
-        excused: ['a', 'flaky: a', 'deploy.test.js'].map((name) => ({ name, why: 'w' })),
+        failures: ['bar.test.js > a case', 'flaky: a', 'test/scripts/deploy.test.js: deploy', 'mydeploy.test.js: x', 'deploy.test.jsx: y', 'deploy installs the commit'],
+        excused: ['a', 'flaky: a', 'deploy.test.js', 'deploy'].map((name) => ({ name, why: 'w' })),
     };
     const r = await b.as('rv').verdict(judge('T1#1', H('1'), 'hold', { rerun }));
-    assert.deepEqual(r.warnings, ['failures the landing did not name: bar.test.js > a case, mydeploy.test.js: x, deploy.test.jsx: y']);
+    assert.deepEqual(r.warnings, ['failures the landing did not name: bar.test.js > a case, mydeploy.test.js: x, deploy.test.jsx: y, deploy installs the commit']);
 });

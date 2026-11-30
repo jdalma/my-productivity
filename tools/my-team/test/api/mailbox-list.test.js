@@ -14,7 +14,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync } from 'fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readdirSync, rmSync, chmodSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -339,6 +339,43 @@ test('mailbox-list returns the live team roster from the manifest on every call'
             { name: 'newbie', agent_type: 'codex', role: 'worker', description: 'joined late' },
         ]);
     } finally {
+        cleanup(ctx);
+    }
+});
+
+test('mailbox-list fails on an unreadable mailbox, naming the file and the error code (T61)', async () => {
+    const ctx = setupTeam({ mailbox: { schema_version: MAILBOX_SCHEMA_VERSION, worker: 'alice', sent_pending: {},
+        inbox: { m1: { message_id: 'm1', from_worker: 'bob', body: 'a', created_at: '2026-01-01T00:00:00Z' } } } });
+    const file = join(ctx.stateRoot, 'mailbox', 'alice.json');
+    chmodSync(file, 0o000);
+    try {
+        await assert.rejects(() => runApiMailboxList({ team_name: ctx.teamName, worker: ctx.worker }), (err) => {
+            assert.ok(err.message.includes(file), err.message);
+            assert.match(err.message, /EACCES/);
+            return true;
+        });
+    } finally {
+        chmodSync(file, 0o600);
+        cleanup(ctx);
+    }
+});
+
+test('a spool message to an unreadable mailbox leaves the mailbox file as it was (T61)', async () => {
+    const ctx = setupTeam({
+        mailbox: { schema_version: MAILBOX_SCHEMA_VERSION, worker: 'alice', sent_pending: {},
+            inbox: { m1: { message_id: 'm1', from_worker: 'bob', body: 'a', created_at: '2026-01-01T00:00:00Z' } } },
+        spool: [{ message_id: 's-1', from_worker: 'bob', to_worker: 'alice', body: 'hi', reply_to: null, kind: 'notice', created_at: '2026-01-02T00:00:00Z' }],
+    });
+    const file = join(ctx.stateRoot, 'mailbox', 'alice.json');
+    const before = readFileSync(file, 'utf-8');
+    chmodSync(file, 0o000);
+    try {
+        await assert.rejects(() => runApiMailboxList({ team_name: ctx.teamName, worker: ctx.worker }));
+        chmodSync(file, 0o600);
+        assert.equal(readFileSync(file, 'utf-8'), before);
+        assert.deepEqual(spoolFiles(ctx), ['s-1.json']);
+    } finally {
+        chmodSync(file, 0o600);
         cleanup(ctx);
     }
 });

@@ -94,7 +94,7 @@ function emptyMailbox(workerName) {
 }
 
 /**
- * Read a mailbox file. Missing file → empty mailbox.
+ * Read a mailbox file. Missing file → empty mailbox; any other read error throws (T61).
  * Another schema_version (or none): with no message left in it, an empty mailbox (its old
  * sent_pending is dropped, one stderr line says so) that the next write saves as the current
  * schema; with messages left, throw: there is no migration, someone has to read them first (T59).
@@ -107,8 +107,11 @@ function readMailboxAt(canonicalPath, workerName) {
     let raw;
     try {
         raw = readFileSync(canonicalPath, 'utf-8');
-    } catch {
-        return emptyMailbox(workerName);
+    } catch (err) {
+        if (err.code === 'ENOENT') return emptyMailbox(workerName);
+        // Any other error must stop the caller: an empty mailbox here would hide the unread
+        // messages, and the next write (spool absorption) would overwrite them (T61).
+        throw new Error(`Cannot read mailbox at ${canonicalPath}: ${err.code ?? err.message}`, { cause: err });
     }
     let parsed;
     try {

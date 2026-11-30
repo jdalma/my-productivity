@@ -52,6 +52,15 @@ function checkDetail(v, name) {
         excused: excused.map((e) => ({ name: text(e?.name, `${name}.excused name`), why: text(e?.why, `${name}.excused why`) })),
     };
 }
+/**
+ * Whether an excuse `n` covers the failure `f` (T62): the whole name is the same, or `n` is the failure's file.
+ * A failure's file is its name up to the first space or ':' ("test/a.test.js: case", "a.test.js > case"), and
+ * `n` names it as written or by its last path parts ("a.test.js" covers "test/a.test.js").
+ */
+const excuses = (n, f) => {
+    const file = f.split(/[\s:]/)[0];
+    return f === n || file === n || file.endsWith(`/${n}`);
+};
 /** Failures counted and not named cannot be compared with anyone's (T53). */
 const unnamedWarning = (d, name) => (d?.counts?.fail > 0 && !d.failures?.length
     ? `${name}.counts says fail ${d.counts.fail} but ${name}.failures names none: name the failing tests, so the board can compare them`
@@ -552,10 +561,10 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
             const rerun = { cmd: text(input.rerun?.cmd, 'rerun.cmd'), result: text(input.rerun?.result, 'rerun.result') };
             const rerunData = checkDetail(input.rerun, 'rerun');
             // what failed here and the landing neither named nor excused (T53): a name is compared as it is written,
-            // an excuse covers every failure whose name holds its `name` (a file, for all its tests)
+            // an excuse covers the failure of that name or every failure of that file (excuses, T62)
             const told = landing.check_detail;
             const excusedNames = [...(told?.excused ?? []), ...(rerunData?.excused ?? [])].map((e) => e.name);
-            const unseen = told ? (rerunData?.failures ?? []).filter((f) => !told.failures?.includes(f) && !excusedNames.some((n) => f.includes(n))) : [];
+            const unseen = told ? (rerunData?.failures ?? []).filter((f) => !told.failures?.includes(f) && !excusedNames.some((n) => excuses(n, f))) : [];
             const raised = input.findings ?? [];
             if (!Array.isArray(raised)) fail('invalid', 'findings must be a list');
             const reopen = texts(input.reopen ?? [], 'reopen');

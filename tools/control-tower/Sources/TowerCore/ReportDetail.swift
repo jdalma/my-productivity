@@ -1,12 +1,11 @@
 import Foundation
 
-// A landing's report written again at a longer step (T66, D#35, D#36): a worker lands `간단히`, and the detail's
-// `자세히` and `아주 자세히` buttons have the fixed `claude` call (UsageAdvice.swift) write the longer one from the
+// A landing's report written again at a longer step (T66, D#35, D#36; T67, D#37): a worker lands `자세히`, and the
+// detail's `아주 자세히` button has the fixed `claude` call (UsageAdvice.swift) write the longer one from the
 // report, the ticket, the landing's diff and its review report, in the into format's cells. What it writes is kept
 // in the team's docs folder; the board and the report it was written from are only read.
 
 public enum ReportDetailLevel: String, CaseIterable, Sendable {
-    case detailed = "자세히"
     case full = "아주 자세히"
 }
 

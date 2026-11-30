@@ -26,8 +26,8 @@ private func landing(id: String = "T9#1", repo: String? = nil, commit: String = 
 }
 
 @Test func theKeptFileIsUnderTheTeamsDocsByLandingAndStep() {
-    #expect(reportDetailPath(team: "my-team", landing: "T61#1", level: .detailed, base: "/s/teams")
-        == "/s/docs/my-team/reports/detail/T61#1-자세히.md")
+    // D#37: the step is the one button's
+    #expect(ReportDetailLevel.allCases == [.full])
     #expect(reportDetailPath(team: "my-team", landing: "T61#1", level: .full, base: "/s/teams")
         == "/s/docs/my-team/reports/detail/T61#1-아주 자세히.md")
     #expect(reportDetailPath(team: "../x", landing: "T61#1", level: .full, base: "/s/teams") == nil)
@@ -46,10 +46,10 @@ private func landing(id: String = "T9#1", repo: String? = nil, commit: String = 
 @Test func aSentenceReportIsTakenAsItIsAndMissingInputsAreLeftOut() throws {
     let input = try reportDetailInput(landing: landing(report: "버튼을 더했다."), ticketPath: "/no/such/ticket.md", reviewReport: nil).get()
     #expect(input == ReportDetailInput(report: "버튼을 더했다.", ticket: nil, diff: nil, review: nil, document: true))
-    let request = reportDetailRequest(input, level: .detailed, format: "FORMAT")
+    let request = reportDetailRequest(input, level: .full, format: "FORMAT")
     #expect(request.contains("# 포맷\n\nFORMAT") && request.contains("# 담당 보고서\n\n버튼을 더했다."))
     #expect(!request.contains("# 티켓") && !request.contains("# diff") && !request.contains("# 리뷰 보고서"))
-    #expect(request.contains("`자세히` 단계"))
+    #expect(request.contains("`아주 자세히` 단계"))
 }
 
 @Test func aReportPathThatCannotBeReadIsAFailureAndNoReportIsOne() throws {
@@ -97,12 +97,12 @@ private func landing(id: String = "T9#1", repo: String? = nil, commit: String = 
     let base = dir + "/teams", home = dir + "/home"
     try put("PR FORMAT", home + "/.claude/skills/into/formats/pr.md")
     let l = try landing(commit: "abc", report: "고쳤다.")
-    let result = reportDetail(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .detailed, base: base, home: home) { request in
+    let result = reportDetail(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .full, base: base, home: home) { request in
         #expect(request.contains("PR FORMAT"))
         return .failure(UsageAdviceFailure(reason: "limit"))
     }
     #expect(result == .failure(UsageAdviceFailure(reason: "limit")))
-    #expect(!FileManager.default.fileExists(atPath: dir + "/docs/t/reports/detail/T9#1-자세히.md"))
+    #expect(!FileManager.default.fileExists(atPath: dir + "/docs/t/reports/detail/T9#1-아주 자세히.md"))
 }
 
 @Test func theCallIsUsageAdvicesWithoutToolsOrTranscript() {
@@ -125,5 +125,5 @@ private func landing(id: String = "T9#1", repo: String? = nil, commit: String = 
     let dir = try folder()
     let failed = try reportDetailInput(landing: landing(repo: dir, commit: "abc", base: "def", report: "고쳤다."), ticketPath: nil, reviewReport: nil).get()
     #expect(failed.noDiff?.hasPrefix("\(dir)에서 git diff def abc이 실패했다") == true)
-    #expect(reportDetailRequest(input, level: .detailed, format: "F").contains("# diff\n\ndiff를 읽지 못했다: 제출 기록에 저장소나 기준 커밋이 없다."))
+    #expect(reportDetailRequest(input, level: .full, format: "F").contains("# diff\n\ndiff를 읽지 못했다: 제출 기록에 저장소나 기준 커밋이 없다."))
 }

@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 import TowerCore
 
-// The `자세히` and `아주 자세히` buttons beside a submission's report (T66, D#35): the first press has `claude` write
+// The `아주 자세히` button beside a submission's report (T66, D#35; T67, D#37 left only this one): the first press has `claude` write
 // the report again at that step and keeps it; a later press shows the kept file.
 
 /// The runs going and the last failure of each, for every detail on screen: a press while its run goes does nothing.

@@ -84,8 +84,10 @@ Notes on the inputs:
   kept on the landing. All three are `null` on rows written before schema 7.
 - `board-verdict` compares the two when both name their failures: a failure of the rerun that the landing's
   `failures` does not hold, as it is written, and that no `excused` of either side covers, is a warning
-  (`failures the landing did not name: …`). An excuse covers every failure whose name holds its `name`, so a
-  file name excuses all its tests. The verdict is recorded either way.
+  (`failures the landing did not name: …`). An excused name covers the failure of that name, or every failure
+  of that file, when the failure's name starts with one: the part before the first space or `:`, ending in an
+  extension (`a.test.js` covers `test/a.test.js: case`; `deploy` does not cover `deploy installs the commit`).
+  The verdict is recorded either way.
 - `board-status` without `task` gives `repeated_failures`, `[{name, count, landings}]`, most often first: each
   name in 3 landings or more, in the `failures` or the `excused` of the landing's check or of a rerun of it (a name
   in both counts once for that landing). It is a flaky test or a standing excuse that wants a task of its own. The field is left out when there is none.

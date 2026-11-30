@@ -52,3 +52,17 @@ private func landing() throws -> TaskBoardLanding {
     #expect(runs.kept[ReportDetails.key("a", "T9#1", .full)] == dir + "/docs/a/reports/detail/T9#1-아주 자세히.md")
     #expect(runs.kept[ReportDetails.key("b", "T9#1", .full)] == dir + "/docs/b/reports/detail/T9#1-아주 자세히.md")
 }
+
+@MainActor @Test func theTicketsRunIsItsOwnAndAKeptFileIsGivenAgain() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "tower-detail-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: dir + "/docs/formats", withIntermediateDirectories: true)
+    try Data("FORMAT".utf8).write(to: URL(fileURLWithPath: dir + "/docs/formats/ticket.md"))
+    try Data("# T9".utf8).write(to: URL(fileURLWithPath: dir + "/T9.md"))
+    let runs = ReportDetails(run: { _ in .success("긴 티켓") }, base: dir + "/teams", home: dir + "/home")
+    await runs.convertTicket(team: "t", task: "T9", ticketPath: dir + "/T9.md", goalPaths: [])
+    let key = ReportDetails.ticketKey("t", "T9")
+    #expect(runs.kept[key] == dir + "/docs/t/tickets/detail/T9-아주 자세히.md")
+    let first = try #require(runs.keptAt[key])
+    await runs.convertTicket(team: "t", task: "T9", ticketPath: dir + "/T9.md", goalPaths: [])
+    #expect(try #require(runs.keptAt[key]) > first)
+}

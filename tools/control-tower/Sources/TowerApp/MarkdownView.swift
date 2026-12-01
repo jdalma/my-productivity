@@ -40,6 +40,7 @@ struct CheckBoxMark: View {
 struct MarkdownView: View {
     /// A long text is split by `markdownBlocks` off the main thread (R53 L2).
     let blocks: [MarkdownBlock]
+    @Environment(\.boardIds) private var ids
 
     init(blocks: [MarkdownBlock]) { self.blocks = blocks }
 
@@ -119,7 +120,7 @@ struct MarkdownView: View {
     }
 
     private func inline(_ s: String) -> some View {
-        Text(inlineMarkdown(s)).fixedSize(horizontal: false, vertical: true)
+        Text(boardMarkdown(s, ids)).fixedSize(horizontal: false, vertical: true)
     }
 
     private func cell(_ s: String, weight: Font.Weight) -> some View {

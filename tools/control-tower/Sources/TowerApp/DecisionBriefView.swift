@@ -9,6 +9,7 @@ struct DecisionBriefView: View {
     let now: Date
     /// Off where the properties above already say who asked and when.
     var showsAsked = true
+    @Environment(\.boardIds) private var ids
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -78,7 +79,7 @@ struct DecisionBriefView: View {
     /// One line with its inline marks read; the parts that run to paragraphs and lists are drawn by `MarkdownView`
     /// (T155). The question is never either (H7).
     private func line(_ s: String) -> some View {
-        Text(inlineMarkdown(s)).scaledFont(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        Text(boardMarkdown(s, ids)).scaledFont(.body).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
     }
 }
 

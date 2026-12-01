@@ -41,14 +41,19 @@ private func found(_ text: String) -> [String] { boardIdSpans(in: text, known: i
     let status = try decoder.decode(TaskBoardStatus.self, from: Data("""
     {"tasks":[{"id":"T61","title":"my-team: 메일함 읽기 오류","state":"done","priority":100}],"workers":[],
      "open_findings":[{"id":"R61 S1","verdict_id":"R61","task_id":"T61","severity":"should","summary":"빈 메일함","state":"open"}],
-     "recent":[],"announcements":[],
+     "recent":[{"seq":1,"at":"2026-12-01T00:00:00Z","action":"verdict","ref":"R60","detail":{"landing":"T61#1","verdict":"approve"}}],
+     "announcements":[],
      "decisions":[{"id":"D#34","tasks":[],"state":"answered","question":"스킬 경로는?"}]}
     """.utf8))
-    let index = BoardIds(status: status, team: "my-team", findings: [], goals: [("G4", "보드 편집기")])
+    let verdict = try decoder.decode(TaskBoardVerdict.self, from: Data(#"{"id":"R61a","landing_id":"T61#2","verdict":"approve"}"#.utf8))
+    let index = BoardIds(status: status, team: "my-team", findings: [], verdicts: [verdict], goals: [("G4", "보드 편집기")])
     #expect(index.titles["T61"] == "메일함 읽기 오류")
     #expect(index.titles["T61#2"] == nil)
     #expect(index.titles["R61 S1"] == "빈 메일함" && index.opens["R61 S1"] == "T61")
     #expect(index.titles["R61"] == "메일함 읽기 오류" && index.opens["R61"] == "T61")
+    // a verdict without findings: from the picked task's family, and from the board's recent events (R69 S1)
+    #expect(index.titles["R61a"] == "메일함 읽기 오류" && index.opens["R61a"] == "T61")
+    #expect(index.titles["R60"] == "메일함 읽기 오류" && index.opens["R60"] == "T61")
     #expect(index.titles["D#34"] == "스킬 경로는?" && index.opens["D#34"] == "D#34")
     #expect(index.titles["G4"] == "보드 편집기" && index.opens["G4"] == nil)
     // a submission is known by its task

@@ -21,8 +21,11 @@ public struct BoardIds: Hashable, Sendable {
         self.opens = opens
     }
 
-    /// From the board, the findings read besides its open ones (a picked task's family), and the goals' ids and titles.
-    public init(status: TaskBoardStatus, team: String, findings: [TaskBoardFinding], goals: [(id: String, title: String)]) {
+    /// From the board, the findings and verdicts read besides it (a picked task's family), and the goals' ids and
+    /// titles. A verdict is known by its findings, its family or the board's recent events: an older one of another
+    /// task with no finding is not.
+    public init(status: TaskBoardStatus, team: String, findings: [TaskBoardFinding], verdicts: [TaskBoardVerdict],
+                goals: [(id: String, title: String)]) {
         var titles: [String: String] = [:], opens: [String: String] = [:]
         for t in status.tasks {
             titles[t.id] = shownTitle(t.title, team: team)
@@ -37,6 +40,13 @@ public struct BoardIds: Hashable, Sendable {
             opens[f.id] = f.taskId
             // a verdict is named by its task
             if let v = f.verdictId { titles[v] = titles[f.taskId]; opens[v] = f.taskId }
+        }
+        // a verdict without findings is named by its landing's task too (R69 S1)
+        let landed = verdicts.map { ($0.id, $0.landingId) }
+            + status.recent.compactMap { e in e.action == "verdict" ? e.ref.flatMap { r in e.landing.map { (r, $0) } } : nil }
+        for (v, landing) in landed where titles[v] == nil {
+            let task = landingTask(landing)
+            if let title = titles[task] { titles[v] = title; opens[v] = task }
         }
         for g in goals { titles[g.id] = g.title }
         self.init(titles: titles, opens: opens)

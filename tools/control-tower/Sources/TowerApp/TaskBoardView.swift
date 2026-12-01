@@ -664,6 +664,7 @@ struct TaskBoardView: View {
     private func detail(_ s: TaskBoardStatus, line: TaskLine?, decision: BoardDecision?, now: Date) -> some View {
         detailContent(s, line: line, decision: decision, now: now)
             .environment(\.boardIds, BoardIds(status: s, team: team, findings: family?.family?.findings ?? [],
+                                              verdicts: family?.family?.verdicts ?? [],
                                               goals: goals.map { ($0.id, $0.title ?? "") }))
             .environment(\.openURL, OpenURLAction { url in
                 guard let id = boardIdOpened(url) else { return .systemAction }

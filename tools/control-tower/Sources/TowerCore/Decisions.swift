@@ -16,8 +16,10 @@ public struct BoardDecision: Decodable, Hashable, Sendable {
     public var answer: String?
     public var answeredBy: String?
     public var answeredAt: String?
+    /// The last board-decision-edit; nil when never edited or from a my-team without the field.
+    public var editedAt: String?
 
-    enum CodingKeys: String, CodingKey { case id, taskId, tasks, state, chosen, answer, answeredBy, answeredAt }
+    enum CodingKeys: String, CodingKey { case id, taskId, tasks, state, chosen, answer, answeredBy, answeredAt, editedAt }
 
     /// Never throws: a decision with a field of the wrong type keeps the rest, so one bad entry does not fail the
     /// whole board's read (R4 L2).
@@ -33,6 +35,7 @@ public struct BoardDecision: Decodable, Hashable, Sendable {
         answer = try? c?.decodeIfPresent(String.self, forKey: .answer)
         answeredBy = try? c?.decodeIfPresent(String.self, forKey: .answeredBy)
         answeredAt = try? c?.decodeIfPresent(String.self, forKey: .answeredAt)
+        editedAt = try? c?.decodeIfPresent(String.self, forKey: .editedAt)
     }
 
     /// A waiting task's question, for a board before T146 that lists no decisions.

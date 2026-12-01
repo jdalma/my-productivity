@@ -2,9 +2,9 @@ import Observation
 import SwiftUI
 import TowerCore
 
-// The `아주 자세히` button beside a submission's report and beside a ticket (T66, D#35; T67, D#37): the first press
-// has `claude` write it again at that step and keeps it; a later press shows the kept file, a ticket's only while the
-// ticket has not changed since.
+// The `아주 자세히` button beside a submission's report, a ticket and a decision (T66, D#35; T67, D#37; T68, D#39):
+// the first press has `claude` write it again at that step and keeps it; a later press shows the kept file, a
+// ticket's or a decision's only while it has not changed since.
 
 /// The runs going and the last failure of each, for every detail on screen: a press while its run goes does nothing.
 @MainActor @Observable
@@ -30,6 +30,7 @@ final class ReportDetails {
     /// A landing id is a team's own: another team's board has its T1#1 too (R66 S1).
     static func key(_ team: String, _ landing: String, _ level: ReportDetailLevel) -> String { "\(team)|\(landing)|\(level.rawValue)" }
     static func ticketKey(_ team: String, _ task: String) -> String { "\(team)|\(task)|티켓" }
+    static func decisionKey(_ team: String, _ decision: String) -> String { "\(team)|\(decision)|결정" }
 
     func convert(team: String, landing: TaskBoardLanding, ticketPath: String?, reviewReport: String?, level: ReportDetailLevel) async {
         let (run, base, home) = (run, base, home)
@@ -42,6 +43,13 @@ final class ReportDetails {
         let (run, base) = (run, base)
         await convert(Self.ticketKey(team, task)) {
             ticketDetail(team: team, task: task, ticketPath: ticketPath, goalPaths: goalPaths, base: base, run: run)
+        }
+    }
+
+    func convertDecision(team: String, decision: BoardDecision, ticketPaths: [String]) async {
+        let (run, base, home) = (run, base, home)
+        await convert(Self.decisionKey(team, decision.id)) {
+            decisionDetail(team: team, decision: decision, ticketPaths: ticketPaths, base: base, home: home, run: run)
         }
     }
 
@@ -92,6 +100,21 @@ struct TicketDetailButton: View {
     var body: some View {
         DetailButton(key: ReportDetails.ticketKey(team, task), what: "티켓") {
             await $0.convertTicket(team: team, task: task, ticketPath: ticketPath, goalPaths: goalPaths)
+        }
+    }
+}
+
+/// A decision's `아주 자세히` (T68, D#39): its fields, its refs' files and its tasks' tickets, in pm's decision format.
+struct DecisionDetailButton: View {
+    let team: String
+    let decision: BoardDecision
+    /// The board's tasks, for the tickets of the ones the decision is tied to.
+    let tasks: [TaskBoardTask]
+
+    var body: some View {
+        let tickets = decision.related.compactMap { id in tasks.first { $0.id == id }?.ticketPath?.nonEmptyText }
+        DetailButton(key: ReportDetails.decisionKey(team, decision.id), what: "결정") {
+            await $0.convertDecision(team: team, decision: decision, ticketPaths: tickets)
         }
     }
 }

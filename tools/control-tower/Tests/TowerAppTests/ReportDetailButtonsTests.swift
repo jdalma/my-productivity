@@ -66,3 +66,16 @@ private func landing() throws -> TaskBoardLanding {
     await runs.convertTicket(team: "t", task: "T9", ticketPath: dir + "/T9.md", goalPaths: [])
     #expect(try #require(runs.keptAt[key]) > first)
 }
+
+@MainActor @Test func aDecisionsRunKeepsItsFileUnderItsOwnKey() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "tower-detail-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: dir + "/docs/formats", withIntermediateDirectories: true)
+    try Data("FORMAT".utf8).write(to: URL(fileURLWithPath: dir + "/docs/formats/decision.md"))
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    let d = try decoder.decode(BoardDecision.self, from: Data(#"{"id":"D#9","tasks":["T9"],"state":"open","question":"A입니까?"}"#.utf8))
+    let runs = ReportDetails(run: { _ in .success("긴 결정") }, base: dir + "/teams", home: dir + "/home")
+    await runs.convertDecision(team: "t", decision: d, ticketPaths: [])
+    #expect(runs.kept[ReportDetails.decisionKey("t", "D#9")] == dir + "/docs/t/decisions/detail/D#9-아주 자세히.md")
+    #expect(runs.kept[ReportDetails.ticketKey("t", "D#9")] == nil)
+}

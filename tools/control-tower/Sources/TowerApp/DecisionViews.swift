@@ -131,6 +131,7 @@ struct DecisionDetailView: View {
                 }
                 Divider()
                 if !d.open { DecisionAnswerView(decision: d, now: now) }
+                DecisionDetailButton(team: team, decision: d, tasks: tasks)
                 DecisionBriefView(brief: d.brief, now: now, showsAsked: false)
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -170,14 +171,19 @@ struct DecisionAnswerView: View {
 struct TaskDecisionsView: View {
     let decisions: [BoardDecision]
     let now: Date
+    let team: String
+    let tasks: [TaskBoardTask]
 
     var body: some View {
         ForEach(decisions.filter(\.open), id: \.id) { d in
-            DecisionBriefView(brief: d.brief, now: now)
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(TaskColor.pink.opacity(TaskPanelStyle.bandOpacity), in: .rect(cornerRadius: 8))
-                .modifier(IncreasedContrastBorder(color: TaskColor.pink, radius: 8))
+            VStack(alignment: .leading, spacing: 8) {
+                DecisionBriefView(brief: d.brief, now: now)
+                DecisionDetailButton(team: team, decision: d, tasks: tasks)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(TaskColor.pink.opacity(TaskPanelStyle.bandOpacity), in: .rect(cornerRadius: 8))
+            .modifier(IncreasedContrastBorder(color: TaskColor.pink, radius: 8))
         }
     }
 }

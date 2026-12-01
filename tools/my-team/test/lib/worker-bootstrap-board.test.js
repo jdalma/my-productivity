@@ -60,6 +60,11 @@ test('a worker of a board team: inbox on a board notice (kind board), take, land
     assert.match(text, /`hold`[^\n]*cannot verify[^\n]*not `changes`/);
 });
 
+test('T71: a worker of a board team starts a task assigned to it at once, without waiting for the user or pm', () => {
+    const text = overlay('dev', 'worker', { board: { store: 'sqlite' } });
+    assert.match(text, /A task assigned to you is your signal to start[^\n]*board-take[^\n]*without waiting for the user or pm/);
+});
+
 test('every --input example is one single-quoted JSON a shell passes as is (R71 L1, T43)', () => {
     for (const [w, role] of [['pm', 'orchestrator'], ['dev', 'worker']]) {
         const text = overlay(w, role, { board: { store: 'sqlite' } });

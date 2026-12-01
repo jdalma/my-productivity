@@ -161,7 +161,7 @@ function boardGuidance(teamName, workerName, workerRole, solo) {
         '',
         'As a worker:',
         `- A message of kind \`board\` is a notice: mark it delivered and read your board — ${api('board-inbox', {})}. Pass the returned \`cursor\` as \`since\` next time. If you lose it, call board-inbox without "since": you only see items again.`,
-        `- Start a task assigned to you: ${api('board-take', { id: '<task>' })}.`,
+        `- A task assigned to you is your signal to start: ${api('board-take', { id: '<task>' })} now, without waiting for the user or pm.`,
         `- When it is done, record it: ${api('board-land', { id: '<task>', commit: '<full hash>', check: { cmd: '<command>', result: '<result>', counts: {}, failures: [], excused: [] }, focus: ['<what to look at>'], closes: [], report: '<report path>', unverified: [] })}. \`unverified\` is what you did not check ([] when none). You may suggest where the review goes with \`review_report\`; the reviewer decides. Report state on the board, never in a message body.`,
         '- A document task (its row says `"deliverable": "document"`: the result is a report, no commit) lands the same way without `commit`: `check` says what you checked the report against, `report` is its path. A task that is not marked so cannot land without a commit: ask pm to mark it.',
         '- A `changes` verdict on your task: read its findings (`board-inbox`, `board-status` with "task") and start fixing with `board-take` without waiting for pm. Close what you fixed with `closes` in your next `board-land`; a finding of another task the same work fixed can go in `closes` too, open or backlog (a backlog one becomes fixed when that landing is approved: name it again if you resubmit).',

@@ -86,11 +86,17 @@ struct RefText: View {
     let text: String
     let resolve: (FileRef) -> FileTarget?
     @Environment(\.openTargetInIde) private var openTarget
+    @Environment(\.boardIds) private var ids
+    /// The window's own: a board id's link and a web link go there (T69).
+    @Environment(\.openURL) private var outer
 
     var body: some View {
         let (shown, targets) = linked()
-        Text(shown).environment(\.openURL, OpenURLAction { url in
-            guard url.scheme == RefText.scheme, let i = Int(url.lastPathComponent), targets.indices.contains(i) else { return .systemAction }
+        Text(titledIds(shown, ids)).environment(\.openURL, OpenURLAction { url in
+            guard url.scheme == RefText.scheme, let i = Int(url.lastPathComponent), targets.indices.contains(i) else {
+                outer(url)
+                return .handled
+            }
             openTarget?(targets[i])
             return .handled
         })

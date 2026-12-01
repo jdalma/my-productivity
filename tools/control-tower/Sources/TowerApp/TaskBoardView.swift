@@ -72,12 +72,6 @@ func withParticle(_ word: String, _ afterConsonant: String, _ afterVowel: String
 /// `pm이`, `lists가`.
 func subject(_ name: String) -> String { withParticle(name, "이", "가") }
 
-/// A title without the `<team>: ` the window's own title already says (D §2.3); the full title is the tooltip.
-func shownTitle(_ title: String, team: String) -> String {
-    let prefix = team + ": "
-    return title.hasPrefix(prefix) && title.count > prefix.count ? String(title.dropFirst(prefix.count)) : title
-}
-
 /// `권장 1`: one severity and its own count, the words a line's tag and its sentence share (D §2.3).
 func severityCount(_ severity: String, _ count: Int) -> String { "\(severityText[severity] ?? severity) \(count)" }
 
@@ -666,8 +660,20 @@ struct TaskBoardView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
     }
 
-    @ViewBuilder
+    /// The detail with the board's ids titled in its texts, a press on one opening its task or decision (T69).
     private func detail(_ s: TaskBoardStatus, line: TaskLine?, decision: BoardDecision?, now: Date) -> some View {
+        detailContent(s, line: line, decision: decision, now: now)
+            .environment(\.boardIds, BoardIds(status: s, team: team, findings: family?.family?.findings ?? [],
+                                              goals: goals.map { ($0.id, $0.title ?? "") }))
+            .environment(\.openURL, OpenURLAction { url in
+                guard let id = boardIdOpened(url) else { return .systemAction }
+                pick(id)
+                return .handled
+            })
+    }
+
+    @ViewBuilder
+    private func detailContent(_ s: TaskBoardStatus, line: TaskLine?, decision: BoardDecision?, now: Date) -> some View {
         if let page = shownPage {
             DocumentPageView(title: page.title, path: page.path, folder: page.folder) { shownPage = nil }
         } else if let decision {

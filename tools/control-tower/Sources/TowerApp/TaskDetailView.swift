@@ -311,6 +311,7 @@ private struct TaskDetailBody: View {
     /// The commits on the assignee's branch since the task's start commit; nil when there is no way to read them.
     @State private var commits: [CommitLine]?
     @Environment(\.boardFontScale) private var scale
+    @Environment(\.boardIds) private var ids
 
     /// One place for the task's decisions (T147): with a board that lists them, the decisions section has the answers
     /// too, and the history leaves them out.
@@ -515,7 +516,7 @@ private struct TaskDetailBody: View {
     private func goal() -> some View {
         if let goal = outline?.goal {
             DetailSection(title: "목표") {
-                Text(inlineMarkdown(goal)).documentText().textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Text(boardMarkdown(goal, ids)).documentText().textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -532,7 +533,7 @@ private struct TaskDetailBody: View {
                         let style = TodoStyle.of(l.status)
                         Image(systemName: style.symbol).scaledFont(.body).foregroundStyle(style.color).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(AttributedString("\(l.number). ") + inlineMarkdown(l.text)).documentText()
+                            Text(AttributedString("\(l.number). ") + boardMarkdown(l.text, ids)).documentText()
                                 .foregroundStyle(l.status == .done ? .secondary : .primary)
                                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             if let last = l.last { progressNote(last) }
@@ -552,7 +553,7 @@ private struct TaskDetailBody: View {
 
     private func progressNote(_ p: TaskProgress) -> some View {
         let when = [p.by, detailClock(p.at, now: now)].compactMap { $0 }.joined(separator: " ")
-        return Text(AttributedString(when.isEmpty ? "" : when + " · ") + inlineMarkdown(p.note)).scaledFont(.callout).foregroundStyle(.secondary)
+        return Text(AttributedString(when.isEmpty ? "" : when + " · ") + boardMarkdown(p.note, ids)).scaledFont(.callout).foregroundStyle(.secondary)
             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -713,7 +714,7 @@ private struct TaskDetailBody: View {
                                 Text(h.at.flatMap { detailClock($0, now: now) } ?? "다른 작업에서")
                                     .scaledFont(.callout).monospacedDigit().foregroundStyle(.secondary)
                                     .frame(minWidth: 84 * scale, alignment: .leading)
-                                Text(inlineMarkdown(h.text)).scaledFont(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                                Text(boardMarkdown(h.text, ids)).scaledFont(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 8)
                                 if h.detail != nil {
                                     Button {
@@ -808,7 +809,7 @@ private struct TaskDetailBody: View {
                 if let report {
                     GridRow { factName("리뷰 보고서"); path(report, what: "리뷰 보고서") }
                 }
-                if let n = v.sideNotes?.nonEmptyText { GridRow { factName("리뷰어 메모"); Text(inlineMarkdown(n)).scaledFont(.callout).textSelection(.enabled) } }
+                if let n = v.sideNotes?.nonEmptyText { GridRow { factName("리뷰어 메모"); Text(boardMarkdown(n, ids)).scaledFont(.callout).textSelection(.enabled) } }
             case .decision(let b):
                 GridRow { DecisionBriefView(brief: b, now: now).gridCellColumns(2) }
             }
@@ -844,7 +845,7 @@ private struct TaskDetailBody: View {
                         let other = n.taskId.map { $0 == line.task.id ? "" : " · \($0)" } ?? ""
                         Text("\(n.createdBy ?? "?")\(to)\(detailClock(n.createdAt, now: now).map { " · \($0)" } ?? "")\(other)")
                             .scaledFont(.callout).foregroundStyle(.secondary)
-                        Text(inlineMarkdown(n.body)).scaledFont(.callout).textSelection(.enabled)
+                        Text(boardMarkdown(n.body, ids)).scaledFont(.callout).textSelection(.enabled)
                     }
                 }
             }

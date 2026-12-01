@@ -1,12 +1,11 @@
 import Foundation
 
-// A landing's report written again at a longer step (T66, D#35, D#36): a worker lands `간단히`, and the detail's
-// `자세히` and `아주 자세히` buttons have the fixed `claude` call (UsageAdvice.swift) write the longer one from the
+// A landing's report written again at a longer step (T66, D#35, D#36; T67, D#37): a worker lands `자세히`, and the
+// detail's `아주 자세히` button has the fixed `claude` call (UsageAdvice.swift) write the longer one from the
 // report, the ticket, the landing's diff and its review report, in the into format's cells. What it writes is kept
 // in the team's docs folder; the board and the report it was written from are only read.
 
 public enum ReportDetailLevel: String, CaseIterable, Sendable {
-    case detailed = "자세히"
     case full = "아주 자세히"
 }
 
@@ -122,14 +121,83 @@ public func reportDetail(team: String, landing: TaskBoardLanding, ticketPath: St
     guard case .read(let format) = readPage(formatPath, what: "포맷") else {
         return .failure(UsageAdviceFailure(reason: "포맷 파일을 읽지 못했습니다: \(formatPath)"))
     }
-    return run(reportDetailRequest(input, level: level, format: format)).flatMap { text in
-        let url = URL(fileURLWithPath: path)
-        do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data((text + "\n").utf8).write(to: url, options: .atomic)
-            return .success(path)
-        } catch {
-            return .failure(UsageAdviceFailure(reason: "저장하지 못했습니다: \(path): \(error.localizedDescription)"))
-        }
+    return run(reportDetailRequest(input, level: level, format: format)).flatMap { keep($0, at: path) }
+}
+
+// MARK: a ticket (T67, D#37, D#38)
+
+/// `<docs>/<team>/tickets/detail/<task id>-아주 자세히.md`. A ticket can change (board-edit): the file is kept only
+/// while it is newer than the ticket.
+public func ticketDetailPath(team: String, task: String, base: String = stateRootBase()) -> String? {
+    guard let docs = documentsFolder(team: team, base: base), !task.isEmpty, !task.contains("/") else { return nil }
+    return docs + "/tickets/detail/\(task)-\(ReportDetailLevel.full.rawValue).md"
+}
+
+/// `<docs>/formats/ticket.md`, beside the teams' docs folders: pm's file, not a skill's.
+public func ticketDetailFormatPath(base: String = stateRootBase()) -> String {
+    URL(fileURLWithPath: base).deletingLastPathComponent().appendingPathComponent("docs/formats/ticket.md").path
+}
+
+public struct TicketDetailInput: Equatable, Sendable {
+    public var ticket: String
+    /// The goal files the task is in that could be read.
+    public var goals: [String]
+}
+
+/// The ticket must be read; a goal file that cannot be read is left out.
+public func ticketDetailInput(ticketPath: String, goalPaths: [String]) -> Result<TicketDetailInput, UsageAdviceFailure> {
+    switch readPage(ticketPath, what: "티켓") {
+    case .unreadable(let why): return .failure(UsageAdviceFailure(reason: why))
+    case .read(let ticket):
+        let goals = goalPaths.compactMap { p -> String? in if case .read(let t) = readPage(p, what: "목표") { t } else { nil } }
+        return .success(TicketDetailInput(ticket: ticket, goals: goals))
+    }
+}
+
+public func ticketDetailRequest(_ input: TicketDetailInput, format: String) -> String {
+    let level = ReportDetailLevel.full.rawValue
+    var parts = [
+        """
+        아래 '티켓'을 '포맷'의 `\(level)` 단계로 다시 써라.
+        - `\(level)`까지의 칸을 포맷의 순서대로 채운다. `\(level)`은 앞 단계의 칸에 더한다.
+        - 원문(티켓, 목표)에 없는 칸은 뺀다. 칸을 채우려고 지어내지 않는다.
+        - 한국어 markdown으로 본문만 쓴다. 머리말과 맺음말은 쓰지 않는다.
+        """,
+        "# 포맷\n\n" + format,
+        "# 티켓\n\n" + input.ticket,
+    ]
+    parts += input.goals.map { "# 목표\n\n" + $0 }
+    return parts.joined(separator: "\n\n") + "\n"
+}
+
+/// The kept file's path: read from disk while it is newer than the ticket (`run` is not called), written by `run` otherwise.
+public func ticketDetail(team: String, task: String, ticketPath: String, goalPaths: [String], base: String = stateRootBase(),
+                         run: (String) -> Result<String, UsageAdviceFailure> = runReportDetail) -> Result<String, UsageAdviceFailure> {
+    guard let path = ticketDetailPath(team: team, task: task, base: base) else {
+        return .failure(UsageAdviceFailure(reason: "저장할 경로를 정하지 못했습니다: \(team) \(task)"))
+    }
+    func modified(_ p: String) -> Date? { (try? FileManager.default.attributesOfItem(atPath: p))?[.modificationDate] as? Date }
+    if let kept = modified(path), let ticket = modified(ticketPath), kept >= ticket { return .success(path) }
+    let input: TicketDetailInput
+    switch ticketDetailInput(ticketPath: ticketPath, goalPaths: goalPaths) {
+    case .success(let i): input = i
+    case .failure(let f): return .failure(f)
+    }
+    let formatPath = ticketDetailFormatPath(base: base)
+    guard case .read(let format) = readPage(formatPath, what: "포맷") else {
+        return .failure(UsageAdviceFailure(reason: "포맷 파일을 읽지 못했습니다: \(formatPath)"))
+    }
+    return run(ticketDetailRequest(input, format: format)).flatMap { keep($0, at: path) }
+}
+
+/// Writes `text` whole at `path`, its folder made first.
+func keep(_ text: String, at path: String) -> Result<String, UsageAdviceFailure> {
+    let url = URL(fileURLWithPath: path)
+    do {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data((text + "\n").utf8).write(to: url, options: .atomic)
+        return .success(path)
+    } catch {
+        return .failure(UsageAdviceFailure(reason: "저장하지 못했습니다: \(path): \(error.localizedDescription)"))
     }
 }

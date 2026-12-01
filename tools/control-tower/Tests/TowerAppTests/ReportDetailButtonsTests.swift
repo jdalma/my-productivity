@@ -25,11 +25,11 @@ private func landing() throws -> TaskBoardLanding {
         return .failure(UsageAdviceFailure(reason: "limit"))
     }, base: dir + "/teams", home: dir + "/home")
     let l = try landing()
-    async let first: Void = runs.convert(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .detailed)
-    async let second: Void = runs.convert(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .detailed)
+    async let first: Void = runs.convert(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
+    async let second: Void = runs.convert(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
     _ = await (first, second)
     #expect(calls.withLock { $0 } == 1)
-    #expect(runs.failures[ReportDetails.key("t", "T9#1", .detailed)] == "limit")
+    #expect(runs.failures[ReportDetails.key("t", "T9#1", .full)] == "limit")
     #expect(runs.running.isEmpty)
 }
 
@@ -45,10 +45,24 @@ private func landing() throws -> TaskBoardLanding {
         return .success("긴 글")
     }, base: dir + "/teams", home: dir + "/home")
     let l = try landing()
-    async let a: Void = runs.convert(team: "a", landing: l, ticketPath: nil, reviewReport: nil, level: .detailed)
-    async let b: Void = runs.convert(team: "b", landing: l, ticketPath: nil, reviewReport: nil, level: .detailed)
+    async let a: Void = runs.convert(team: "a", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
+    async let b: Void = runs.convert(team: "b", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
     _ = await (a, b)
     #expect(calls.withLock { $0 } == 2)
-    #expect(runs.kept[ReportDetails.key("a", "T9#1", .detailed)] == dir + "/docs/a/reports/detail/T9#1-자세히.md")
-    #expect(runs.kept[ReportDetails.key("b", "T9#1", .detailed)] == dir + "/docs/b/reports/detail/T9#1-자세히.md")
+    #expect(runs.kept[ReportDetails.key("a", "T9#1", .full)] == dir + "/docs/a/reports/detail/T9#1-아주 자세히.md")
+    #expect(runs.kept[ReportDetails.key("b", "T9#1", .full)] == dir + "/docs/b/reports/detail/T9#1-아주 자세히.md")
+}
+
+@MainActor @Test func theTicketsRunIsItsOwnAndAKeptFileIsGivenAgain() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "tower-detail-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: dir + "/docs/formats", withIntermediateDirectories: true)
+    try Data("FORMAT".utf8).write(to: URL(fileURLWithPath: dir + "/docs/formats/ticket.md"))
+    try Data("# T9".utf8).write(to: URL(fileURLWithPath: dir + "/T9.md"))
+    let runs = ReportDetails(run: { _ in .success("긴 티켓") }, base: dir + "/teams", home: dir + "/home")
+    await runs.convertTicket(team: "t", task: "T9", ticketPath: dir + "/T9.md", goalPaths: [])
+    let key = ReportDetails.ticketKey("t", "T9")
+    #expect(runs.kept[key] == dir + "/docs/t/tickets/detail/T9-아주 자세히.md")
+    let first = try #require(runs.keptAt[key])
+    await runs.convertTicket(team: "t", task: "T9", ticketPath: dir + "/T9.md", goalPaths: [])
+    #expect(try #require(runs.keptAt[key]) > first)
 }

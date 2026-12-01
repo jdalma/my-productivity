@@ -583,6 +583,9 @@ private struct TaskDetailBody: View {
                 } label: {
                     DetailSectionTitle(title: "티켓 본문")
                 }
+                if let path = line.task.ticketPath?.nonEmptyText {
+                    TicketDetailButton(team: team, task: line.task.id, ticketPath: path, goalPaths: goalLinks.map(\.goal.path))
+                }
             }
             .padding(.top, 6)
         case .unreadable(let why)?:

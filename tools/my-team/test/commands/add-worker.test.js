@@ -453,6 +453,27 @@ test('in a role team, the join notice tells the newcomer to report in to the orc
     } finally { cleanup(ctx); }
 });
 
+test('T71: in a board team the join notice has the newcomer start the tasks already assigned to it, without waiting', async () => {
+    // In another team, a worker read its `T<n> assign` notice during the join turn, sent its report-in and
+    // stopped there: "I haven't taken it yet". An assignment can land before the newcomer's first turn ends.
+    const ctx = setupTeam({ workers: [{ name: 'alice', role: 'orchestrator' }, { name: 'bob', role: 'worker' }] });
+    const notices = [];
+    try {
+        const m = readManifest(ctx);
+        m.board = { store: 'sqlite' };
+        writeFileSync(join(ctx.stateRoot, 'manifest.json'), JSON.stringify(m), 'utf-8');
+        await runAddWorker(validOpts(), okDeps({ sendToWorker: async (_s, paneId, msg) => { notices.push(msg); return true; } }));
+        assert.match(notices[0], /board-inbox[^.]*board-take[^.]*do not wait for the user/i);
+        assert.ok(notices[0].length <= 500, `sendToWorker refuses past 500 chars: ${notices[0].length}`);
+    } finally { cleanup(ctx); }
+    const plain = setupTeam({ workers: [{ name: 'alice', role: 'orchestrator' }] });
+    const plainNotices = [];
+    try {
+        await runAddWorker(validOpts(), okDeps({ sendToWorker: async (_s, _p, msg) => { plainNotices.push(msg); return true; } }));
+        assert.doesNotMatch(plainNotices[0], /board-/);
+    } finally { cleanup(plain); }
+});
+
 test('in a peer team (no roles) the newcomer is told NOT to introduce itself', async () => {
     const ctx = setupTeam({ workers: ['alice', 'bob'] });
     const notices = [];

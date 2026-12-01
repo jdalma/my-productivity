@@ -344,9 +344,13 @@ async function addValidatedWorker(opts, deps, manifest, anchor, newWorker) {
           + 'Do not message any other worker.'
         : ' Do not introduce yourself to peers — they see you in the `roster` '
           + 'field of their next mailbox-list.';
+    // T71: an assignment can arrive during this first turn; a worker told only "read, report in" stops there
+    const startWork = manifest.board
+        ? ' Then run board-inbox and start each task assigned to you with board-take; do not wait for the user.'
+        : '';
     const greeting =
         `You just joined team '${opts.team}'. First action: read ${overlayPath} `
-        + `for the roster + peer protocol.${reportIn}`;
+        + `for the roster + peer protocol.${reportIn}${startWork}`;
     try {
         const sent = await _sendToWorker(manifest.session_name, paneId, greeting);
         if (sent === false) {

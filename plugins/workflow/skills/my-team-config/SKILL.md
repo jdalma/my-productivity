@@ -315,6 +315,40 @@ my-team start --config <저장 경로>
 
 ## 추가 모드 — 실행 중인 팀에 워커 1명
 
+호출자가 프리셋 이름(예: `infra`)을 주면 아래 "프리셋으로 추가"를 따른다. 주지 않으면 1번부터 진행한다.
+
+### 프리셋으로 추가
+
+프리셋은 어느 팀에서나 같은 설정으로 띄우는 워커의 정의다. 파일은 레포 밖 `~/.my-team/workers/<이름>.json`에 있다. 사용자가 이 파일을 만들고 고친다. 이 스킬은 파일을 읽기만 한다.
+
+1. 입력: 프리셋 이름, `team`, `name`, `--cwd`. 이 세 값 외의 칸은 묻지 않는다. `--cwd`가 없으면 프리셋의 `cwd_hint`에서 `<team>`을 팀 이름으로 바꿔 제안하고 확인을 받는다.
+2. `~/.my-team/workers/<이름>.json`을 `Read` 도구로 읽는다. 아래 중 하나라도 맞지 않으면 멈추고, 파일 경로와 맞지 않는 칸을 말한다. 빠진 값을 추론으로 채우지 않는다.
+   - 파일이 있고, 내용이 JSON 객체 하나다.
+   - `agent_type`: `claude`, `codex`, `gemini`, `cursor` 중 하나다.
+   - `description`, `extra_prompt`: 빈 문자열이 아닌 문자열이다.
+   - `launch_args`: 문자열 목록이다. 빈 목록도 된다.
+   - `deny`(있을 때): 문자열이다. 예: `"push,repo-write"`. 빈 문자열은 deny 없음이다.
+   - `cwd_hint`(있을 때): 문자열이다. 예: `"~/.my-team/docs/<team>"`.
+3. 프리셋 값으로 Step 3~6을 대신한다. 이 단계들을 따로 묻거나 조합하지 않는다.
+   - Step 3 description → `description` 그대로.
+   - Step 5 extra_prompt → `extra_prompt` 그대로. 한 글자도 고치거나 덧붙이지 않는다. 안전 규칙도 이 안에 있다.
+   - Step 4 plugin, Step 6 권한 플래그 → `launch_args`의 항목마다 `--launch-arg <항목>`. "프리셋 없이 추가"의 3번(호출자 플래그 상속)은 적용하지 않는다.
+   - `deny`가 비어 있지 않으면 `--deny <deny>`.
+   - Step 6a(워커용 지식 문서)는 하지 않는다. 팀 전체 문서는 manifest의 `knowledge`로 들어간다.
+4. 팀별 값 확인: `$MY_TEAM_STATE_ROOT/manifest.json`(사용자가 호출하면 `~/.my-team/sessions/<team>/manifest.json`)에 `knowledge`가 없거나 비어 있으면 호출자에게 알린다. 알릴 내용은 세 가지다.
+   - 이 팀의 프로필, 계정, 서비스 이름 같은 팀별 값을 담은 문서를 팀 config(`~/teams/<team>.json`)의 `knowledge`에 등록해야 한다(Step 6a 형식).
+   - 등록은 다음 `start`부터 적용된다.
+   - 지금 띄우는 워커에게는 "프리셋 없이 추가"의 7번처럼 `send-message`로 문서 경로를 보낸다.
+5. "프리셋 없이 추가"의 4~6번(파일로 넘기기, 명령 실행, 팀 config 반영)을 그대로 따른다.
+
+```
+my-team add-worker --team <team> --name <name> --agent-type <agent_type> --cwd <절대경로> \
+  [--deny <deny>] --description "$(cat <description 파일>)" --extra-prompt "$(cat <extra_prompt 파일>)" \
+  --launch-arg <launch_args[0]> --launch-arg <launch_args[1]> ...
+```
+
+### 프리셋 없이 추가
+
 1. 입력: `team`, `name`, `agent_type`, 합류 이유, `role`(팀이 role을 쓰면), `--cwd`(항상 필수), 필요하면 `--worktree <branch>`. worktree 모드에서는 `--cwd`에 대상 git repo 경로를 주면 `<repo>/.worktrees/<name>`에서 뜬다. 같은 레포에서 코드를 수정할 워커는 `--worktree`로 띄운다 (add-worker는 다른 워커가 쓰는 cwd를 거부한다).
 2. Step 3(description), Step 4(plugin), Step 6a의 1~3(지식 문서), Step 5(extra_prompt)를 이 워커 1명에 대해 수행한다. team_goal은 현재 팀 config 또는 호출자 자신의 Role Context에서 옮긴다.
    - 팀의 `knowledge`는 manifest에서 자동으로 들어간다. `$MY_TEAM_STATE_ROOT/manifest.json`(사용자가 호출하면 `~/.my-team/sessions/<team>/manifest.json`, 팀 config에 `state_root`가 있으면 그 아래)의 `knowledge` 경로에 이미 있는 문서는 추천에서 뺀다.

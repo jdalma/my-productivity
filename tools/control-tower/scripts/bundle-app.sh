@@ -20,6 +20,29 @@ fi
 case "$bundle_id" in
     ''|*[!A-Za-z0-9.-]*) echo "bundle-app.sh: bundle id must be letters, digits, . and -: '$bundle_id'" >&2; exit 1 ;;
 esac
+# a test instance is also built from a `git archive` copy (README E2E), which has no git
+if commit=$(git rev-parse --short HEAD 2>/dev/null); then
+    [ -z "$(git status --porcelain -- .)" ] || commit="$commit-dirty"
+else
+    commit=unknown
+fi
+# The app in daily use is built only from committed code that has the latest main: a clone left on an old branch
+# (the plugin marketplace's, say) would otherwise put an old app in place without a word. Test instances skip this.
+if [ "$bundle_id" = local.control-tower ]; then
+    if ! git fetch -q origin main; then
+        echo "bundle-app.sh: could not fetch origin main, so whether this build has the latest main is unknown. Not installing." >&2
+        exit 1
+    fi
+    if ! git merge-base --is-ancestor FETCH_HEAD HEAD; then
+        echo "bundle-app.sh: HEAD $commit ($(git rev-parse --abbrev-ref HEAD)) does not have origin/main $(git rev-parse --short FETCH_HEAD)." >&2
+        echo "  Update the branch to the latest main, then rerun. Not installing." >&2
+        exit 1
+    fi
+    case "$commit" in *-dirty)
+        echo "bundle-app.sh: tools/control-tower has uncommitted changes. Commit them, then rerun. Not installing." >&2
+        exit 1 ;;
+    esac
+fi
 # The editor page (editor-web, Monaco) is built here and never committed (D#11 b): it needs Node.js and npm.
 if ! command -v npm >/dev/null 2>&1 || ! command -v node >/dev/null 2>&1; then
     echo "bundle-app.sh: node and npm not found. The editor page (editor-web) is built with Node.js 22.12 or later and npm:" >&2
@@ -62,6 +85,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>0.1</string>
     <key>CFBundleVersion</key><string>1</string>
+    <key>ControlTowerCommit</key><string>$commit</string>
     <key>LSMinimumSystemVersion</key><string>14.0</string>
     <key>LSUIElement</key><true/>
     <key>NSAppleEventsUsageDescription</key><string>세션으로 이동할 때 그 세션의 Ghostty 탭을 찾아 앞으로 가져옵니다.</string>

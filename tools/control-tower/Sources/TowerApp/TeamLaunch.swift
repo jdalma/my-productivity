@@ -422,7 +422,16 @@ func runSessions(_ run: TeamRun, in history: [HistorySession]) -> [HistorySessio
 /// The config the resume of `run` starts (`Tower.resumeTeam` writes it): the team's base with each worker of the run.
 func resumeConfig(for run: TeamRun, history: [HistorySession], teams: String = teamsDir,
                   stateBase: String = stateRootBase()) -> ResumeConfig? {
-    teamBase(run.team, teams: teams, stateBase: stateBase).map { resumeConfig($0, run: runSessions(run, in: history)) }
+    guard let base = teamBase(run.team, teams: teams, stateBase: stateBase) else { return nil }
+    var sessions = runSessions(run, in: history)
+    // The manifest is the roster the run stopped with: a worker removed mid-run (remove-worker) stays down, and the
+    // run's workers over time (more than my-team's 10, after a few successions) do not all come back.
+    let manifest = FileManager.default.contents(atPath: "\(stateBase)/\(run.team)/manifest.json")
+        .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+    if let roster = (manifest?["workers"] as? [[String: Any]]).map({ Set($0.compactMap { $0["name"] as? String }) }) {
+        sessions = sessions.filter { $0.member.map { roster.contains($0.worker) } ?? false }
+    }
+    return resumeConfig(base, run: sessions)
 }
 
 /// The worker count each 팀 실행 line shows: what picking it starts (T208 R5 S1). A team with a run in the history

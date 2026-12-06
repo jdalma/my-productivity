@@ -117,6 +117,8 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   The list is one column of panels by state, in this order: 시작 전, 사용자 결정, 결정 기다리는 작업, 진행 중, 리뷰 중, 보류, 끝남.
   A task stopped for the user's decision (`waiting`) is in 결정 기다리는 작업 whatever state it goes back to, with a pink `결정` tag;
   a task that goes on with a decision open stays in its panel with the same tag. A panel with nothing keeps its head.
+  A doing or changes task the board lists as having no record for over 24 hours (`stale_doing`; my-team counts the
+  hours) has an orange `24시간 기록 없음` tag, pink `24시간 기록 없음 · 답 기다림` when an open decision is tied to it.
   A line shows the task's state icon, id, title, step (등록 → 배정 → 작업 → 리뷰 → 끝), to-do bar (`4/6` from the ticket),
   assignee → reviewer, tags (결정, findings, `pm 차례 · …`, 수정 요청, 취소됨, 제출 직전) and how long it has stood.
   The last progress record is under it. A narrow list puts the step, to-do, people and tags on the second line.

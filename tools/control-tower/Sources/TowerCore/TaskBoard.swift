@@ -235,6 +235,19 @@ public struct TaskBoardStatus: Decodable, Hashable, Sendable {
     public var announcements: [TaskBoardAnnouncement]
     /// Every decision asked of the user (T146); nil from a my-team before T146, whose waiting tasks stand for them.
     public var decisions: [BoardDecision]? = nil
+    /// The doing and changes tasks with no record for over 24 hours, as my-team counts them; nil from a my-team
+    /// without the list.
+    public var staleDoing: [TaskBoardStale]? = nil
+}
+
+/// A row of `stale_doing`. A my-team before the row carried them gives no `state` and no `open_decisions`.
+public struct TaskBoardStale: Decodable, Hashable, Sendable {
+    public var taskId: String
+    public var assignee: String?
+    public var state: String?
+    public var lastAt: String?
+    /// The open decisions tied to the task.
+    public var openDecisions: [String]?
 }
 
 public enum TaskBoardFailure: Error, Hashable, Sendable {
@@ -396,6 +409,8 @@ public struct TaskLine: Hashable, Sendable {
     public var severities: [SeverityCount] = []
     /// The open decisions this task waits on (S6), whether or not the task is `waiting`.
     public var decisions: [String] = []
+    /// The task's row in the board's list of no record for over 24 hours.
+    public var stale: TaskBoardStale? = nil
 }
 
 public struct SeverityCount: Hashable, Sendable {
@@ -424,13 +439,14 @@ func reasons(_ t: TaskBoardTask, findings: [TaskBoardFinding]) -> [ActionReason]
 public func taskPanels(_ s: TaskBoardStatus) -> [TaskPanel: [TaskLine]] {
     let byTask = Dictionary(grouping: s.openFindings, by: \.taskId)
     let open = openDecisions(s)
+    let stale = Dictionary((s.staleDoing ?? []).map { ($0.taskId, $0) }, uniquingKeysWith: { a, _ in a })
     let lines = s.tasks.map { t in
         let f = byTask[t.id] ?? []
         let counts = Dictionary(grouping: f, by: \.severity)
             .map { SeverityCount(severity: $0.key, count: $0.value.count) }
             .sorted { (severityRank[$0.severity, default: 3], $0.severity) < (severityRank[$1.severity, default: 3], $1.severity) }
         return TaskLine(task: t, child: false, reasons: reasons(t, findings: f), findingCount: f.count, severities: counts,
-                        decisions: open.filter { $0.related.contains(t.id) }.map(\.id))
+                        decisions: open.filter { $0.related.contains(t.id) }.map(\.id), stale: stale[t.id])
     }
     let order = { (a: TaskLine, b: TaskLine) in (a.task.priority, a.task.id) < (b.task.priority, b.task.id) }
     var out: [TaskPanel: [TaskLine]] = [:]

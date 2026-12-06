@@ -565,3 +565,23 @@ private func decodeTask(_ history: String?) throws -> TaskBoardTask {
     let odd = readPanelPrefs(#"{"shop":{"folded":["done"],"view":3,"goal_folds":"x"}}"#)["shop"]
     #expect(odd?.isFolded(.done) == true && odd?.view == nil && odd?.goalFolds.isEmpty == true)
 }
+
+/// The board's list of doing and changes tasks with no record for over 24 hours: my-team counts the hours, the app
+/// only reads the list. A my-team before the list has no field; one before it carried state and decisions gives rows
+/// without them.
+@Test func theBoardsTasksWithNoRecordForADayAreReadAndPutOnTheirLines() throws {
+    let rows = #"""
+        ,"stale_doing":[{"task_id":"T1","assignee":"dev","state":"doing","last_at":"2026-12-05T07:53:39.720Z","open_decisions":[]},
+                        {"task_id":"T2","assignee":"dev","state":"doing","last_at":"2026-12-05T07:53:39.720Z","open_decisions":["D#1"]},
+                        {"task_id":"T5","assignee":"dev","last_at":"2026-12-05T11:53:39.720Z"}]}
+        """#
+    let base = statusJSON(tasks: [task("T1", "doing"), task("T2", "doing"), task("T3", "doing"), task("T5", "changes")])
+    let s = try status(String(base.dropLast()) + rows)
+    #expect(s.staleDoing?.map(\.taskId) == ["T1", "T2", "T5"])
+    #expect(s.staleDoing?[1].openDecisions == ["D#1"] && s.staleDoing?[2].openDecisions == nil && s.staleDoing?[0].state == "doing")
+    let lines = taskPanels(s).values.joined()
+    let stale = Dictionary(uniqueKeysWithValues: lines.map { ($0.task.id, $0.stale) })
+    #expect(stale["T1"]??.lastAt == "2026-12-05T07:53:39.720Z" && stale["T3"]! == nil && stale["T5"]??.taskId == "T5")
+    #expect(try status(base).staleDoing == nil, "a my-team without the list")
+    #expect(taskPanels(try status(base)).values.joined().allSatisfy { $0.stale == nil })
+}

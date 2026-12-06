@@ -56,6 +56,7 @@ async function setup({ roster = ROSTER } = {}, makeStore) {
         notify: over.notify ?? (async (to, ref, action) => { sent.push({ to: [...to].sort(), ref, action }); return []; }),
         event: async (e) => { events.push(e); return true; },
         ...(over.fileExists ? { fileExists: over.fileExists } : {}),
+        ...(over.docsDir ? { docsDir: over.docsDir } : {}),
     });
     return { store, as, sent, events, ranges };
 }
@@ -1337,6 +1338,40 @@ both('land: a report path that is relative or missing is a warning; the landing 
     const gone = await b.as('core', { fileExists: () => false }).land(land('T1', H('2')));
     assert.match(gone.warnings[0], /report \/r\/c.md does not exist/);
     assert.equal((await b.as('core').land(land('T1', H('3')))).warnings, undefined);
+});
+
+both('a path that is text, or outside the folder of its kind, is a warning of its own; a verdict\'s report is checked too', async (setup) => {
+    const b = await setup();
+    const docs = { docsDir: '/home/docs/demo' };
+    const prose = await b.as('pm', docs).add({ id: 'T1', title: 't', assignee: 'core', reviewer: 'rv', base: BASE, ticket: 'see the thread above' });
+    assert.match(prose.warnings[0], /^ticket is text, not a path: write it to a file[^\n]*doc-path \(kind ticket\)/);
+    const root = await b.as('pm', docs).edit({ id: 'T1', ticket: '/home/docs/demo/T1.md' });
+    assert.match(root.warnings[0], /^ticket \/home\/docs\/demo\/T1\.md is outside \/home\/docs\/demo\/tickets\/[^\n]*doc-path \(kind ticket\)/);
+    assert.equal((await b.as('pm', docs).edit({ id: 'T1', ticket: '/home/docs/demo/tickets/T1-x.md' })).warnings, undefined);
+    assert.equal((await b.as('pm').edit({ id: 'T1', ticket: '/anywhere/T1.md' })).warnings, undefined, 'no documents folder known: the folder is not judged');
+
+    await b.as('core').take({ id: 'T1' });
+    const text = await b.as('core', docs).land(land('T1', H('1'), { report: 'done, see the commit' }));
+    assert.match(text.warnings[0], /^report is text, not a path/);
+    await b.as('rv').verdict(judge('T1#1', H('1'), 'changes'));
+    await b.as('core').take({ id: 'T1' });
+    const tmp = await b.as('core', docs).land(land('T1', H('2'), { report: '/tmp/r.md' }));
+    assert.match(tmp.warnings[0], /^report \/tmp\/r\.md is outside \/home\/docs\/demo\/reports\/[^\n]*doc-path \(kind report\)[^\n]*unless the document belongs in a repository/);
+    for (const [n, report] of [['3', '/home/docs/demo/reports/T1-2.md'], ['4', '/home/docs/demo/reports/T1-assets/a.md'], ['5', '/home/docs/demo/analysis/2026-01-01-x.md']]) {
+        await b.as('rv').verdict(judge(`T1#${Number(n) - 1}`, H(String(Number(n) - 1)), 'changes'));
+        await b.as('core').take({ id: 'T1' });
+        assert.equal((await b.as('core', docs).land(land('T1', H(n), { report }))).warnings, undefined, report);
+    }
+
+    const old = await b.as('rv', docs).verdict(judge('T1#5', H('5'), 'changes', { report: '/home/docs/demo/review/T1-review.md' }));
+    assert.match(old.warnings[0], /^review report \/home\/docs\/demo\/review\/T1-review\.md is outside \/home\/docs\/demo\/reviews\/[^\n]*doc-path \(kind review\)/);
+    await b.as('core').take({ id: 'T1' });
+    await b.as('core').land(land('T1', H('6')));
+    const gone = await b.as('rv', { ...docs, fileExists: () => false }).verdict(judge('T1#6', H('6'), 'changes', { report: '/home/docs/demo/reviews/T1-review-2.md' }));
+    assert.match(gone.warnings[0], /^review report \/home\/docs\/demo\/reviews\/T1-review-2\.md does not exist/);
+    await b.as('core').take({ id: 'T1' });
+    await b.as('core').land(land('T1', H('7')));
+    assert.equal((await b.as('rv', docs).verdict(judge('T1#7', H('7'), 'approve', { report: '/home/docs/demo/reviews/T1-review-3.md' }))).warnings, undefined);
 });
 
 // structured checks, excused failures and what was not verified (T53)

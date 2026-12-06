@@ -12,7 +12,7 @@ const REPEATED = 3;
 const byPriority = (a, b) => a.priority - b.priority || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 const judgesOf = (task, roster) => (task.reviewer ? [task.reviewer] : pmsOf(roster));
 
-async function approvedLandings(store) {
+export async function approvedLandings(store) {
     return new Set((await store.list('verdict', { verdict: 'approve' })).map((v) => v.landing_id));
 }
 
@@ -238,7 +238,10 @@ export async function inbox(store, roster, worker, cursor = {}, { now } = {}) {
             open: decisions.filter((d) => d.state === 'open' && (pmsOf(roster).includes(worker) || d.asked_by === worker)).map(listed),
             answered: answered.map(listed),
         },
-        ...(pmsOf(roster).includes(worker) ? { stale_doing: staleDoing(all.sort(byPriority), log, now) } : {}),
+        ...(pmsOf(roster).includes(worker) ? {
+            stale_doing: staleDoing(all.sort(byPriority), log, now),
+            stale_counts: staleCounts(await store.list('finding', {}), await approvedLandings(store), decisions, now),
+        } : {}),
         cursor: {
             board, note: last(notes, since.note), announcement: last(announcements, since.announcement),
             decision: answered.reduce((m, d) => Math.max(m, d.seq), since.decision ?? 0),
@@ -293,6 +296,22 @@ export function staleDoing(tasks, log, now = Date.now()) {
         .filter((t) => now - Date.parse(t.last_at) > STALE_DOING_MS);
 }
 
+const OLD_FINDING_MS = 7 * 24 * 3_600_000, OLD_DECISION_MS = 8 * 3_600_000;
+
+/**
+ * What piles up on the board, as numbers: the open findings (as `open_findings` lists them, so a fix not yet
+ * approved is open) raised over 7 days ago, the open decisions asked over 8 hours ago, and every backlog finding.
+ * `findings` are all of the board's, `decisions` the list of decisionsOf.
+ */
+export function staleCounts(findings, approved, decisions, now = Date.now()) {
+    const over = (iso, ms) => now - Date.parse(iso) > ms;
+    return {
+        old_open_findings: findings.filter((f) => isOpen(f, approved) && over(f.created_at, OLD_FINDING_MS)).length,
+        old_open_decisions: decisions.filter((d) => d.state === 'open' && over(d.asked_at, OLD_DECISION_MS)).length,
+        backlog_findings: findings.filter((f) => f.state === 'backlog').length,
+    };
+}
+
 export async function status(store, roster, { task, open = false, now } = {}) {
     const approved = await approvedLandings(store);
     if (task) {
@@ -339,7 +358,8 @@ export async function status(store, roster, { task, open = false, now } = {}) {
     const hist = histories(log);
     const tasks = (await store.list('task', {})).sort(byPriority).map((t) => withSummary(t, summaries, hist));
     const live = tasks.filter((t) => !TERMINAL.includes(t.state));
-    const findings = await store.list('finding', { state: ['open', 'fixed'] });
+    const findings = await store.list('finding', {});
+    const decisions = decisionsOf(log, tasks, await store.list('decision', {}));
     const repeated = await repeatedFailures(store);
     return {
         store: await store.describe(),
@@ -358,8 +378,9 @@ export async function status(store, roster, { task, open = false, now } = {}) {
         recent: log.filter((e) => e.action !== 'progress').slice(-RECENT),
         announcements: (await store.list('announcement', {})).slice(-ANNOUNCEMENTS),
         // every decision asked of the user, oldest first (T146)
-        decisions: decisionsOf(log, tasks, await store.list('decision', {})).filter((d) => !open || d.state === 'open').map(listed),
+        decisions: decisions.filter((d) => !open || d.state === 'open').map(listed),
         ...(repeated.length ? { repeated_failures: repeated } : {}),
         stale_doing: staleDoing(tasks, log, now),
+        stale_counts: staleCounts(findings, approved, decisions, now),
     };
 }

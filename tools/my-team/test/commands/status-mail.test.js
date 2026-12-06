@@ -99,6 +99,9 @@ test('status shows a doing task with no record for over 24 hours, as JSON and as
     await at('2026-01-01T00:00:00.000Z', 'dev').take({ id: 'T1' });
     await at(fresh, 'pm').add({ id: 'T2', title: 'new', assignee: 'dev' });
     await at(fresh, 'dev').take({ id: 'T2' });
+    const brief = { question: 'A or B?', context: 'c', options: [{ label: 'A', detail: 'd', pros: ['p'], cons: ['c'] }, { label: 'B', detail: 'd', pros: ['p'], cons: ['c'] }],
+        recommendation: { option: 'A', reason: 'r' }, impact: 'i', refs: [] };
+    await at('2026-01-01T00:00:00.000Z', 'dev').ask({ tasks: ['T1'], ...brief });
     await store.close();
     try {
         assert.deepEqual((await statusJson()).stale_doing, [{ task_id: 'T1', assignee: 'dev', last_at: '2026-01-01T00:00:00.000Z' }]);
@@ -109,6 +112,8 @@ test('status shows a doing task with no record for over 24 hours, as JSON and as
         const text = lines.join('\n');
         assert.match(text, /Doing with no record for over 24h \(1\):\n {2}T1 {2}dev {2}last record 2026-01-01T00:00:00\.000Z \(\d+h ago\)/);
         assert.doesNotMatch(text, /T2/);
+        assert.match(text, /\nBoard: 0 open findings over 7d, 1 open decision over 8h, 0 backlog findings/);
+        assert.deepEqual((await statusJson()).stale_counts, { old_open_findings: 0, old_open_decisions: 1, backlog_findings: 0 });
     } finally {
         delete process.env.MY_TEAM_STATE_ROOT_BASE;
         delete process.env.MY_TEAM_STATE_ROOT;
@@ -141,6 +146,11 @@ test('status reads the board of a manifest whose board names no store, as the bo
     await as('dev').take({ id: 'T1' });
     await store.close();
     try {
+        const lines = [];
+        const orig = console.log;
+        console.log = (s) => lines.push(String(s));
+        try { await runStatus({ team: 'demo' }); } finally { console.log = orig; }
+        assert.doesNotMatch(lines.join('\n'), /\nBoard: /, 'no line when every count is 0');
         assert.deepEqual((await statusJson()).stale_doing.map((t) => t.task_id), ['T1']);
     } finally {
         delete process.env.MY_TEAM_STATE_ROOT_BASE;

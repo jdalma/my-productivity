@@ -516,3 +516,37 @@ test('staleDoing: a record in the future is not stale; a doing task the log does
     assert.deepEqual(staleDoing([doing], [], now), [{ task_id: 'T1', assignee: 'core', last_at: '2026-11-10T00:00:00.000Z' }]);
     assert.deepEqual(staleDoing([{ ...doing, updated_at: '2026-11-11T12:00:00.000Z' }], [], now), []);
 });
+
+both('stale_counts: open findings over 7 days old, open decisions over 8 hours old, and the backlog, for the whole board and for pm', async ({ store }) => {
+    const T0 = Date.UTC(2026, 10, 11), HOUR = 3_600_000, DAY = 24 * HOUR;
+    const git = { range: async (repo, base, commit) => ({ ancestor: true, commits: [commit] }) };
+    const at = (ms, actor) => createBoard({ store, roster: () => ROSTER, actor, now: () => new Date(ms).toISOString(), git });
+    const finding = (code, severity = 'must') => ({ code, severity, summary: 's', repro: 'r' });
+    const now = T0 + 8 * DAY;
+    await at(T0, 'pm').add({ id: 'T1', title: 't', assignee: 'core', reviewer: 'rv', ...full });
+    await at(T0, 'pm').add({ id: 'T2', title: 't', assignee: 'app', reviewer: 'rv', ...full });
+    assert.deepEqual((await status(store, ROSTER, { now })).stale_counts, { old_open_findings: 0, old_open_decisions: 0, backlog_findings: 0 });
+
+    await at(T0, 'core').take({ id: 'T1' });
+    await at(T0, 'core').land(land('T1', H('1')));
+    await at(T0, 'rv').verdict(judge('T1#1', H('1'), 'changes', { findings: [finding('M1'), finding('M2'), finding('L1', 'low')] }));
+    await at(T0, 'pm').finding({ id: 'R1 L1', state: 'backlog' });
+    await at(T0 + 7 * DAY, 'core').take({ id: 'T1' });
+    await at(T0 + 7 * DAY, 'core').land(land('T1', H('2'), { closes: ['R1 M2'] }));
+    await at(T0 + 7 * DAY, 'rv').verdict(judge('T1#2', H('2'), 'changes', { findings: [finding('M3')] }));
+
+    await at(now - 9 * HOUR, 'app').take({ id: 'T2' });
+    await at(now - 9 * HOUR, 'app').wait({ id: 'T2', ...brief('Old wait?') });
+    await at(now - 9 * HOUR, 'core').ask({ tasks: ['T1'], ...brief('Old question?') });
+    await at(now - 9 * HOUR, 'core').ask({ tasks: ['T1'], ...brief('Answered?') });
+    await at(now - 8 * HOUR, 'core').ask({ tasks: ['T1'], ...brief('Exactly 8 hours?') });
+    await at(now - HOUR, 'pm').answer({ id: 'D#2', chosen: 'A', answer: 'a' });
+
+    const counts = { old_open_findings: 2, old_open_decisions: 2, backlog_findings: 1 };
+    assert.deepEqual((await status(store, ROSTER, { now })).stale_counts, counts,
+        'R1 M1 is open and R1 M2 fixed in a landing not approved, both 8 days old; R1a M3 is 1 day old; D#2 is answered, D#3 not over 8 hours');
+    assert.deepEqual((await status(store, ROSTER, { open: true, now })).stale_counts, counts);
+    assert.deepEqual((await inbox(store, ROSTER, 'pm', {}, { now })).stale_counts, counts);
+    assert.equal('stale_counts' in (await inbox(store, ROSTER, 'core', {}, { now })), false, 'pm only');
+    assert.equal((await status(store, ROSTER, { now: T0 + 7 * DAY })).stale_counts.old_open_findings, 0, 'exactly 7 days is not over');
+});

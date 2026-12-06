@@ -11,6 +11,7 @@
  *   api goal-order (each goal's task order from its goal file and the board)
  *   api review-copy (a commit's files in a temporary folder, for a reviewer's rerun)
  *   api doc-path (where a team document of a kind goes)
+ *   api doc-list (a team's documents and the board entries that point at each)
  *   api board-add, -assign, -take, -note, -land, -verdict, -finding, -cancel, -announce, -wait, -answer, -ask, -decision-edit, -progress, board-pushable
  */
 
@@ -37,6 +38,7 @@ import { runApiBoardInbox } from './commands/api/board-inbox.js';
 import { runApiBoardReviewQueue } from './commands/api/board-review-queue.js';
 import { runApiBoardWrite } from './commands/api/board-write.js';
 import { runApiBoardPushable } from './commands/api/board-pushable.js';
+import { runApiDocList } from './commands/api/doc-list.js';
 import { runApiDocPath } from './commands/api/doc-path.js';
 import { runApiGoalOrder } from './commands/api/goal-order.js';
 import { runApiReviewCopy } from './commands/api/review-copy.js';
@@ -294,6 +296,7 @@ async function main() {
     board('goal-order', '[pure] Each goal\'s task order: waves from the `## 순서` section of ~/.my-team/docs/<team>/goals/G<n>-*.md with board state, ready_now, cycle. Optional input: goal; template:true prints a new goal file instead', runApiGoalOrder);
     board('board-review-queue', '[pure] The review requests you judge, each with what the review needs (ticket, commits, focus, findings)', runApiBoardReviewQueue);
     board('review-copy', '[mutating] A copy of a commit\'s files in a new temporary folder, for a rerun away from every working tree; it has no .git. Input: commit; repo (default: the current folder\'s), install (true: npm ci in every folder with a package-lock.json, or a list of those folders)', runApiReviewCopy);
+    board('doc-list', '[pure] The files under ~/.my-team/docs/<team>/, each with the board entries (ticket, report, review report, decision refs) that point at it; unreferenced: none does', runApiDocList);
     board('doc-path', '[mutating] Where a team document goes, under ~/.my-team/docs/<team>/; makes the folder, not the file. Input: kind (ticket: task, slug | report: task | review: task | analysis: slug | closeout: slug | notes: slug optional)', runApiDocPath, true);
 
     try {

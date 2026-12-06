@@ -16,13 +16,16 @@ final class IdeState {
     /// The editor for a root: the built page's, nil when editor-web was not built. Tests give their own.
     @ObservationIgnored private let makeEditor: @MainActor (String) -> EditorController?
 
-    init(makeEditor: @escaping @MainActor (String) -> EditorController?) {
+    @ObservationIgnored private let log: @MainActor (ActionEvent) -> Void
+
+    init(makeEditor: @escaping @MainActor (String) -> EditorController?, log: @escaping @MainActor (ActionEvent) -> Void = logAction) {
         self.makeEditor = makeEditor
+        self.log = log
     }
 
     /// `page`: the built editor page; tests give a stand-in.
-    convenience init(page: URL? = editorPageFolder) {
-        self.init { root in page.map { EditorController(roots: [root], page: $0) } }
+    convenience init(page: URL? = editorPageFolder, log: @escaping @MainActor (ActionEvent) -> Void = logAction) {
+        self.init(makeEditor: { root in page.map { EditorController(roots: [root], page: $0) } }, log: log)
     }
 
     var editor: EditorController? { session?.editor }
@@ -60,7 +63,6 @@ final class IdeState {
         searching = nil
         changes.select(workspace: root)
         session = IdeParking.session(for: root, makeEditor: makeEditor)
-        logAction(.editorOpened)
         session?.worker = worker
         session?.editor?.onSearch = { [weak self] in self?.search($0) }
         if let pending, pending.root == root { Task { await take(pending) } }
@@ -70,7 +72,7 @@ final class IdeState {
     func take(_ request: IdeOpenRequest) async {
         guard let session, session.root == request.root else { return pending = request }
         pending = nil
-        logAction(.editorLinkOpened)
+        log(.editorLinkOpened)
         // the markers' places run git: off the main actor, with the file's read
         let (found, command) = await Task.detached {
             (marks(of: request.findings, workerCwd: request.root), targetOpen(request.target))
@@ -110,7 +112,7 @@ final class IdeState {
     /// A tree line picked: a file opens in the editor, a folder does nothing.
     func pick(_ line: TreeLine) {
         guard !line.isFolder, let session, let top = changes.diff(for: session.root)?.toplevel else { return }
-        logAction(.editorFileOpened)
+        log(.editorFileOpened)
         Task {
             await session.open(top + "/" + line.path)
             await sendMarkers()
@@ -121,7 +123,7 @@ final class IdeState {
     var searching: SearchMode? {
         didSet {
             guard let searching, searching != oldValue else { return }
-            logAction(searching == .files ? .searchFilesOpened : .searchTextOpened)
+            log(searching == .files ? .searchFilesOpened : .searchTextOpened)
         }
     }
 
@@ -138,7 +140,7 @@ final class IdeState {
     /// A file found by name (no line) closes the panel; text hits stay for the next one.
     func openFound(_ path: String, line: Int?) async {
         guard let session else { return }
-        logAction(.searchResultPicked)
+        log(.searchResultPicked)
         if line == nil { searching = nil }
         await session.open(session.root + "/" + path, line: line)
         await sendMarkers()

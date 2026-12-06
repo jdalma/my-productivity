@@ -32,7 +32,6 @@ struct DashboardView: View {
         }
         .safeAreaInset(edge: .top, spacing: 0) { DashboardHeader(usage: usage, phase: phase) }
         .task(id: usage.period) { await keepFresh() }
-        .onAppear { logAction(.dashboardOpened) }
         .onChange(of: usage.period) { logAction(.dashboardPeriodPicked) }
         .onChange(of: advisor.shown) { if $1 { logAction(.dashboardAdviceOpened) } }
         .onChange(of: workerTranscripts(teams), initial: true) { usage.workerTranscripts = $1 }

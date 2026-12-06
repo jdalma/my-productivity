@@ -229,11 +229,23 @@ swift build -c release --product tower-cli
 .build/release/tower-cli --usage week    # Claude Code token usage of today, week or month, from the transcripts
 ```
 
-The app also notes which screens and actions get used, one line a use, in
+The app also notes what the user did, one line each, in
 `~/Library/Application Support/ControlTower/actions/v1.log`: `<UTC time>\t<screen>\t<action>`, each name from a fixed
-list (`ActionLog.swift`), so a line never holds a path, a team, a worker or a task. The file stays on this Mac; the
-test instance writes these lines to its dry run file instead. Uses by screen:
+list (`ActionLog.swift`), so a line never holds a path, a team, a worker or a task. A screen the app shows by itself
+(the dashboard a new board window starts on, the editor under a session's detail) writes no line. The file stays on
+this Mac; the test instance writes these lines to its dry run file instead. Uses by screen:
 `cut -f2 ~/Library/Application\ Support/ControlTower/actions/v1.log | sort | uniq -c`
+
+| line | the user |
+|---|---|
+| `board open`, `taskBoard open`, `diff open`, `settings open` | opened that window, or a task board or diff tab. `board open` is also written when the app's launch opens the board |
+| `dashboard open`, `worker open`, `session open`, `history open` | picked that screen of the board window, in the sidebar or by a link to it: the dashboard, a team's worker, a session of no team, an ended session. The screen already shown, and back and forward, write nothing |
+| `dashboard period`, `dashboard advice` | changed the dashboard's period; opened the advice sheet |
+| `terminal focus`, `terminal resume` | went to a session's terminal; resumed an ended session |
+| `detail report`, `detail ticket`, `detail decision` | pressed `아주 자세히` on a report, a ticket, a decision |
+| `editor file`, `editor link` | picked a file in the editor's tree; followed a task board link to a file |
+| `editor save` | tried a save: one that failed or was refused is counted too |
+| `search files`, `search text`, `search pick` | opened the search panel by file name or by text; picked a result |
 
 `--usage` reads `~/.claude/projects` (the first run takes about ten seconds) and keeps hourly sums under
 `~/Library/Application Support/ControlTower/usage/v1`, so a day's numbers stay after Claude Code deletes its

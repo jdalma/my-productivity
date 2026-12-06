@@ -124,6 +124,16 @@ struct BoardView: View {
     private func go(_ screen: Screen) {
         query = ""
         reveal(screen.row)
+        pick(screen)
+    }
+
+    /// A screen the user chose, from the sidebar or a link to it. Back and forward return to one and are not noted.
+    private func pick(_ screen: Screen) {
+        // every live row, whatever the search hides
+        let rows = tower.board.map {
+            sidebarModel(board: $0, history: [], query: "", filter: .claude, historyLimit: 0, home: home).liveRows
+        } ?? []
+        if let event = pickEvent(from: nav.current, to: screen, liveRows: rows) { logAction(event) }
         nav.go(screen)
     }
 
@@ -186,7 +196,7 @@ struct BoardView: View {
 
     private func paneSelection(_ pane: SidebarPane) -> Binding<RowID?> {
         // a list letting go of its row (a click on blank space) keeps the screen: the board always shows one
-        Binding { pane.shown(selection) } set: { if let id = $0 { nav.go(Screen(id)) } }
+        Binding { pane.shown(selection) } set: { if let id = $0 { pick(Screen(id)) } }
     }
 
     private func liveList(_ board: Board, _ model: SidebarModel) -> some View {

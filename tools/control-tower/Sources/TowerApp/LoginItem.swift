@@ -38,6 +38,7 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 360)
         .background(TestWindowPlacement())
+        .onAppear { logAction(.settingsOpened) }
     }
 
     private func setLoginItem(_ on: Bool) {

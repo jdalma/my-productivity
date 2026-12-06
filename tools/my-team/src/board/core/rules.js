@@ -91,6 +91,9 @@ export function briefWarnings({ question, context }, asker, open) {
     return out;
 }
 
+/** The folder of each kind of team document under ~/.my-team/docs/<team>/ (doc-path gives the full path). */
+export const DOC_DIRS = { ticket: 'tickets', report: 'reports', review: 'reviews', analysis: 'analysis', closeout: 'closeouts', notes: 'notes' };
+
 /** The line for a ticket or report path that is not absolute or not a file, or null. Teams keep documents in ~/.my-team/docs/<team>/. */
 export function pathWarning(label, path, exists) {
     if (typeof path !== 'string') return null; // the store rejects it with its own error

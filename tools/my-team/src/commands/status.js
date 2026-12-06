@@ -56,15 +56,24 @@ export function teamDirs(names) {
     return names.filter((n) => !n.endsWith('.bak') && n !== '.omc');
 }
 
-/** The board's doing tasks with no record for over 24 hours; null for a team without a board file. */
-async function staleDoingOf(manifest) {
+/**
+ * What status reads of the team's board: `{stale_doing}`, the doing tasks with no record for over 24 hours; `{}`
+ * for a team without a board file. A board that cannot be read (a broken file, a newer schema) gives
+ * `{board_error}`: status is how the user looks at a team in trouble, so it shows the rest.
+ */
+async function boardOf(manifest) {
     const file = join(manifest.state_root, 'board.db');
-    if (manifest.board?.store !== 'sqlite' || !existsSync(file)) return null;
-    const store = await openBoardFileReadonly(file);
+    // as openBoard: a board item without a store is sqlite
+    if (!manifest.board || manifest.board.store === 'memory' || !existsSync(file)) return {};
     try {
-        return staleDoing(await store.list('task', { state: ['doing'] }), await store.logSince(0, Number.MAX_SAFE_INTEGER));
-    } finally {
-        await store.close();
+        const store = await openBoardFileReadonly(file);
+        try {
+            return { stale_doing: staleDoing(await store.list('task', { state: ['doing'] }), await store.logSince(0, Number.MAX_SAFE_INTEGER)) };
+        } finally {
+            await store.close();
+        }
+    } catch (err) {
+        return { board_error: err.message };
     }
 }
 
@@ -77,7 +86,6 @@ async function teamStatus(manifest, panes) {
         alive: alive[w.name],
         ...(await mailAndState(manifest.team_name, w.name)),
     })));
-    const stale = await staleDoingOf(manifest);
     return {
         team_name: manifest.team_name,
         group: manifest.group ?? null,
@@ -87,7 +95,7 @@ async function teamStatus(manifest, panes) {
         started_at: manifest.started_at,
         team_alive,
         workers,
-        ...(stale ? { stale_doing: stale } : {}),
+        ...(await boardOf(manifest)),
     };
 }
 
@@ -148,6 +156,7 @@ export async function runStatus(opts) {
         );
         if (w.state === 'blocked' && w.reason) console.log(`      reason: ${w.reason}`);
     }
+    if (status.board_error) console.log(`\nBoard not read: ${status.board_error}`);
     if (status.stale_doing?.length) {
         console.log(`\nDoing with no record for over 24h (${status.stale_doing.length}):`);
         for (const t of status.stale_doing) console.log(`  ${t.task_id}  ${t.assignee}  last record ${t.last_at} (${hoursSince(t.last_at)}h ago)`);

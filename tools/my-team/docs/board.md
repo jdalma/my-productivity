@@ -88,7 +88,7 @@ Notes on the inputs:
   of that file, when the failure's name starts with one: the part before the first space or `:`, ending in an
   extension (`a.test.js` covers `test/a.test.js: case`; `deploy` does not cover `deploy installs the commit`).
   The verdict is recorded either way.
-- `board-status` without `task`, pm's `board-inbox` and `my-team status` give `stale_doing`, `[{task_id, assignee, last_at}]`: the doing tasks whose last record (a take, a progress report, a landing, or an answer that put the task back in doing) is over 24 hours old. A waiting task is never in it. `my-team status` prints each as a line under `Doing with no record for over 24h`, and leaves the field out for a team without a board. The 24 hours are `STALE_DOING_MS` in `core/queries.js`.
+- `board-status` without `task`, pm's `board-inbox` and `my-team status` give `stale_doing`, `[{task_id, assignee, last_at}]`: the doing tasks whose last record (a take, a progress report, a landing, or an answer that put the task back in doing) is over 24 hours old. A waiting task is never in it. `my-team status` prints each as a line under `Doing with no record for over 24h`,, leaves the field out for a team without a board, and gives `board_error` (the line `Board not read: …`) in its place for a board file it cannot read. The 24 hours are `STALE_DOING_MS` in `core/queries.js`.
 - `board-status` without `task` gives `repeated_failures`, `[{name, count, landings}]`, most often first: each
   name in 3 landings or more, in the `failures` or the `excused` of the landing's check or of a rerun of it (a name
   in both counts once for that landing). It is a flaky test or a standing excuse that wants a task of its own. The field is left out when there is none.

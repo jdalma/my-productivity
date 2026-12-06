@@ -10,7 +10,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { createBoard } from '../../src/board/core/service.js';
-import { inbox, reviewQueue, status } from '../../src/board/core/queries.js';
+import { inbox, reviewQueue, staleDoing, status } from '../../src/board/core/queries.js';
 import { createMemoryStore } from '../../src/board/store/memory/index.js';
 import { createSqliteStore } from '../../src/board/store/sqlite/index.js';
 import { SCHEMA_VERSION } from '../../src/board/core/contract.js';
@@ -495,4 +495,24 @@ both('stale_doing: a doing task with no take, progress or landing for over 24 ho
     await at(T0 + 30 * HOUR, 'pm').answer({ id: 'T5', chosen: 'A', answer: 'a' });
     assert.deepEqual((await status(store, ROSTER, { now: T0 + 31 * HOUR })).stale_doing.map((t) => t.task_id), ['T1', 'T2'],
         'T5 is doing again for 1 hour: the wait is not the assignee idling');
+});
+
+both('stale_doing: every worker of a team that declares no roles is pm and gets it', async ({ store }) => {
+    const roster = [{ name: 'a' }, { name: 'b' }];
+    const at = (ms, actor) => createBoard({ store, roster: () => roster, actor, now: () => new Date(ms).toISOString() });
+    const T0 = Date.UTC(2026, 10, 11);
+    await at(T0, 'a').add({ id: 'T1', title: 't', assignee: 'b' });
+    await at(T0, 'b').take({ id: 'T1' });
+    for (const w of ['a', 'b']) {
+        assert.deepEqual((await inbox(store, roster, w, {}, { now: T0 + 25 * 3_600_000 })).stale_doing.map((t) => t.task_id), ['T1'], w);
+    }
+});
+
+test('staleDoing: a record in the future is not stale; a doing task the log does not know counts from its last update', () => {
+    const now = Date.UTC(2026, 10, 12);
+    const doing = { id: 'T1', state: 'doing', assignee: 'core', updated_at: '2026-11-10T00:00:00.000Z' };
+    const take = (at) => [{ kind: 'task', ref: 'T1', action: 'take', at, state_to: 'doing', detail: {} }];
+    assert.deepEqual(staleDoing([doing], take('2026-11-13T00:00:00.000Z'), now), []);
+    assert.deepEqual(staleDoing([doing], [], now), [{ task_id: 'T1', assignee: 'core', last_at: '2026-11-10T00:00:00.000Z' }]);
+    assert.deepEqual(staleDoing([{ ...doing, updated_at: '2026-11-11T12:00:00.000Z' }], [], now), []);
 });

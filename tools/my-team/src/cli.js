@@ -11,6 +11,7 @@
  *   api goal-order (each goal's task order from its goal file and the board)
  *   api review-copy (a commit's files in a temporary folder, for a reviewer's rerun)
  *   api doc-path (where a team document of a kind goes)
+ *   api doc-format (the format a report, a ticket or a decision is written in)
  *   api doc-list (a team's documents and the board entries that point at each)
  *   api board-add, -assign, -take, -note, -land, -verdict, -finding, -cancel, -announce, -wait, -answer, -ask, -decision-edit, -progress, board-pushable
  */
@@ -39,6 +40,7 @@ import { runApiBoardReviewQueue } from './commands/api/board-review-queue.js';
 import { runApiBoardWrite } from './commands/api/board-write.js';
 import { runApiBoardPushable } from './commands/api/board-pushable.js';
 import { runApiDocList } from './commands/api/doc-list.js';
+import { runApiDocFormat } from './commands/api/doc-format.js';
 import { runApiDocPath } from './commands/api/doc-path.js';
 import { runApiGoalOrder } from './commands/api/goal-order.js';
 import { runApiReviewCopy } from './commands/api/review-copy.js';
@@ -298,6 +300,8 @@ async function main() {
     board('review-copy', '[mutating] A copy of a commit\'s files in a new temporary folder, for a rerun away from every working tree; it has no .git. Input: commit; repo (default: the current folder\'s), install (true: npm ci in every folder with a package-lock.json, or a list of those folders)', runApiReviewCopy);
     board('doc-list', '[pure] The files under ~/.my-team/docs/<team>/, each with the board entries (ticket, report, review report, decision refs) that point at it; unreferenced: none does. Optional input: skip (folders directly under it to leave out)', runApiDocList);
     board('doc-path', '[mutating] Where a team document goes, under ~/.my-team/docs/<team>/; makes the folder, not the file. Input: kind (ticket: task, slug | report: task | review: task | analysis: slug | closeout: slug | notes: slug optional)', runApiDocPath, true);
+
+    board('doc-format', '[pure] The format a document is written in, as Markdown: its sections in order. Input: kind (report: a task that lands commits | document: a document task\'s report | ticket | decision)', runApiDocFormat);
 
     try {
         await program.parseAsync(process.argv);

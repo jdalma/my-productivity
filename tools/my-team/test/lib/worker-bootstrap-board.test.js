@@ -287,3 +287,25 @@ test('a ticket, a report and a review report go where doc-path says: no worker c
     }
     assert.match(overlay('dev', 'worker', board), /A landing may suggest a review report path \(`review_report_path`\): `report` left out takes it/);
 });
+
+test('a document task\'s citations are reopened before it lands; pm turns a repeated failure into a task, a goal\'s must findings into team knowledge, a fix of approved work into a derived task', () => {
+    const board = { board: { store: 'sqlite' } };
+    const dev = overlay('dev', 'worker', board);
+    assert.match(dev, /document task \(its row says[^\n]*Before you land it, reopen the file:line it cites and write in `check` how many you opened and how many matched/);
+    assert.doesNotMatch(dev, /repeated_failures|"parent"/);
+    for (const pm of [overlay('pm', 'orchestrator', board), overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('solo', null, board)]) {
+        assert.match(pm, /`repeated_failures` in board-status[^\n]*add a task that fixes it/);
+        assert.match(pm, /When a goal ends, collect its must findings into a Team Knowledge document[^\n]*no such document: skip this/);
+        assert.match(pm, /`board-add`[^\n]*A task that fixes a defect of approved work: `"parent":"<that task>"` instead of goal/);
+    }
+});
+
+test('every board worker is told the format of a report, a ticket and a decision, and the six sentence rules of what it writes for the board', () => {
+    for (const [name, role, extra] of [['dev', 'worker', {}], ['pm', 'orchestrator', {}], ['pm', 'orchestrator', { solo: true }], ['solo', null, {}]]) {
+        const text = overlay(name, role, { board: { store: 'sqlite' }, ...extra });
+        assert.match(text, /Write a report, a ticket and a decision in the format `doc-format` prints \(kind: report\|document\|ticket\|decision; document: a document task's report\)[^\n]*read it first[^\n]*through 자세히[^\n]*leave out a section you have nothing for, never invent one/);
+        assert.match(text, /What you write for the board \(those, a verdict, a finding, a progress note\) is in the user's language and keeps six rules: \(1\) one point a sentence; \(2\) never drop the subject or the object; \(3\) active voice, no double negative; \(4\) one term, one meaning; \(5\) steps as a numbered list, numbers and paths exact; \(6\) never cite a task, decision or finding by id alone: say what it is, the id in brackets at the end/);
+        assert.equal(text.match(/`doc-format`/g).length, 1, 'once');
+    }
+    assert.doesNotMatch(overlay('dev', 'worker'), /doc-format|six rules/);
+});

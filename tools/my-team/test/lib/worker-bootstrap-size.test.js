@@ -40,15 +40,22 @@ const render = (workerName, workerRole, extra = {}) => Buffer.byteLength(generat
 // A task that waits for the user to run or check something goes to waiting, and a question with choices is checked
 // against the board before it is written in the pane: two lines every board overlay carries (peer+board 21,834,
 // worker+board and solo reviewer 18,268, orchestrator+board 26,783, solo dev 20,198): the five bounds rose to keep about 150 to spare.
+// The options of a wait on the user became JSON that board-wait takes, inside the bounds (solo dev 20,348). Then a
+// document task's citations reopened before it lands (one sentence of the worker part) and three pm rules (a repeated
+// failure, a goal's must findings, a fix of approved work) came in (peer+board 22,452, worker+board and solo reviewer
+// 18,531, orchestrator+board 27,401, solo dev 20,816): the five bounds rose to keep about 150 to spare.
+// The format of a report, a ticket and a decision (doc-format) and the six sentence rules of what goes on the board are
+// two lines every board overlay carries, so a team needs no copy of them in its config (peer+board 23,142, worker+board
+// and solo reviewer 19,221, orchestrator+board 28,091, solo dev 21,506): the five bounds rose to keep about 150 to spare.
 const COMBOS = {
     peer: [12_029, () => render('solo', null)],
-    'peer+board': [22_000, () => render('solo', null, { board })],
+    'peer+board': [23_300, () => render('solo', null, { board })],
     worker: [13_029, () => render('dev', 'worker')],
-    'worker+board': [18_450, () => render('dev', 'worker', { board })],
+    'worker+board': [19_400, () => render('dev', 'worker', { board })],
     orchestrator: [17_529, () => render('pm', 'orchestrator')],
-    'orchestrator+board': [26_950, () => render('pm', 'orchestrator', { board })],
-    'solo dev': [20_350, () => render('pm', 'orchestrator', { board, solo: true })],
-    'solo reviewer': [18_450, () => render('dev', 'worker', { board, solo: true })],
+    'orchestrator+board': [28_250, () => render('pm', 'orchestrator', { board })],
+    'solo dev': [21_650, () => render('pm', 'orchestrator', { board, solo: true })],
+    'solo reviewer': [19_400, () => render('dev', 'worker', { board, solo: true })],
 };
 
 test('E7: the overlay of each role and board combination stays under its size bound', () => {

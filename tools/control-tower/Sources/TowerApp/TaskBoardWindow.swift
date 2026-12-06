@@ -78,7 +78,10 @@ struct TaskBoardWindow: View {
         .background(WindowTab(kind: .taskBoard, title: target.team))
         .background(TestWindowPlacement())
         .focusedSceneValue(\.windowNavigation, navigation)
-        .onAppear { tower.windows.taskBoards.insert(target.team) }
+        .onAppear {
+            tower.windows.taskBoards.insert(target.team)
+            logAction(.taskBoardOpened)
+        }
         .onDisappear { tower.windows.taskBoards.remove(target.team) }
     }
 }

@@ -199,6 +199,7 @@ final class IdeSession {
 
     /// A save the page asked Swift for: its ⌘S, the 저장 button, the banner's 덮어쓰기.
     private func wrote(_ path: String, _ reply: EditorReply) {
+        logAction(.editorSaved)
         switch reply {
         case .written(let hash):
             buffers.saved(path, hash: hash)

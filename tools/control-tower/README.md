@@ -229,6 +229,12 @@ swift build -c release --product tower-cli
 .build/release/tower-cli --usage week    # Claude Code token usage of today, week or month, from the transcripts
 ```
 
+The app also notes which screens and actions get used, one line a use, in
+`~/Library/Application Support/ControlTower/actions/v1.log`: `<UTC time>\t<screen>\t<action>`, each name from a fixed
+list (`ActionLog.swift`), so a line never holds a path, a team, a worker or a task. The file stays on this Mac; the
+test instance writes these lines to its dry run file instead. Uses by screen:
+`cut -f2 ~/Library/Application\ Support/ControlTower/actions/v1.log | sort | uniq -c`
+
 `--usage` reads `~/.claude/projects` (the first run takes about ten seconds) and keeps hourly sums under
 `~/Library/Application Support/ControlTower/usage/v1`, so a day's numbers stay after Claude Code deletes its
 transcripts. A response is counted once, however many lines and files it is in. What the numbers can lack:

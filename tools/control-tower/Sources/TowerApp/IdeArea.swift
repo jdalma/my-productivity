@@ -60,6 +60,7 @@ final class IdeState {
         searching = nil
         changes.select(workspace: root)
         session = IdeParking.session(for: root, makeEditor: makeEditor)
+        logAction(.editorOpened)
         session?.worker = worker
         session?.editor?.onSearch = { [weak self] in self?.search($0) }
         if let pending, pending.root == root { Task { await take(pending) } }
@@ -69,6 +70,7 @@ final class IdeState {
     func take(_ request: IdeOpenRequest) async {
         guard let session, session.root == request.root else { return pending = request }
         pending = nil
+        logAction(.editorLinkOpened)
         // the markers' places run git: off the main actor, with the file's read
         let (found, command) = await Task.detached {
             (marks(of: request.findings, workerCwd: request.root), targetOpen(request.target))
@@ -108,6 +110,7 @@ final class IdeState {
     /// A tree line picked: a file opens in the editor, a folder does nothing.
     func pick(_ line: TreeLine) {
         guard !line.isFolder, let session, let top = changes.diff(for: session.root)?.toplevel else { return }
+        logAction(.editorFileOpened)
         Task {
             await session.open(top + "/" + line.path)
             await sendMarkers()
@@ -115,7 +118,12 @@ final class IdeState {
     }
 
     /// The search panel in the tree's place (T39): what it looks for; nil while the tree shows.
-    var searching: SearchMode?
+    var searching: SearchMode? {
+        didSet {
+            guard let searching, searching != oldValue else { return }
+            logAction(searching == .files ? .searchFilesOpened : .searchTextOpened)
+        }
+    }
 
     /// Whether the area is in the window: the menu's ⌘P and ⌘⇧F open the panel only then.
     private(set) var onScreen = false
@@ -130,6 +138,7 @@ final class IdeState {
     /// A file found by name (no line) closes the panel; text hits stay for the next one.
     func openFound(_ path: String, line: Int?) async {
         guard let session else { return }
+        logAction(.searchResultPicked)
         if line == nil { searching = nil }
         await session.open(session.root + "/" + path, line: line)
         await sendMarkers()

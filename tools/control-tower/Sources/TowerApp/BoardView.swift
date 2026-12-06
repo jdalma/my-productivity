@@ -100,7 +100,10 @@ struct BoardView: View {
         } message: { Text($0.reason) }
         .modifier(ShutdownConfirmation(tower: tower))
         .onChange(of: activeState, initial: true) { tower.windows.boardKey = activeState == .key }
-        .onAppear { tower.windows.board = true }
+        .onAppear {
+            tower.windows.board = true
+            logAction(.boardOpened)
+        }
         .onChange(of: model.map { diffTotalKeys($0.teams, taskBoards: tower.taskBoardStatuses) { opened.isExpanded($0, query: query) } } ?? [],
                   initial: true) {
             tower.diffTotals.keys = $1

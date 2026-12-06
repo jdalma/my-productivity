@@ -23,10 +23,20 @@ func appendLine(_ log: String, _ line: String, keep: Int) -> String {
     return lines.suffix(keep).map { $0 + "\n" }.joined()
 }
 
+/// Where the app's own launch put the action log; nil in any other process, so a unit test that walks the same code
+/// never writes to the user's file.
+@MainActor var actionLog: ActionLogPlace?
+
+@MainActor func logAction(_ event: ActionEvent) {
+    if let actionLog { recordAction(event, to: actionLog) }
+}
+
 /// Owns the collection loop so launch and reopen can ask for the board.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let tower = Tower()
+
+    func applicationWillFinishLaunching(_ notification: Notification) { actionLog = actionLogPlace() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let event = NSAppleEventManager.shared().currentAppleEvent

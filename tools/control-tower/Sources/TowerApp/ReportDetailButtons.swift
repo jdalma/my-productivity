@@ -84,7 +84,7 @@ struct ReportDetailButtons: View {
     var body: some View {
         // D#37 left one step (T67)
         let level = ReportDetailLevel.full
-        DetailButton(key: ReportDetails.key(team, landing.id, level), what: "담당 보고서") {
+        DetailButton(key: ReportDetails.key(team, landing.id, level), what: "담당 보고서", event: .reportDetailAsked) {
             await $0.convert(team: team, landing: landing, ticketPath: ticketPath, reviewReport: reviewReport, level: level)
         }
     }
@@ -98,7 +98,7 @@ struct TicketDetailButton: View {
     let goalPaths: [String]
 
     var body: some View {
-        DetailButton(key: ReportDetails.ticketKey(team, task), what: "티켓") {
+        DetailButton(key: ReportDetails.ticketKey(team, task), what: "티켓", event: .ticketDetailAsked) {
             await $0.convertTicket(team: team, task: task, ticketPath: ticketPath, goalPaths: goalPaths)
         }
     }
@@ -113,7 +113,7 @@ struct DecisionDetailButton: View {
 
     var body: some View {
         let tickets = decision.related.compactMap { id in tasks.first { $0.id == id }?.ticketPath?.nonEmptyText }
-        DetailButton(key: ReportDetails.decisionKey(team, decision.id), what: "결정") {
+        DetailButton(key: ReportDetails.decisionKey(team, decision.id), what: "결정", event: .decisionDetailAsked) {
             await $0.convertDecision(team: team, decision: decision, ticketPaths: tickets)
         }
     }
@@ -124,6 +124,7 @@ private struct DetailButton: View {
     let key: String
     /// `담당 보고서`, `티켓`
     let what: String
+    let event: ActionEvent
     let convert: (ReportDetails) async -> Void
     @State private var runs = ReportDetails.shared
 
@@ -132,6 +133,7 @@ private struct DetailButton: View {
         let going = runs.running.contains(key)
         VStack(alignment: .leading, spacing: 6) {
             Button {
+                logAction(event)
                 Task { await convert(runs) }
             } label: {
                 HStack(spacing: 4) {

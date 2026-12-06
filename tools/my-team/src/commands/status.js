@@ -57,9 +57,10 @@ export function teamDirs(names) {
 }
 
 /**
- * What status reads of the team's board: `{stale_doing, stale_counts}`, the doing tasks with no record for over 24
- * hours and how many old open findings, old open decisions and backlog findings there are (core/queries.js); `{}`
- * for a team without a board file. A board that cannot be read (a broken file, a newer schema) gives
+ * What status reads of the team's board: `{stale_doing, stale_counts, waiting_counts}`, the doing and changes
+ * tasks with no record for over 24 hours, how many old open findings, old open decisions and backlog findings
+ * there are (core/queries.js), and how many decisions are open and how many tasks wait, of any age; `{}` for a
+ * team without a board file. A board that cannot be read (a broken file, a newer schema) gives
  * `{board_error}`: status is how the user looks at a team in trouble, so it shows the rest.
  */
 async function boardOf(manifest) {
@@ -70,9 +71,14 @@ async function boardOf(manifest) {
         const store = await openBoardFileReadonly(file);
         try {
             const tasks = await store.list('task', {}), log = await store.logSince(0, Number.MAX_SAFE_INTEGER);
+            const decisions = decisionsOf(log, tasks, await store.list('decision', {}));
             return {
-                stale_doing: staleDoing(tasks, log),
-                stale_counts: staleCounts(await store.list('finding', {}), await approvedLandings(store), decisionsOf(log, tasks, await store.list('decision', {}))),
+                stale_doing: staleDoing(tasks, log, decisions),
+                stale_counts: staleCounts(await store.list('finding', {}), await approvedLandings(store), decisions),
+                waiting_counts: {
+                    open_decisions: decisions.filter((d) => d.state === 'open').length,
+                    waiting_tasks: tasks.filter((t) => t.state === 'waiting').length,
+                },
             };
         } finally {
             await store.close();
@@ -161,14 +167,18 @@ export async function runStatus(opts) {
         );
         if (w.state === 'blocked' && w.reason) console.log(`      reason: ${w.reason}`);
     }
-    const c = status.stale_counts;
+    const c = status.stale_counts, w = status.waiting_counts;
+    const n = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
     if (c && (c.old_open_findings || c.old_open_decisions || c.backlog_findings)) {
-        const n = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
         console.log(`\nBoard: ${n(c.old_open_findings, 'open finding')} over 7d, ${n(c.old_open_decisions, 'open decision')} over 8h, ${n(c.backlog_findings, 'backlog finding')}`);
     }
+    if (w && (w.open_decisions || w.waiting_tasks)) console.log(`\nWaiting on the user: ${n(w.open_decisions, 'open decision')}, ${n(w.waiting_tasks, 'waiting task')}`);
     if (status.board_error) console.log(`\nBoard not read: ${status.board_error}`);
     if (status.stale_doing?.length) {
-        console.log(`\nDoing with no record for over 24h (${status.stale_doing.length}):`);
-        for (const t of status.stale_doing) console.log(`  ${t.task_id}  ${t.assignee}  last record ${t.last_at} (${hoursSince(t.last_at)}h ago)`);
+        console.log(`\nDoing or changes with no record for over 24h (${status.stale_doing.length}):`);
+        for (const t of status.stale_doing) {
+            const decisions = t.open_decisions.length ? `  open decisions: ${t.open_decisions.join(', ')}` : '';
+            console.log(`  ${t.task_id}  ${t.assignee}  ${t.state}  last record ${t.last_at} (${hoursSince(t.last_at)}h ago)${decisions}`);
+        }
     }
 }

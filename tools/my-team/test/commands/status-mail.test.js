@@ -83,7 +83,7 @@ test('status --json reports self-reported state and stuck mail per worker', asyn
     }
 });
 
-test('status shows a doing task with no record for over 24 hours, as JSON and as a line', async () => {
+test('status shows a task with no record for over 24 hours, as JSON and as a line', async () => {
     const base = setup();
     const { createSqliteStore } = await import('../../src/board/store/sqlite/index.js');
     const { createBoard } = await import('../../src/board/core/service.js');
@@ -104,16 +104,53 @@ test('status shows a doing task with no record for over 24 hours, as JSON and as
     await at('2026-01-01T00:00:00.000Z', 'dev').ask({ tasks: ['T1'], ...brief });
     await store.close();
     try {
-        assert.deepEqual((await statusJson()).stale_doing, [{ task_id: 'T1', assignee: 'dev', last_at: '2026-01-01T00:00:00.000Z' }]);
+        assert.deepEqual((await statusJson()).stale_doing, [{ task_id: 'T1', assignee: 'dev', state: 'doing', last_at: '2026-01-01T00:00:00.000Z', open_decisions: ['D#1'] }]);
         const lines = [];
         const orig = console.log;
         console.log = (s) => lines.push(String(s));
         try { await runStatus({ team: 'demo' }); } finally { console.log = orig; }
         const text = lines.join('\n');
-        assert.match(text, /Doing with no record for over 24h \(1\):\n {2}T1 {2}dev {2}last record 2026-01-01T00:00:00\.000Z \(\d+h ago\)/);
+        assert.match(text, /Doing or changes with no record for over 24h \(1\):\n {2}T1 {2}dev {2}doing {2}last record 2026-01-01T00:00:00\.000Z \(\d+h ago\) {2}open decisions: D#1$/);
         assert.doesNotMatch(text, /T2/);
         assert.match(text, /\nBoard: 0 open findings over 7d, 1 open decision over 8h, 0 backlog findings/);
+        assert.match(text, /\nWaiting on the user: 1 open decision, 0 waiting tasks/);
         assert.deepEqual((await statusJson()).stale_counts, { old_open_findings: 0, old_open_decisions: 1, backlog_findings: 0 });
+    } finally {
+        delete process.env.MY_TEAM_STATE_ROOT_BASE;
+        delete process.env.MY_TEAM_STATE_ROOT;
+        rmSync(base, { recursive: true, force: true });
+    }
+});
+
+test('status prints how many decisions are open and how many tasks wait, whatever their age', async () => {
+    const base = setup();
+    const { createSqliteStore } = await import('../../src/board/store/sqlite/index.js');
+    const { createBoard } = await import('../../src/board/core/service.js');
+    const stateRoot = join(base, 'demo');
+    const manifest = JSON.parse(readFileSync(join(stateRoot, 'manifest.json'), 'utf-8'));
+    writeFileSync(join(stateRoot, 'manifest.json'), JSON.stringify({ ...manifest, board: { store: 'sqlite' } }));
+    const store = createSqliteStore(join(stateRoot, 'board.db'));
+    await store.open();
+    const fresh = new Date().toISOString();
+    const as = (actor) => createBoard({ store, roster: () => [{ name: 'pm', role: 'orchestrator' }, { name: 'dev', role: 'worker' }], actor, now: () => fresh });
+    const brief = (question) => ({ question, context: 'c', options: [{ label: 'A', detail: 'd', pros: ['p'], cons: ['c'] }, { label: 'B', detail: 'd', pros: ['p'], cons: ['c'] }],
+        recommendation: { option: 'A', reason: 'r' }, impact: 'i', refs: [] });
+    for (const id of ['T1', 'T2']) {
+        await as('pm').add({ id, title: id, assignee: 'dev' });
+        await as('dev').take({ id });
+    }
+    await as('dev').ask({ tasks: ['T1'], ...brief('A or B?') });
+    await as('dev').wait({ id: 'T2', ...brief('C or D?') });
+    await store.close();
+    try {
+        const lines = [];
+        const orig = console.log;
+        console.log = (s) => lines.push(String(s));
+        try { await runStatus({ team: 'demo' }); } finally { console.log = orig; }
+        const text = lines.join('\n');
+        assert.match(text, /\nWaiting on the user: 2 open decisions, 1 waiting task$/m, 'the wait of T2 is an open decision too');
+        assert.doesNotMatch(text, /\nBoard: /, 'neither is old');
+        assert.deepEqual((await statusJson()).waiting_counts, { open_decisions: 2, waiting_tasks: 1 });
     } finally {
         delete process.env.MY_TEAM_STATE_ROOT_BASE;
         delete process.env.MY_TEAM_STATE_ROOT;
@@ -151,6 +188,7 @@ test('status reads the board of a manifest whose board names no store, as the bo
         console.log = (s) => lines.push(String(s));
         try { await runStatus({ team: 'demo' }); } finally { console.log = orig; }
         assert.doesNotMatch(lines.join('\n'), /\nBoard: /, 'no line when every count is 0');
+        assert.doesNotMatch(lines.join('\n'), /Waiting on the user/, 'no line with no open decision and no waiting task');
         assert.deepEqual((await statusJson()).stale_doing.map((t) => t.task_id), ['T1']);
     } finally {
         delete process.env.MY_TEAM_STATE_ROOT_BASE;

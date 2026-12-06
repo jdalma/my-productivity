@@ -1340,6 +1340,26 @@ both('land: a report path that is relative or missing is a warning; the landing 
     assert.equal((await b.as('core').land(land('T1', H('3')))).warnings, undefined);
 });
 
+both('verdict: a rerun result of one word is a warning, under every verdict; the verdict is recorded', async (setup) => {
+    for (const [verdict, result] of [['approve', 'pass'], ['changes', ' ok '], ['hold', '통과']]) {
+        const b = await setup();
+        await taskIn(b, 'review');
+        const r = await b.as('rv').verdict(judge('T1#1', H('1'), verdict, { rerun: { cmd: 'npm test', result } }));
+        assert.match(r.warnings[0], /^rerun\.result '(pass|ok|통과)' is one word: say what you ran and what came out.*citations/, verdict);
+        assert.equal(r.warnings.length, 1);
+        assert.equal(r.verdict.rerun_result, result, 'recorded as written');
+    }
+    for (const rerun of [
+        { result: '761건 중 760건 통과, 1건 건너뜀' }, { result: '761/761' }, { result: 'pass', counts: { pass: 761, fail: 0 } },
+    ]) {
+        const b = await setup();
+        await taskIn(b, 'review');
+        const r = await b.as('rv').verdict(judge('T1#1', H('1'), 'approve', { rerun: { cmd: 'npm test', ...rerun } }));
+        assert.equal(r.warnings, undefined, JSON.stringify(rerun));
+        assert.equal(r.verdict.rerun_result, rerun.result);
+    }
+});
+
 both('a path that is text, or outside the folder of its kind, is a warning of its own; a verdict\'s report is checked too', async (setup) => {
     const b = await setup();
     const docs = { docsDir: '/home/docs/demo' };
@@ -1442,7 +1462,7 @@ both('a verdict excuses a failure by its whole name or by its file, not by a pie
     await taskIn(b, 'doing');
     await b.as('core').land(land('T1', H('1'), { check: { cmd: 'npm test', result: 'r', failures: [] } }));
     const rerun = {
-        cmd: 'npm test', result: 'r',
+        cmd: 'npm test', result: '6 fail',
         failures: ['bar.test.js > a case', 'flaky: a', 'test/scripts/deploy.test.js: deploy', 'mydeploy.test.js: x', 'deploy.test.jsx: y', 'deploy installs the commit'],
         excused: ['a', 'flaky: a', 'deploy.test.js', 'deploy'].map((name) => ({ name, why: 'w' })),
     };

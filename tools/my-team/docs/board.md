@@ -271,7 +271,7 @@ other input for its form and many boards already hold relative paths.
 | `board-ask`, `board-wait` | `question` is over 120 characters, `context` is over 1000, or the asker then has more than 3 open decisions (its `board-ask` decisions in `open`, plus its `board-wait` tasks in `waiting`). The line tells the asker to keep them all on the board, and when raising them with the user to lead with the one that blocks work and present them one at a time, as the worker protocol says |
 | `board-add`, `board-edit` (with `ticket`) | the `ticket` is text and not a path, is not absolute, does not exist, or is outside the team's `tickets/` |
 | `board-land` | the `report` is text and not a path, is not absolute, does not exist, or is outside the team's `reports/` and `analysis/`; `check.counts` says tests failed and `check.failures` names none |
-| `board-verdict` | the `report` is text and not a path, is not absolute, does not exist, or is outside the team's `reviews/`; the rerun has failures the landing did not name; `rerun.counts` says tests failed and `rerun.failures` names none |
+| `board-verdict` | the `report` is text and not a path, is not absolute, does not exist, or is outside the team's `reviews/`; the rerun has failures the landing did not name; `rerun.counts` says tests failed and `rerun.failures` names none; `rerun.result` is one word (`pass`, `ok`: no space and no digit) and the rerun gives no `counts` |
 
 - The bounds come from the boards of 6 teams (87 briefs): the question's p95 is 120 characters and its maximum 139;
   the context's median is 207, its p95 about 1000 and its maximum 2988. Askers held 1 open decision at most,

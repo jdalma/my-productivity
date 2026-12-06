@@ -187,8 +187,8 @@ private func status(_ json: String) throws -> TaskBoardStatus {
     #expect(p[.review]?.map(\.task.id) == ["T5"])
     #expect(p[.held]?.map(\.task.id) == ["T6"])
     #expect(p[.done]?.map(\.task.id) == ["T7", "T8"])
-    #expect(p[.decisions] == [])
-    #expect(TaskPanel.allCases == [.start, .decisions, .doing, .review, .held, .done], "the user's default order")
+    #expect(p[.decisions] == [] && p[.waiting] == [])
+    #expect(TaskPanel.allCases == [.start, .decisions, .waiting, .doing, .review, .held, .done], "the user's default order")
     #expect(Set(p.keys) == Set(TaskPanel.allCases), "a panel with no task is there, empty")
 }
 
@@ -248,11 +248,11 @@ private func waiting(_ id: String, resume: String) -> String {
                                              with: #""version":1,"waiting":{"question":"Q?","resume_state":"\#(resume)"}}"#)
 }
 
-/// R9 L5: a waiting task's step and panel are those of the state it goes back to, `new` too.
-@Test func aWaitingTasksStepAndPanelAreWhereItGoesBack() throws {
+/// R9 L5: a waiting task's step is that of the state it goes back to, `new` too; its panel is the waiting one.
+@Test func aWaitingTasksStepIsWhereItGoesBackAndItsPanelIsTheWaitingOne() throws {
     let s = try status(statusJSON(tasks: [waiting("T1", resume: "new"), waiting("T2", resume: "review"), waiting("T3", resume: "doing")]))
     #expect(s.tasks.map(taskStep) == [.registered, .review, .working])
-    #expect(s.tasks.map(panel(of:)) == [.start, .review, .doing])
+    #expect(s.tasks.map(panel(of:)) == [.waiting, .waiting, .waiting])
 }
 
 /// R9 L1, L5: a pick from elsewhere opens its folded panel, a decision's too; not while a search shows it anyway.
@@ -275,17 +275,18 @@ private func waiting(_ id: String, resume: String) -> String {
 
 // T153: the layout the user sets (v4 §7.9, pm 11-16): the panels' order, the tasks on top, the heights.
 
-/// Stored and read back; an unknown panel dropped, a missing one at the end, a repeated one once.
+/// Stored and read back; an unknown panel dropped, a missing one at the end (the waiting one under the decisions),
+/// a repeated one once.
 @Test func aLayoutIsKeptAndReadsWhateverItHolds() throws {
     var a = try #require(TaskPanelPrefs().moving(.done, by: -1))
-    #expect(a.order == [.start, .decisions, .doing, .review, .done, .held])
+    #expect(a.order == [.start, .decisions, .waiting, .doing, .review, .done, .held])
     a = a.setting(height: 236, for: .doing)
     a = try #require(a.moving(task: "T2", in: .doing, .top))
     a.setFolded(.held, true)
     let read = try #require(readPanelPrefs(storedPanelPrefs(["t": a]))["t"])
     #expect(read == a)
     let odd = try #require(readPanelPrefs(#"{"t":{"columns":[["done","gone","done","review"]],"heights":"x"}}"#)["t"])
-    #expect(odd.order == [.done, .review, .start, .decisions, .doing, .held])
+    #expect(odd.order == [.done, .review, .start, .decisions, .waiting, .doing, .held])
     #expect(odd.height(.doing) == nil, "a field that does not read is nothing")
     #expect(!TaskPanelPrefs().hasLayout && storedPanelPrefs(["t": TaskPanelPrefs()]) == #"{"t":{"folded":[]}}"#)
 }
@@ -293,10 +294,10 @@ private func waiting(_ id: String, resume: String) -> String {
 @Test func aPanelMovesUpDownAndIsPlacedAndTheLayoutResetsButNotTheFolds() throws {
     let p = TaskPanelPrefs()
     #expect(p.moving(.start, by: -1) == nil && p.moving(.done, by: 1) == nil, "nowhere to go")
-    #expect(p.moving(.review, by: -1)?.order == [.start, .decisions, .review, .doing, .held, .done])
-    #expect(p.placing(.done, at: 0)?.order == [.done, .start, .decisions, .doing, .review, .held])
-    #expect(p.placing(.start, at: 6)?.order == [.decisions, .doing, .review, .held, .done, .start], "past the last")
-    #expect(p.placing(.doing, at: 2) == nil && p.placing(.doing, at: 3) == nil, "its own place, either side")
+    #expect(p.moving(.review, by: -1)?.order == [.start, .decisions, .waiting, .review, .doing, .held, .done])
+    #expect(p.placing(.done, at: 0)?.order == [.done, .start, .decisions, .waiting, .doing, .review, .held])
+    #expect(p.placing(.start, at: 7)?.order == [.decisions, .waiting, .doing, .review, .held, .done, .start], "past the last")
+    #expect(p.placing(.doing, at: 3) == nil && p.placing(.doing, at: 4) == nil, "its own place, either side")
     var moved = try #require(p.moving(.done, by: -1)).setting(height: 100, for: .start)
     moved.setFolded(.review, true)
     #expect(moved.resetLayout.order == TaskPanel.allCases && moved.resetLayout.height(.start) == nil)
@@ -397,21 +398,21 @@ private func twoColumns() throws -> TaskPanelPrefs {
 /// only the order is asked.
 @Test func aLayoutOfColumnsIsKeptAndTheOneColumnOfBeforeStillReads() throws {
     let before = try #require(readPanelPrefs(#"{"t":{"columns":[["review","start"]],"pinned":{"doing":["T1"]}}}"#)["t"])
-    #expect(before.layout == [[.review, .start, .decisions, .doing, .held, .done]] && before.pins(.doing) == ["T1"])
+    #expect(before.layout == [[.review, .start, .decisions, .waiting, .doing, .held, .done]] && before.pins(.doing) == ["T1"])
     let two = try twoColumns()
-    #expect(two.layout == [[.start, .doing, .held], [.decisions, .review, .done]])
-    #expect(two.order == [.start, .doing, .held, .decisions, .review, .done], "the first column, then the next")
+    #expect(two.layout == [[.start, .doing, .held], [.decisions, .waiting, .review, .done]])
+    #expect(two.order == [.start, .doing, .held, .decisions, .waiting, .review, .done], "the first column, then the next")
     #expect(try #require(readPanelPrefs(storedPanelPrefs(["t": two]))["t"]) == two)
     #expect(TaskPanelPrefs().layout == [TaskPanel.allCases])
     let odd = try #require(readPanelPrefs(#"{"t":{"columns":[["done","gone"],[],["gone"],["review","done"]]}}"#)["t"])
-    #expect(odd.layout == [[.done], [.review, .start, .decisions, .doing, .held]], "no empty column; what is missing ends the last")
+    #expect(odd.layout == [[.done], [.review, .start, .decisions, .waiting, .doing, .held]], "no empty column; what is missing ends the last")
 }
 
 /// hig D8: a list too narrow for the columns shows them as one, first column first, and keeps what is stored.
 @Test func aNarrowListShowsTheColumnsAsOneInReadingOrderAndKeepsThem() throws {
     let two = try twoColumns()
     #expect(two.shownColumns(room: 2) == two.layout && two.shownColumns(room: 3) == two.layout)
-    #expect(two.shownColumns(room: 1) == [[.start, .doing, .held, .decisions, .review, .done]])
+    #expect(two.shownColumns(room: 1) == [[.start, .doing, .held, .decisions, .waiting, .review, .done]])
     let three = try #require(two.moving(.done, toColumn: 1, room: 3))
     #expect(three.layout.count == 3 && three.shownColumns(room: 2) == [three.order], "three do not fit in two: one column")
     #expect(two.shownColumns(room: 1) != two.layout && two.layout.count == 2, "what is kept is not changed by asking")
@@ -419,20 +420,20 @@ private func twoColumns() throws -> TaskPanelPrefs {
 
 @Test func aPanelMovesWithinItsColumnAndToTheNextColumn() throws {
     let two = try twoColumns()
-    #expect(two.moving(.doing, by: -1, room: 2)?.layout == [[.doing, .start, .held], [.decisions, .review, .done]])
+    #expect(two.moving(.doing, by: -1, room: 2)?.layout == [[.doing, .start, .held], [.decisions, .waiting, .review, .done]])
     #expect(two.moving(.decisions, by: -1, room: 2) == nil && two.moving(.held, by: 1, room: 2) == nil, "the ends of a column")
-    #expect(two.moving(.doing, toColumn: 1, room: 2)?.layout == [[.start, .held], [.decisions, .doing, .review, .done]], "as far down as it was")
-    #expect(two.moving(.held, toColumn: 1, room: 2)?.layout == [[.start, .doing], [.decisions, .review, .held, .done]])
-    #expect(two.moving(.review, toColumn: -1, room: 2)?.layout == [[.start, .review, .doing, .held], [.decisions, .done]])
+    #expect(two.moving(.doing, toColumn: 1, room: 2)?.layout == [[.start, .held], [.decisions, .doing, .waiting, .review, .done]], "as far down as it was")
+    #expect(two.moving(.held, toColumn: 1, room: 2)?.layout == [[.start, .doing], [.decisions, .waiting, .held, .review, .done]])
+    #expect(two.moving(.review, toColumn: -1, room: 2)?.layout == [[.start, .doing, .review, .held], [.decisions, .waiting, .done]])
     #expect(two.moving(.start, toColumn: -1, room: 2) == nil, "nothing on the left")
     #expect(two.moving(.done, toColumn: 1, room: 2) == nil, "no room for a third column")
-    #expect(two.moving(.done, toColumn: 1, room: 3)?.layout == [[.start, .doing, .held], [.decisions, .review], [.done]], "a new column")
+    #expect(two.moving(.done, toColumn: 1, room: 3)?.layout == [[.start, .doing, .held], [.decisions, .waiting, .review], [.done]], "a new column")
     let one = TaskPanelPrefs()
     #expect(one.moving(.review, toColumn: 1, room: 1) == nil)
-    #expect(one.moving(.review, toColumn: 1, room: 2)?.layout == [[.start, .decisions, .doing, .held, .done], [.review]])
+    #expect(one.moving(.review, toColumn: 1, room: 2)?.layout == [[.start, .decisions, .waiting, .doing, .held, .done], [.review]])
     let alone = try #require(one.moving(.review, toColumn: 1, room: 2))
     #expect(alone.moving(.review, toColumn: 1, room: 3) == nil, "alone in its column: a new one would be the same")
-    #expect(alone.moving(.review, toColumn: -1, room: 2)?.layout == [[.review, .start, .decisions, .doing, .held, .done]], "as far down as it was, and its column is gone with it")
+    #expect(alone.moving(.review, toColumn: -1, room: 2)?.layout == [[.review, .start, .decisions, .waiting, .doing, .held, .done]], "as far down as it was, and its column is gone with it")
     #expect(two.moving(.doing, toColumn: 1, room: 1) == nil, "shown as one column: there is no next column")
 }
 
@@ -440,33 +441,33 @@ private func twoColumns() throws -> TaskPanelPrefs {
 /// it is put before, so the order made there fits the columns once the list is wide again.
 @Test func aMoveInANarrowListGoesByReadingOrderAndFitsTheColumns() throws {
     let two = try twoColumns()
-    #expect(two.moving(.held, by: 1)?.layout == [[.start, .doing], [.decisions, .held, .review, .done]], "past the first of the next column")
-    #expect(two.moving(.decisions, by: -1)?.layout == [[.start, .doing, .decisions, .held], [.review, .done]], "before the last of the column before")
+    #expect(two.moving(.held, by: 1)?.layout == [[.start, .doing], [.decisions, .held, .waiting, .review, .done]], "past the first of the next column")
+    #expect(two.moving(.decisions, by: -1)?.layout == [[.start, .doing, .decisions, .held], [.waiting, .review, .done]], "before the last of the column before")
     #expect(two.moving(.start, by: -1) == nil && two.moving(.done, by: 1) == nil)
     // R21 L1: two panels of one column swap and both stay in it
-    #expect(two.moving(.doing, by: 1)?.layout == [[.start, .held, .doing], [.decisions, .review, .done]])
-    #expect(two.moving(.held, by: -1)?.layout == [[.start, .held, .doing], [.decisions, .review, .done]])
-    #expect(two.moving(.start, by: 1)?.layout == [[.doing, .start, .held], [.decisions, .review, .done]])
-    #expect(two.moving(.done, by: -1)?.layout == [[.start, .doing, .held], [.decisions, .done, .review]])
-    #expect(two.moving(.start, by: 2)?.layout == [[.doing, .held, .start], [.decisions, .review, .done]], "two places, one at a time")
-    #expect(two.placing(.start, at: 6)?.layout == [[.doing, .held], [.decisions, .review, .done, .start]], "past the last: the end of the last column")
-    #expect(two.placing(.done, at: 1)?.layout == [[.start, .done, .doing, .held], [.decisions, .review]])
+    #expect(two.moving(.doing, by: 1)?.layout == [[.start, .held, .doing], [.decisions, .waiting, .review, .done]])
+    #expect(two.moving(.held, by: -1)?.layout == [[.start, .held, .doing], [.decisions, .waiting, .review, .done]])
+    #expect(two.moving(.start, by: 1)?.layout == [[.doing, .start, .held], [.decisions, .waiting, .review, .done]])
+    #expect(two.moving(.done, by: -1)?.layout == [[.start, .doing, .held], [.decisions, .waiting, .done, .review]])
+    #expect(two.moving(.start, by: 2)?.layout == [[.doing, .held, .start], [.decisions, .waiting, .review, .done]], "two places, one at a time")
+    #expect(two.placing(.start, at: 7)?.layout == [[.doing, .held], [.decisions, .waiting, .review, .done, .start]], "past the last: the end of the last column")
+    #expect(two.placing(.done, at: 1)?.layout == [[.start, .done, .doing, .held], [.decisions, .waiting, .review]])
     #expect(two.placing(.held, at: 3) == nil, "before the first of the next column: the order stays, and so does the layout")
     #expect(two.placing(.held, at: 2) == nil)
 }
 
 @Test func aPanelDroppedInAColumnGoesWhereItWasDropped() throws {
     let two = try twoColumns()
-    #expect(two.dropping(.done, column: 0, at: 0)?.layout == [[.done, .start, .doing, .held], [.decisions, .review]])
-    #expect(two.dropping(.done, column: 0, at: 9)?.layout == [[.start, .doing, .held, .done], [.decisions, .review]], "past the last: the end")
-    #expect(two.dropping(.start, column: 0, at: 3)?.layout == [[.doing, .held, .start], [.decisions, .review, .done]], "down its own column")
+    #expect(two.dropping(.done, column: 0, at: 0)?.layout == [[.done, .start, .doing, .held], [.decisions, .waiting, .review]])
+    #expect(two.dropping(.done, column: 0, at: 9)?.layout == [[.start, .doing, .held, .done], [.decisions, .waiting, .review]], "past the last: the end")
+    #expect(two.dropping(.start, column: 0, at: 3)?.layout == [[.doing, .held, .start], [.decisions, .waiting, .review, .done]], "down its own column")
     #expect(two.dropping(.doing, column: 0, at: 1) == nil && two.dropping(.doing, column: 0, at: 2) == nil, "its own place, either side")
-    #expect(two.dropping(.held, column: 1, at: 0)?.layout == [[.start, .doing], [.held, .decisions, .review, .done]], "the same reading order, another column")
-    #expect(two.dropping(.review, column: 2, at: 0)?.layout == [[.start, .doing, .held], [.decisions, .done], [.review]], "a new column")
+    #expect(two.dropping(.held, column: 1, at: 0)?.layout == [[.start, .doing], [.held, .decisions, .waiting, .review, .done]], "the same reading order, another column")
+    #expect(two.dropping(.review, column: 2, at: 0)?.layout == [[.start, .doing, .held], [.decisions, .waiting, .done], [.review]], "a new column")
     #expect(two.dropping(.review, column: 3, at: 0) == nil, "no such column")
     let alone = try #require(TaskPanelPrefs().moving(.review, toColumn: 1, room: 2))
     #expect(alone.dropping(.review, column: 2, at: 0) == nil, "alone in its column")
-    #expect(alone.dropping(.review, column: 0, at: 0)?.layout == [[.review, .start, .decisions, .doing, .held, .done]])
+    #expect(alone.dropping(.review, column: 0, at: 0)?.layout == [[.review, .start, .decisions, .waiting, .doing, .held, .done]])
     #expect(two.dropping(.done, column: 0, at: 0)?.resetLayout.layout == [TaskPanel.allCases])
 }
 

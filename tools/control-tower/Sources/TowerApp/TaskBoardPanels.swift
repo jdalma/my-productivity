@@ -17,6 +17,7 @@ struct TaskPanelStyle {
         switch p {
         case .start: TaskPanelStyle(label: "시작 전", symbol: "circle", color: TaskColor.gray)
         case .decisions: TaskPanelStyle(label: "사용자 결정", symbol: "person.fill.questionmark", color: TaskColor.pink)
+        case .waiting: TaskPanelStyle(label: "결정 대기", symbol: "hourglass.circle.fill", color: TaskColor.pink)
         case .doing: TaskPanelStyle(label: "진행 중", symbol: "circle.lefthalf.filled", color: TaskColor.blue)
         case .review: TaskPanelStyle(label: "리뷰 중", symbol: "eye.circle.fill", color: TaskColor.purple)
         case .held: TaskPanelStyle(label: "보류", symbol: "pause.circle.fill", color: TaskColor.red)
@@ -169,7 +170,7 @@ func foldedSummary(_ p: TaskPanel, lines: [TaskLine], decisions: [BoardDecision]
         let topCount = top.map { s in lines.flatMap(\.severities).filter { $0.severity == s }.map(\.count).reduce(0, +) }
         return [waits > 0 ? "결정 대기 \(waits)" : nil, top.flatMap { s in topCount.map { severityCount(s, $0) } },
                 nearly > 0 ? "제출 직전 \(nearly)" : nil].compactMap { $0 }
-    case .review: return [longest].compactMap { $0 }
+    case .review, .waiting: return [longest].compactMap { $0 }
     case .done: return pm > 0 ? ["pm 정리 \(pm)"] : []
     }
 }

@@ -184,3 +184,20 @@ private let A = "2026-11-16T07:00:00.000Z", B = "2026-11-16T07:01:00.000Z", C = 
     let styles = CalloutKind.allCases.map(CalloutStyle.of)
     #expect(Set(styles.map(\.label)).count == 5 && Set(styles.map(\.symbol)).count == 5)
 }
+
+/// A task stopped for the user's decision is in the waiting panel, whatever state it goes back to; a task that goes
+/// on with a decision open stays in progress with its decision tag.
+@Test func aWaitingTaskIsInTheWaitingPanelAndATaskGoingOnWithADecisionStaysInProgress() throws {
+    func waiting(_ id: String, resume: String) -> String {
+        #"{"id":"\#(id)","parent_id":null,"title":"t","state":"waiting","priority":100,"waiting":{"question":"Q?","asked_at":"\#(A)","resume_state":"\#(resume)"}}"#
+    }
+    let s = try status(decisions: "[\(decision("D#1", tasks: ["T3"], at: B))]",
+                       tasks: [waiting("T1", resume: "doing"), waiting("T2", resume: "review"), task("T3", "doing")].joined(separator: ","))
+    let p = taskPanels(s)
+    #expect(p[.waiting]?.map(\.task.id) == ["T1", "T2"])
+    #expect(p[.doing]?.map(\.task.id) == ["T3"] && p[.review]?.isEmpty == true)
+    #expect(p[.doing]?.first?.decisions == ["D#1"])
+    let counts = TaskCounts(s)
+    #expect(counts.panels.map(\.panel) == [.start, .waiting, .doing, .review] && counts.panels.map(\.count) == [0, 2, 1, 0])
+    #expect(taskCountsText(counts) == "사용자 결정 1 · 시작 전 0 · 결정 대기 2 · 진행 중 1 · 리뷰 중 0")
+}

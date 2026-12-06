@@ -172,7 +172,8 @@ private func finding(_ id: String, task: String, _ severity: String) -> String {
     let s = try taskBoard([task("T1", "doing"), task("T2", "doing"), task("T3", "changes"), task("T4", "doing"), task("T5", "review"),
                            waitingTask].joined(separator: ","))
     let p = taskPanels(s)
-    #expect(panelBreakdown(p[.doing] ?? []) == "작업 중 3 · 수정 요청 1 · 결정 대기 1")
+    #expect(panelBreakdown(p[.doing] ?? []) == "작업 중 3 · 수정 요청 1", "the waiting task is not in progress")
+    #expect(p[.waiting]?.map(\.task.id) == ["T9"] && panelBreakdown(p[.waiting] ?? []) == "")
     #expect(panelBreakdown(p[.review] ?? []) == "", "one kind: the panel's name says it")
     let kinds = try ["new", "ready", "cancelled", "waiting"].map { lineKind(try #require(try taskBoard(task("T1", $0)).tasks.first)) }
     #expect(kinds == ["담당 없음", "배정됨", "취소됨", "결정 대기"])
@@ -305,7 +306,7 @@ private func finding(_ id: String, task: String, _ severity: String) -> String {
 
 @Test func theStateAndSeverityWordsAreKorean() {
     #expect(["ready", "review", "cancelled"].map { TaskStateStyle.of($0).label } == ["시작 전", "리뷰 중", "취소됨"])
-    #expect(TaskPanel.allCases.map { TaskPanelStyle.of($0).label } == ["시작 전", "사용자 결정", "진행 중", "리뷰 중", "보류", "끝남"])
+    #expect(TaskPanel.allCases.map { TaskPanelStyle.of($0).label } == ["시작 전", "사용자 결정", "결정 대기", "진행 중", "리뷰 중", "보류", "끝남"])
     #expect(["must", "should", "low"].compactMap { severityText[$0] } == ["필수", "권장", "낮음"])
 }
 
@@ -413,10 +414,10 @@ private struct NavigationReader: View {
 
 private let waitingTask = #"{"id":"T9","parent_id":null,"title":"t","ticket_path":"/tmp/example/t.md","state":"waiting","assignee":"dev","reviewer":"rv","priority":100,"constraints":"none","updated_at":"2026-11-12T11:00:00.000Z","waiting":{"question":"Should the example list keep going past the first error, or stop there?\nMore below.","options":[{"label":"A"},{"label":"B"}],"asked_by":"dev","asked_at":"2026-11-12T11:35:00.000Z","resume_state":"doing"}}"#
 
-/// T116, T152: a waiting task stays in the panel it goes back to, with its decision tag; it has waited since it asked.
-@Test func aWaitingLineKeepsItsPlaceAndTellsItsDecision() throws {
+/// T116: a waiting task is in the waiting panel, with its decision tag; it has waited since it asked.
+@Test func aWaitingLineIsInTheWaitingPanelAndTellsItsDecision() throws {
     let now = try day("2026-11-12T12:00:00.000Z")
-    let line = try #require(taskPanels(try taskBoard(waitingTask))[.doing]?.first)
+    let line = try #require(taskPanels(try taskBoard(waitingTask))[.waiting]?.first)
     #expect(line.decisions == ["T9:?"])
     #expect(taskTime(line.task, now: now) == "25분째", "asked_at, not updated_at (60분)")
     #expect(questionHead("Short?") == "Short?" && questionHead("") == "")
@@ -427,13 +428,13 @@ private let waitingTask = #"{"id":"T9","parent_id":null,"title":"t","ticket_path
 /// T116, T152: the user's decisions are counted first in the sidebar and the subtitle; a board without one reads without.
 @Test func theUsersDecisionsAreCountedFirst() throws {
     let s = try taskBoard([waitingTask, task("T1", "held"), task("T2", "doing")].joined(separator: ","))
-    #expect(TaskCounts(s) == TaskCounts(user: 1, start: 0, doing: 2, review: 0, held: 1))
+    #expect(TaskCounts(s) == TaskCounts(user: 1, start: 0, waiting: 1, doing: 1, review: 0, held: 1))
     let g = TeamGroup(name: "x", myTurn: 0, rows: [], hasTaskBoard: true, taskCounts: TaskCounts(s))
     #expect(teamLine(g, .full).decisions == 1)
     var st = TaskBoardState()
     let at = Date(timeIntervalSince1970: 1_000_000)
     st.apply(.ok(s), at: at)
-    #expect(taskBoardSubtitle(st).hasPrefix("사용자 결정 1 · 시작 전 0 · 진행 중 2 · "))
+    #expect(taskBoardSubtitle(st).hasPrefix("사용자 결정 1 · 시작 전 0 · 결정 대기 1 · 진행 중 1 · "))
     let old = try taskBoard([task("T1", "held"), task("T2", "doing")].joined(separator: ","))
     #expect(TaskCounts(old).user == 0)
     st.apply(.ok(old), at: at)
@@ -470,7 +471,10 @@ private let waitingTask = #"{"id":"T9","parent_id":null,"title":"t","ticket_path
     #expect(foldedSummary(.start, lines: start[.start]!, decisions: [], now: now) == ["pm 차례 1", "가장 오래 2시간째"])
     let doing = try lines([waitingTask, task("T1", "doing"), task("T2", "changes")],
                           findings: [finding("R1 S1", task: "T1", "should"), finding("R2 S1", task: "T2", "should"), finding("R2 L1", task: "T2", "low")].joined(separator: ","))
-    #expect(foldedSummary(.doing, lines: doing[.doing]!, decisions: [], nearly: 1, now: now) == ["결정 대기 1", "권장 2", "제출 직전 1"])
+    var going = doing[.doing]!
+    going[0].decisions = ["D#1"]
+    #expect(foldedSummary(.doing, lines: going, decisions: [], nearly: 1, now: now) == ["결정 대기 1", "권장 2", "제출 직전 1"], "a task going on with a decision open")
+    #expect(foldedSummary(.waiting, lines: doing[.waiting]!, decisions: [], now: now) == ["가장 오래 25분째"])
     let s = try taskBoard(waitingTask)
     #expect(foldedSummary(.decisions, lines: [], decisions: openDecisions(s), now: now) == ["Should the example list keep going past …", "25분째"])
     let done = try lines([task("T1", "done"), task("T2", "done")], findings: finding("R1 L1", task: "T1", "low"))
@@ -626,10 +630,10 @@ private func edges(_ heights: [CGFloat]) -> (tops: [CGFloat], bottoms: [CGFloat]
 /// T154 (hig §7.4): where a panel is, as VoiceOver hears it: its place in the one column, or with columns on screen
 /// its column too. A layout of two columns in a list with room for one is one column in reading order.
 @Test func aPanelsPlaceIsSaidWithItsColumnWhileColumnsAreOnScreen() throws {
-    #expect(panelPlaceText(.review, in: TaskPanelPrefs(), room: 1) == "6개 중 4번째")
-    #expect(panelPlaceText(.review, in: TaskPanelPrefs(), room: 3) == "6개 중 4번째", "one column kept: one column shown")
+    #expect(panelPlaceText(.review, in: TaskPanelPrefs(), room: 1) == "7개 중 5번째")
+    #expect(panelPlaceText(.review, in: TaskPanelPrefs(), room: 3) == "7개 중 5번째", "one column kept: one column shown")
     let two = try #require(readPanelPrefs(#"{"t":{"columns":[["start","doing","held"],["decisions","review","done"]]}}"#)["t"])
-    #expect(panelPlaceText(.review, in: two, room: 2) == "2단 중 2번째 단, 3개 중 2번째")
+    #expect(panelPlaceText(.review, in: two, room: 2) == "2단 중 2번째 단, 4개 중 3번째")
     #expect(panelPlaceText(.start, in: two, room: 2) == "2단 중 1번째 단, 3개 중 1번째")
-    #expect(panelPlaceText(.review, in: two, room: 1) == "6개 중 5번째", "shown as one column: its place in reading order")
+    #expect(panelPlaceText(.review, in: two, room: 1) == "7개 중 6번째", "shown as one column: its place in reading order")
 }

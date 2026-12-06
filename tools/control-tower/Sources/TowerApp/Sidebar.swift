@@ -91,7 +91,7 @@ struct TeamGroup: Equatable {
 }
 
 /// The task board button's counts (v4 §7.5 S2): the decisions waiting for the user, then each panel's tasks but the
-/// done, in the list's order; 보류 only when it has one.
+/// done, in the list's order; 결정 대기 and 보류 only when they have one.
 struct TaskCounts: Equatable {
     struct Count: Equatable {
         var panel: TaskPanel
@@ -102,16 +102,17 @@ struct TaskCounts: Equatable {
     var user = 0
     var panels: [Count]
 
-    init(user: Int = 0, start: Int, doing: Int, review: Int, held: Int = 0) {
+    init(user: Int = 0, start: Int, waiting: Int = 0, doing: Int, review: Int, held: Int = 0) {
         self.user = user
-        panels = [Count(panel: .start, count: start), Count(panel: .doing, count: doing), Count(panel: .review, count: review)]
+        panels = [Count(panel: .start, count: start)] + (waiting > 0 ? [Count(panel: .waiting, count: waiting)] : [])
+            + [Count(panel: .doing, count: doing), Count(panel: .review, count: review)]
             + (held > 0 ? [Count(panel: .held, count: held)] : [])
     }
 
     init(_ s: TaskBoardStatus) {
         let p = taskPanels(s)
         func n(_ panel: TaskPanel) -> Int { p[panel]?.count ?? 0 }
-        self.init(user: openDecisions(s).count, start: n(.start), doing: n(.doing), review: n(.review), held: n(.held))
+        self.init(user: openDecisions(s).count, start: n(.start), waiting: n(.waiting), doing: n(.doing), review: n(.review), held: n(.held))
     }
 }
 

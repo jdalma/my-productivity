@@ -144,7 +144,7 @@ test('T146: every decision for the user goes on the board first, tied to the tas
         assert.match(text, /cannot go on without the answer: put it in waiting[^\n]*board-wait/);
         assert.match(text, /can go on, or it has several decisions open[^\n]*board-ask[^\n]*tasks/);
         assert.match(text, /Only a decision that serves no task at all goes on with `board-ask` and no `tasks`/);
-        assert.match(text, /stopped until the user runs or checks something waits the same way[^\n]*`board-wait`[^\n]*what the user must do[^\n]*options like "done" and "go another way"/);
+        assert.match(text, /stopped until the user runs or checks something waits the same way[^\n]*`board-wait`[^\n]*what the user must do[^\n]*options like `\[\{"label":"done","pros":\["what it frees"\],"cons":\["the user's work or risk"\]\},\{"label":"go another way"[^\n]*recommending the one you advise/);
         assert.match(text, /Right before you write a question with choices in your pane, the first time or again[^\n]*`decisions\.open`[^\n]*your task's `waiting`[^\n]*not on the board, put it there first/);
     }
     const pm = overlay('pm', 'orchestrator', { board: { store: 'sqlite' } });

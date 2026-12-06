@@ -464,3 +464,35 @@ both('status: an excused name counts as a failure of its landing, once with a fa
     await as('rv').verdict(judge('T2#1', H('2'), 'approve', { rerun: { cmd: 'npm test', result: 'r', excused: [excuse('lint.test.js')] } }));
     assert.deepEqual((await status(store, ROSTER)).repeated_failures.map((r) => [r.name, r.count]), [['deploy.test.js', 3]], 'lint.test.js: two landings');
 });
+
+both('stale_doing: a doing task with no take, progress or landing for over 24 hours, for the whole board and for pm', async ({ store }) => {
+    const T0 = Date.UTC(2026, 10, 11), HOUR = 3_600_000;
+    const git = { range: async (repo, base, commit) => ({ ancestor: true, commits: [commit] }) };
+    const at = (ms, actor) => createBoard({ store, roster: () => ROSTER, actor, now: () => new Date(ms).toISOString(), git });
+    const iso = (ms) => new Date(ms).toISOString();
+    for (const [id, assignee] of [['T1', 'core'], ['T2', 'app'], ['T3', 'core'], ['T4', 'app'], ['T5', 'core'], ['T6', 'app']]) {
+        await at(T0, 'pm').add({ id, title: id, assignee, reviewer: 'rv', ...full });
+    }
+    await at(T0, 'core').take({ id: 'T1' });
+    await at(T0, 'app').take({ id: 'T2' });
+    await at(T0 + 10 * 60_000, 'app').progress({ id: 'T2', item: 1, note: 'n', done: false });
+    await at(T0, 'core').take({ id: 'T3' });
+    await at(T0 + 24 * HOUR, 'core').progress({ id: 'T3', item: 1, note: 'n', done: false });
+    await at(T0 + 24 * HOUR, 'app').take({ id: 'T4' });
+    await at(T0, 'core').take({ id: 'T5' });
+    await at(T0, 'core').wait({ id: 'T5', ...brief('Which?') });
+    await at(T0, 'app').take({ id: 'T6' });
+    await at(T0, 'app').land(land('T6', H('6')));
+
+    const now = T0 + 25 * HOUR;
+    const stale = [{ task_id: 'T1', assignee: 'core', last_at: iso(T0) }, { task_id: 'T2', assignee: 'app', last_at: iso(T0 + 10 * 60_000) }];
+    assert.deepEqual((await status(store, ROSTER, { now })).stale_doing, stale, 'T3 and T4 have a record 1 hour old, T5 waits, T6 is in review');
+    assert.deepEqual((await status(store, ROSTER, { open: true, now })).stale_doing, stale);
+    assert.deepEqual((await inbox(store, ROSTER, 'pm', {}, { now })).stale_doing, stale);
+    assert.equal('stale_doing' in (await inbox(store, ROSTER, 'core', {}, { now })), false, 'pm only');
+    assert.deepEqual((await status(store, ROSTER, { now: T0 + 24 * HOUR })).stale_doing, [], 'exactly 24 hours is not over');
+
+    await at(T0 + 30 * HOUR, 'pm').answer({ id: 'T5', chosen: 'A', answer: 'a' });
+    assert.deepEqual((await status(store, ROSTER, { now: T0 + 31 * HOUR })).stale_doing.map((t) => t.task_id), ['T1', 'T2'],
+        'T5 is doing again for 1 hour: the wait is not the assignee idling');
+});

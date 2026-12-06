@@ -7,7 +7,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -72,6 +72,50 @@ test('status --json reports self-reported state and stuck mail per worker', asyn
         assert.equal(dev.unread, 0);
         assert.equal(dev.sent_pending, 0);
         assert.equal(dev.oldest_pending_at, null);
+    } finally {
+        delete process.env.MY_TEAM_STATE_ROOT_BASE;
+        delete process.env.MY_TEAM_STATE_ROOT;
+        rmSync(base, { recursive: true, force: true });
+    }
+});
+
+test('status shows a doing task with no record for over 24 hours, as JSON and as a line', async () => {
+    const base = setup();
+    const { createSqliteStore } = await import('../../src/board/store/sqlite/index.js');
+    const { createBoard } = await import('../../src/board/core/service.js');
+    const stateRoot = join(base, 'demo');
+    const manifest = JSON.parse(readFileSync(join(stateRoot, 'manifest.json'), 'utf-8'));
+    writeFileSync(join(stateRoot, 'manifest.json'), JSON.stringify({ ...manifest, board: { store: 'sqlite' } }));
+    const store = createSqliteStore(join(stateRoot, 'board.db'));
+    await store.open();
+    const roster = [{ name: 'pm', role: 'orchestrator' }, { name: 'dev', role: 'worker' }];
+    const at = (iso, actor) => createBoard({ store, roster: () => roster, actor, now: () => iso });
+    const fresh = new Date().toISOString();
+    await at('2026-01-01T00:00:00.000Z', 'pm').add({ id: 'T1', title: 'old', assignee: 'dev' });
+    await at('2026-01-01T00:00:00.000Z', 'dev').take({ id: 'T1' });
+    await at(fresh, 'pm').add({ id: 'T2', title: 'new', assignee: 'dev' });
+    await at(fresh, 'dev').take({ id: 'T2' });
+    await store.close();
+    try {
+        assert.deepEqual((await statusJson()).stale_doing, [{ task_id: 'T1', assignee: 'dev', last_at: '2026-01-01T00:00:00.000Z' }]);
+        const lines = [];
+        const orig = console.log;
+        console.log = (s) => lines.push(String(s));
+        try { await runStatus({ team: 'demo' }); } finally { console.log = orig; }
+        const text = lines.join('\n');
+        assert.match(text, /Doing with no record for over 24h \(1\):\n {2}T1 {2}dev {2}last record 2026-01-01T00:00:00\.000Z \(\d+h ago\)/);
+        assert.doesNotMatch(text, /T2/);
+    } finally {
+        delete process.env.MY_TEAM_STATE_ROOT_BASE;
+        delete process.env.MY_TEAM_STATE_ROOT;
+        rmSync(base, { recursive: true, force: true });
+    }
+});
+
+test('status of a team without a board has no stale_doing and prints no such heading', async () => {
+    const base = setup();
+    try {
+        assert.equal('stale_doing' in (await statusJson()), false);
     } finally {
         delete process.env.MY_TEAM_STATE_ROOT_BASE;
         delete process.env.MY_TEAM_STATE_ROOT;

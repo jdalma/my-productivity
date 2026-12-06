@@ -59,9 +59,9 @@ shell (no `MY_TEAM_WORKER`), a write command names its worker in `by` and a read
 | `board-ask` | anyone; with `answered`, pm | **`question`**, **`context`**, **`options`** (two or more, or one with `answered`; each **`label`**, **`pros`**, **`cons`**; `detail`), **`recommendation`**, **`impact`**; `refs`, `tasks` (the tasks it serves), `answered` `{chosen, answer}` | `decision` |
 | `board-decision-edit` | pm or the worker who asked | **`id`** (an open decision `D#…`, or a waiting task), and one or more of `question`, `context`, `options`, `recommendation`, `impact`, `refs`; `tasks` (a `D#…` only) | `decision` for a `D#…`, `task` for a waiting task; `changed` (the fields that changed) |
 | `board-progress` | the task's assignee, in `doing` or `changes` | **`id`**, **`item`** (the ticket's numbered item, 1 up; 0 for work outside them), **`note`**, **`done`** (true or false) | `progress` |
-| `board-inbox` | anyone, for themselves | `since` (the last `cursor`) | `tasks`, `review_queue`, `review_hint` (with 2 or more requests), `incomplete`, `notes`, `announcements`, `decisions` `{open, answered}`, `cursor` |
+| `board-inbox` | anyone, for themselves | `since` (the last `cursor`) | `tasks`, `review_queue`, `review_hint` (with 2 or more requests), `incomplete`, `notes`, `announcements`, `decisions` `{open, answered}`, `stale_doing` (pm only: below), `cursor` |
 | `board-review-queue` | anyone, for themselves | | `queue`, `incomplete`, `hint` (with 2 or more requests) |
-| `board-status` | anyone | `task` (one family in full, with its `answers` and the task's `progress`); `open` (`true`: only tasks not done or cancelled and decisions not answered, what a worker in a new conversation of a continued team reads) | `store`, `tasks` (each with `progress_summary` and `history`), `workers` (`name`, `role`, `assigned`, `in_hand`, `reviewing`), `open_findings`, `recent`, `announcements`, `decisions`, `repeated_failures` (when there are any: below) |
+| `board-status` | anyone | `task` (one family in full, with its `answers` and the task's `progress`); `open` (`true`: only tasks not done or cancelled and decisions not answered, what a worker in a new conversation of a continued team reads) | `store`, `tasks` (each with `progress_summary` and `history`), `workers` (`name`, `role`, `assigned`, `in_hand`, `reviewing`), `open_findings`, `recent`, `announcements`, `decisions`, `repeated_failures` (when there are any: below), `stale_doing` (below) |
 | `board-pushable` | anyone | **`commit`**, **`upstream`** (the remote's commit) or **`remote`** (its name, for a new branch); `repo` (default: the current folder), `baseline` | `ok`, `repo`, `covered`, `uncovered` (`commit`, `short`, `subject`) |
 
 Notes on the inputs:
@@ -88,6 +88,7 @@ Notes on the inputs:
   of that file, when the failure's name starts with one: the part before the first space or `:`, ending in an
   extension (`a.test.js` covers `test/a.test.js: case`; `deploy` does not cover `deploy installs the commit`).
   The verdict is recorded either way.
+- `board-status` without `task`, pm's `board-inbox` and `my-team status` give `stale_doing`, `[{task_id, assignee, last_at}]`: the doing tasks whose last record (a take, a progress report, a landing, or an answer that put the task back in doing) is over 24 hours old. A waiting task is never in it. `my-team status` prints each as a line under `Doing with no record for over 24h`, and leaves the field out for a team without a board. The 24 hours are `STALE_DOING_MS` in `core/queries.js`.
 - `board-status` without `task` gives `repeated_failures`, `[{name, count, landings}]`, most often first: each
   name in 3 landings or more, in the `failures` or the `excused` of the landing's check or of a rerun of it (a name
   in both counts once for that landing). It is a flaky test or a standing excuse that wants a task of its own. The field is left out when there is none.

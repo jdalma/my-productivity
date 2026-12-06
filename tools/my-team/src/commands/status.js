@@ -8,10 +8,13 @@
  * Those are the signals of a worker that stalled without saying so.
  */
 
+import { existsSync } from 'fs';
 import { readdir, readFile } from 'fs/promises';
 import { join } from 'path';
 
 import { loadManifest } from './_manifest.js';
+import { openBoardFileReadonly } from '../board/compose.js';
+import { staleDoing } from '../board/core/queries.js';
 import { getStateRootBase, setStateRoot } from '../lib/state-root.js';
 import { listPanes, liveness } from '../lib/team-liveness.js';
 import { readMailboxFile } from '../lib/tmux-comm.js';
@@ -53,6 +56,18 @@ export function teamDirs(names) {
     return names.filter((n) => !n.endsWith('.bak') && n !== '.omc');
 }
 
+/** The board's doing tasks with no record for over 24 hours; null for a team without a board file. */
+async function staleDoingOf(manifest) {
+    const file = join(manifest.state_root, 'board.db');
+    if (manifest.board?.store !== 'sqlite' || !existsSync(file)) return null;
+    const store = await openBoardFileReadonly(file);
+    try {
+        return staleDoing(await store.list('task', { state: ['doing'] }), await store.logSince(0, Number.MAX_SAFE_INTEGER));
+    } finally {
+        await store.close();
+    }
+}
+
 async function teamStatus(manifest, panes) {
     process.env.MY_TEAM_STATE_ROOT = manifest.state_root;
     setStateRoot(manifest.state_root);
@@ -62,6 +77,7 @@ async function teamStatus(manifest, panes) {
         alive: alive[w.name],
         ...(await mailAndState(manifest.team_name, w.name)),
     })));
+    const stale = await staleDoingOf(manifest);
     return {
         team_name: manifest.team_name,
         group: manifest.group ?? null,
@@ -71,6 +87,7 @@ async function teamStatus(manifest, panes) {
         started_at: manifest.started_at,
         team_alive,
         workers,
+        ...(stale ? { stale_doing: stale } : {}),
     };
 }
 
@@ -130,5 +147,9 @@ export async function runStatus(opts) {
             `state=${(w.state ?? '-').padEnd(8)} spool=${w.spool} unread=${w.unread} ${pending}  cwd=${w.cwd}`
         );
         if (w.state === 'blocked' && w.reason) console.log(`      reason: ${w.reason}`);
+    }
+    if (status.stale_doing?.length) {
+        console.log(`\nDoing with no record for over 24h (${status.stale_doing.length}):`);
+        for (const t of status.stale_doing) console.log(`  ${t.task_id}  ${t.assignee}  last record ${t.last_at} (${hoursSince(t.last_at)}h ago)`);
     }
 }

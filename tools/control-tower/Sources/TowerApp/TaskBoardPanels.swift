@@ -177,8 +177,6 @@ func foldedSummary(_ p: TaskPanel, lines: [TaskLine], decisions: [BoardDecision]
 
 private let severityRanks = ["must": 0, "should": 1, "low": 2]
 
-/// What VoiceOver says after a line's title (H6): where it is, how far it has come, who holds it, its tags and its
-/// last record.
 /// The tag of a task on the board's list of no record for over 24 hours: `asked` when an open decision is tied to it,
 /// so it waits for the user's answer rather than having stopped.
 func staleTag(_ line: TaskLine) -> (text: String, asked: Bool)? {
@@ -187,6 +185,8 @@ func staleTag(_ line: TaskLine) -> (text: String, asked: Bool)? {
     return (asked ? "24시간 기록 없음 · 답 기다림" : "24시간 기록 없음", asked)
 }
 
+/// What VoiceOver says after a line's title (H6): where it is, how far it has come, who holds it, its tags and its
+/// last record.
 func taskAccessibilityValue(_ line: TaskLine, now: Date, todoTotal: Int? = nil) -> String {
     let t = line.task
     var parts: [String] = []

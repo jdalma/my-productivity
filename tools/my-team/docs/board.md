@@ -331,6 +331,20 @@ team uses it with a team name of its own.
 - Goal files (`goals/`, below) keep their own rule. A folder a team already has under another name (`review/`)
   stays as it is: only new files go to the folder of the table.
 
+`my-team api doc-format` prints the format a document is written in, as Markdown (`{ ok, kind, format }`): its
+sections in order, the `간단히` ones first, then the `자세히` ones. Its kinds are its own, not those of `doc-path`:
+
+| `kind` | The format of |
+|---|---|
+| `report` | the report of a task that lands commits |
+| `document` | the report of a document task |
+| `ticket` | a ticket |
+| `decision` | a decision asked of the user (`board-wait`, `board-ask`) |
+
+The formats are files of my-team itself (`src/formats/`), so every team's workers read the same ones; the board does
+not check a document against them. A verdict, a finding and a progress note have no format: the sentence rules of
+the worker instructions apply.
+
 `my-team api doc-list` lists every file under `docs/<team>/` with the board entries that point at it: `refs`, each
 `{field, task}` for a task's `ticket`, a landing's `report` and `review_report`, a verdict's report (`review`),
 or `{field: "decision", decision}` for a decision's `refs`. A file with no entry has `unreferenced: true`, and the

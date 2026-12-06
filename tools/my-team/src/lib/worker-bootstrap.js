@@ -161,6 +161,8 @@ function boardGuidance(teamName, workerName, workerRole, solo) {
         `Run a command as \`${formatOmcCliInvocation("team api <command> --input '<json>' --json")}\`; the fields in parentheses are its input. Leave team_name and yourself (\`by\`, \`worker\`) out: MY_TEAM_WORKER gives them. \`${formatOmcCliInvocation('team api <command> --help')}\` lists every field.`,
         'The board tells whom it concerns: a land the reviewer (pm on a task without one), a verdict the assignee and pm. Do not relay review requests or fix requests, nor send a message about a verdict.',
         'A ticket, report or review report goes where `doc-path` says (kind: ticket|report|review, task; a ticket\'s slug): give the board that path. Other kinds: analysis, closeout, notes.',
+        'Write a report, a ticket and a decision in the format `doc-format` prints (kind: report|document|ticket|decision; document: a document task\'s report): read it first, keep its sections in order through 자세히, and leave out a section you have nothing for, never invent one.',
+        'What you write for the board (those, a verdict, a finding, a progress note) is in the user\'s language and keeps six rules: (1) one point a sentence; (2) never drop the subject or the object; (3) active voice, no double negative; (4) one term, one meaning; (5) steps as a numbered list, numbers and paths exact; (6) never cite a task, decision or finding by id alone: say what it is, the id in brackets at the end.',
         '',
         'As a worker:',
         `- A message of kind \`board\` is a notice: mark it delivered and read your board — ${api('board-inbox', {})}. Pass the returned \`cursor\` as \`since\` next time. If you lose it, call board-inbox without "since": you only see items again.`,

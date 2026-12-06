@@ -299,3 +299,13 @@ test('a document task\'s citations are reopened before it lands; pm turns a repe
         assert.match(pm, /`board-add`[^\n]*A task that fixes a defect of approved work: `"parent":"<that task>"` instead of goal/);
     }
 });
+
+test('every board worker is told the format of a report, a ticket and a decision, and the six sentence rules of what it writes for the board', () => {
+    for (const [name, role, extra] of [['dev', 'worker', {}], ['pm', 'orchestrator', {}], ['pm', 'orchestrator', { solo: true }], ['solo', null, {}]]) {
+        const text = overlay(name, role, { board: { store: 'sqlite' }, ...extra });
+        assert.match(text, /Write a report, a ticket and a decision in the format `doc-format` prints \(kind: report\|document\|ticket\|decision; document: a document task's report\)[^\n]*read it first[^\n]*through 자세히[^\n]*leave out a section you have nothing for, never invent one/);
+        assert.match(text, /What you write for the board \(those, a verdict, a finding, a progress note\) is in the user's language and keeps six rules: \(1\) one point a sentence; \(2\) never drop the subject or the object; \(3\) active voice, no double negative; \(4\) one term, one meaning; \(5\) steps as a numbered list, numbers and paths exact; \(6\) never cite a task, decision or finding by id alone: say what it is, the id in brackets at the end/);
+        assert.equal(text.match(/`doc-format`/g).length, 1, 'once');
+    }
+    assert.doesNotMatch(overlay('dev', 'worker'), /doc-format|six rules/);
+});

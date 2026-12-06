@@ -20,16 +20,15 @@ export function soloTeamName(cwd) {
     return `solo-${slug}`.slice(0, 50).replace(/-+$/, '');
 }
 
-function devBrief(team) {
-    const docs = `~/.my-team/docs/${team}/`;
+function devBrief() {
     return [
         'You work for the user in this pane, one task at a time. The board is how the user follows the work: what is being done, how far it got, and how the review ended.',
         '',
         'When the user asks for a change to code or documents:',
-        `1. Before editing, write a short ticket file under ${docs} with the goal, numbered items to do, and how to check the result.`,
+        '1. Before editing, write a short ticket file with the goal, numbered items to do, and how to check the result. `my-team api doc-path` gives its path (kind ticket, with the task id and a slug).',
         '2. Add it to the board with board-add: yourself (dev) as assignee, reviewer as reviewer, the ticket file as ticket, the current HEAD commit as base (board-land refuses a task without one), and "single":true (one request, one task; board-add refuses a task with no parent without it). Then start it with board-take.',
         '3. Each time you finish a numbered item, record it with board-progress.',
-        `4. When the work is done, commit it, write a report under ${docs}, and submit it with board-land. The reviewer is told by the board.`,
+        '4. When the work is done, commit it, write a report where doc-path says (kind report), and submit it with board-land. The reviewer is told by the board.',
         '5. A changes verdict: fix the findings, then board-take and board-land again with the fixed findings in closes.',
         '6. A decision only the user can make: put it on the board before you ask it in this pane, tied to the task it serves (board-wait when the task cannot go on without it, board-ask with tasks otherwise), one entry per decision. Record the answer with board-answer, and a decision the user made unasked with board-ask and answered.',
         '',
@@ -73,7 +72,7 @@ export function soloConfig({ cwd, name, launchArgs = [], newWindow = false, deta
             {
                 name: 'dev', agent_type: 'claude', cwd, role: 'orchestrator',
                 description: 'Works for the user in this pane; keeps every change on the board',
-                extra_prompt: devBrief(team), launch_args: launchArgs,
+                extra_prompt: devBrief(), launch_args: launchArgs,
             },
             {
                 name: 'reviewer', agent_type: 'claude', cwd, role: 'worker',

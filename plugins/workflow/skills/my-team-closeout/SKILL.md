@@ -95,8 +95,9 @@ status.json을 갱신한다: 완료 주장이면 `{"state":"done","reason":"clos
 ## 문서 위치 규칙 `<docs>`
 
 1. 티켓이 가리킨 문서(PROMPT·HANDOFF·REPORT 등)가 있는 디렉터리가 있으면 그 디렉터리. 티켓과 종결이 한 곳에 모여야 다음에 찾는다.
-2. 없으면 수신자 cwd의 `docs/team/`.
-`closeouts/` 하위 디렉터리는 없으면 만든다. 파일명은 날짜가 맨 앞이라 글롭·정렬로 찾힌다.
+2. 없으면 `~/.my-team/docs/<team>/`. `my-team api doc-path`에 kind `closeout`과 slug `<worker>-DONE`(또는 `<worker>-RESUME`)을 주면 `closeouts/<YYYY-MM-DD>-<worker>-DONE.md`의 절대 경로를 돌려주고 폴더를 만든다.
+
+1번의 `closeouts/` 하위 디렉터리는 없으면 만든다. 파일명은 날짜가 맨 앞이라 글롭·정렬로 찾힌다.
 
 ---
 

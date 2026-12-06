@@ -204,7 +204,7 @@ Documents this worker may need. Before work a line below describes, read that do
 - 다른 작업의 미커밋 변경이 있는 메인 트리에서는 구현하지 않는다 (worktree).
 
 ## 산출물
-대상 레포의 기존 문서 컨벤션(docs/plans/, docs/adr/ 등)을 따르고, 없으면 docs/<주제>/. {커밋 줄}
+대상 레포의 기존 문서 컨벤션(docs/plans/, docs/adr/ 등)을 따르고, 없으면 docs/<주제>/. 레포 밖 팀 문서(티켓, 보고서, 분석 문서)의 경로는 `my-team api doc-path`로 받는다. {커밋 줄}
 
 ## 협업
 {협업 줄}
@@ -219,7 +219,7 @@ Documents this worker may need. Before work a line below describes, read that do
 
 작업판 사용법은 my-team이 워커 지침의 `## Team Board`에 넣으므로 extra_prompt에 되풀이하지 않는다.
 
-- 리뷰 역할 워커의 `## 산출물`은 위 줄 대신 다음 줄로 쓴다: `리뷰 보고서는 레포 밖 {홈 절대경로}/.my-team/docs/{team_name}/ 아래에 쓴다. 레포 안에는 쓰지 않는다(Edit·Write는 deny 규칙이 막는다). 커밋과 push는 하지 않는다.` 경로는 `~`가 아니라 펼친 절대경로로 적는다(훅은 `~`를 펼치지 않아 레포 안 경로로 본다). 작업판을 쓰지 않는 팀이어도 같다.
+- 리뷰 역할 워커의 `## 산출물`은 위 줄 대신 다음 줄로 쓴다: `리뷰 보고서는 레포 밖 {홈 절대경로}/.my-team/docs/{team_name}/reviews/ 아래에 쓴다. 경로는 my-team api doc-path(kind review)로 받는다. 레포 안에는 쓰지 않는다(Edit·Write는 deny 규칙이 막는다). 커밋과 push는 하지 않는다.` 경로는 `~`가 아니라 펼친 절대경로로 적는다(훅은 `~`를 펼치지 않아 레포 안 경로로 본다). 작업판을 쓰지 않는 팀이어도 같다.
 - **리뷰 방식**은 리뷰 역할 워커에게만 넣는다. 리뷰 역할 워커는 다른 워커의 작업을 판정하고 지적하는 것이 일의 전부이고, 레포에 남길 산출물이 없는 워커다(이름, 합류 이유, description으로 판단한다). 구현과 리뷰를 함께 맡는 워커, 결정 팀의 반박 전담 워커처럼 레포에 문서를 쓰는 워커는 해당하지 않는다. 애매하면 Step 2 확인 때 `deny`를 넣을지 사용자에게 묻는다. Step 2에서 추가를 제안해 넣은 리뷰어 워커도 여기에 든다. 구현·설계 워커와 orchestrator에는 넣지 않는다.
 - **외부 시스템 안전 규칙**은 대상이 클라우드 CLI·운영 DB·결제·외부 서비스에 닿을 때만 넣는다. 계정·프로파일을 사용자가 정하지 않았으면 Step 6 질문 때 함께 묻는다.
 - **Worker Knowledge**는 Step 6a의 1~3에서 그 워커용으로 고른 문서다. 6a의 1~3을 이 조립보다 먼저 한다. 고른 문서가 없으면 절을 제목째 넣지 않는다. 팀 전체용 문서는 `## Team Knowledge`로 따로 들어가므로 여기에 다시 적지 않는다.

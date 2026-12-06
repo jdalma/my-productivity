@@ -274,3 +274,13 @@ test('pm asks the user only what is expensive to undo or what the ticket leaves 
     assert.match(dev, /pm records the answer[^\n]*starts with `\[pm 위임\]`[^\n]*pm decided itself/);
     assert.doesNotMatch(dev, /Ask the user only a decision|board-answer/);
 });
+
+test('a ticket, a report and a review report go where doc-path says: no worker chooses the folder', () => {
+    const board = { board: { store: 'sqlite' } };
+    for (const text of [overlay('pm', 'orchestrator', board), overlay('dev', 'worker', board), overlay('solo', null, board), overlay('pm', 'orchestrator', { ...board, solo: true })]) {
+        assert.match(text, /A ticket, report or review report goes where `doc-path` says \(kind: ticket\|report\|review, task; a ticket's slug\): give the board that path\. Other kinds: analysis, closeout, notes/);
+        assert.equal(text.match(/`doc-path`/g).length, 1, 'once');
+        assert.doesNotMatch(text, /yours to choose/);
+    }
+    assert.match(overlay('dev', 'worker', board), /A landing may suggest a review report path \(`review_report_path`\): `report` left out takes it/);
+});

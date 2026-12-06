@@ -296,7 +296,7 @@ async function main() {
     board('goal-order', '[pure] Each goal\'s task order: waves from the `## 순서` section of ~/.my-team/docs/<team>/goals/G<n>-*.md with board state, ready_now, cycle. Optional input: goal; template:true prints a new goal file instead', runApiGoalOrder);
     board('board-review-queue', '[pure] The review requests you judge, each with what the review needs (ticket, commits, focus, findings)', runApiBoardReviewQueue);
     board('review-copy', '[mutating] A copy of a commit\'s files in a new temporary folder, for a rerun away from every working tree; it has no .git. Input: commit; repo (default: the current folder\'s), install (true: npm ci in every folder with a package-lock.json, or a list of those folders)', runApiReviewCopy);
-    board('doc-list', '[pure] The files under ~/.my-team/docs/<team>/, each with the board entries (ticket, report, review report, decision refs) that point at it; unreferenced: none does', runApiDocList);
+    board('doc-list', '[pure] The files under ~/.my-team/docs/<team>/, each with the board entries (ticket, report, review report, decision refs) that point at it; unreferenced: none does. Optional input: skip (folders directly under it to leave out)', runApiDocList);
     board('doc-path', '[mutating] Where a team document goes, under ~/.my-team/docs/<team>/; makes the folder, not the file. Input: kind (ticket: task, slug | report: task | review: task | analysis: slug | closeout: slug | notes: slug optional)', runApiDocPath, true);
 
     try {

@@ -33,14 +33,16 @@ const render = (workerName, workerRole, extra = {}) => Buffer.byteLength(generat
 // 19,054): both bounds rose to keep about 150 to spare.
 // T71 made an assigned task the signal to start, without waiting for the user (dev+board 17,508): worker+board and
 // solo reviewer rose to keep about 150 to spare.
+// The rule on which decisions pm asks the user and how it marks the ones it decided itself is one line of the pm part
+// (peer+board 21,142, orchestrator+board 26,091, solo dev 19,628): those three bounds rose to keep about 150 to spare.
 const COMBOS = {
     peer: [12_029, () => render('solo', null)],
-    'peer+board': [20_731, () => render('solo', null, { board })],
+    'peer+board': [21_300, () => render('solo', null, { board })],
     worker: [13_029, () => render('dev', 'worker')],
     'worker+board': [17_650, () => render('dev', 'worker', { board })],
     orchestrator: [17_529, () => render('pm', 'orchestrator')],
-    'orchestrator+board': [25_750, () => render('pm', 'orchestrator', { board })],
-    'solo dev': [19_200, () => render('pm', 'orchestrator', { board, solo: true })],
+    'orchestrator+board': [26_250, () => render('pm', 'orchestrator', { board })],
+    'solo dev': [19_800, () => render('pm', 'orchestrator', { board, solo: true })],
     'solo reviewer': [17_650, () => render('dev', 'worker', { board, solo: true })],
 };
 

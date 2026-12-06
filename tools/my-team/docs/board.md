@@ -125,6 +125,8 @@ Anyone in the team asks; the decision takes the next id `D#1`, `D#2`, … and pm
 `board-answer` and the decision's id, and the asker is told. `철회` as `chosen` closes a decision nobody needs any
 more, with the reason in `answer`; it is no option's label. A decision the user already made (unasked, or answered
 in a pane) is recorded by pm in one call: `board-ask` with `answered` `{chosen, answer}`, one option or more.
+An `answer` that starts with `[pm 위임]` is a decision pm made itself (the pm part of AGENTS.md says which ones it
+may); the answer to a decision the user made never starts with it.
 
 **Editing an open decision.** Talk about a decision changes its question, its options or what is recommended.
 `board-decision-edit` changes the decision in place, so its one entry says what is asked now:

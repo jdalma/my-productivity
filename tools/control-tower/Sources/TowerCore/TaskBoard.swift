@@ -330,21 +330,24 @@ public func readTaskBoards(_ board: Board) -> [String: TaskBoardRead] {
 
 // MARK: - Panels (design v4 §7.1, T152)
 
-/// The board's areas, by task state: what has not started, the user's open decisions (not tasks), what the assignee
-/// holds, what the reviewer holds, what is held, what is over. The cases are in the user's default order (11-16).
+/// The board's areas, by task state: what has not started, the user's open decisions (not tasks), the tasks stopped
+/// for one, what the assignee holds, what the reviewer holds, what is held, what is over. The cases are in the user's
+/// default order (11-16).
 public enum TaskPanel: String, CaseIterable, Hashable, Sendable {
-    case start, decisions, doing, review, held, done
+    case start, decisions, waiting, doing, review, held, done
 }
 
 /// The state a task is at: a waiting task's is the one it goes back to once answered, since the wait is a stop on
-/// top of where it is, not a place of its own (v4 §7.1).
+/// top of how far it has come.
 public func standingState(_ t: TaskBoardTask) -> String {
     t.state == "waiting" ? (t.waiting?.resumeState ?? "doing") : t.state
 }
 
-/// The panel of a task: an unknown state goes on as in progress, as it did before.
+/// The panel of a task: one stopped for the user's decision is in the waiting panel whatever state it goes back to,
+/// since nobody works on it until the answer. An unknown state goes on as in progress, as it did before.
 public func panel(of t: TaskBoardTask) -> TaskPanel {
-    switch standingState(t) {
+    switch t.state {
+    case "waiting": .waiting
     case "new", "ready": .start
     case "review": .review
     case "held": .held
@@ -502,12 +505,16 @@ public struct TaskPanelPrefs: Codable, Hashable, Sendable {
 
     /// The columns left to right, each top to bottom (v4 §7.8): the stored ones without unknown or repeated names and
     /// without a column left empty, then the panels they lack at the end of the last column, in the default order.
+    /// The waiting panel they lack goes right under the decisions instead, where the user reads what waits on them.
     public var layout: [[TaskPanel]] {
         var seen = Set<TaskPanel>()
         var cols = columns.map { $0.compactMap(TaskPanel.init(rawValue:)).filter { seen.insert($0).inserted } }.filter { !$0.isEmpty }
         let missing = TaskPanel.allCases.filter { !seen.contains($0) }
         if cols.isEmpty { return [missing] }
-        cols[cols.count - 1] += missing
+        cols[cols.count - 1] += missing.filter { $0 != .waiting }
+        if missing.contains(.waiting), let c = cols.firstIndex(where: { $0.contains(.decisions) }), let i = cols[c].firstIndex(of: .decisions) {
+            cols[c].insert(.waiting, at: i + 1)
+        }
         return cols
     }
 
@@ -1149,7 +1156,7 @@ public func taskDetail(_ f: TaskFamily, task id: String) -> TaskDetail? {
 }
 
 /// The worker detail's `작업` line (design §1): unfinished tasks the worker is assignee or reviewer of, in the
-/// panels' order (시작 전, 진행 중, 리뷰 중, 보류; each by priority, then id).
+/// panels' order (시작 전, 결정 기다리는 작업, 진행 중, 리뷰 중, 보류; each by priority, then id).
 public func workerTasks(_ name: String, in s: TaskBoardStatus) -> [TaskBoardTask] {
     let panels = taskPanels(s)
     return TaskPanel.allCases.flatMap { panels[$0] ?? [] }.map(\.task)

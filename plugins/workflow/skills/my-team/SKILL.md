@@ -125,7 +125,7 @@ my-team은 기본이 **peer-to-peer 모델**이다 (task lifecycle 없음). 채�
 ```
 
 - pm: `api board-add`로 작업을 올린다(티켓 경로, 제약, base 커밋, reviewer; 제약이 없으면 "없음"). 부모 없는 작업은 `"goal":"G<n>"`(id와 함께, 그 목표 파일 `## 순서`에 id가 있어야 함)이나 `"single":true`(요청이 이 작업 하나) 중 하나를 꼭 넣는다. 없으면 board-add가 거부한다. 작업이 둘 이상인 요청은 목표 파일과 `## 순서`(`- 앞 -> 뒤`, 순서 없는 작업은 `- T1, T2`)를 먼저 쓰고 작업을 올린다. 리뷰 요청과 수정 지시는 메시지로 중계하지 않는다. pm은 되돌리기 비싼 일(DB migration, 외부 인터페이스 계약, 데이터 삭제와 backfill, 공유 정본 문서 수정)에 대한 결정과 티켓이 사용자 몫으로 적은 결정만 사용자에게 묻는다. 나머지 결정은 pm이 스스로 정하고, `answer`를 `[pm 위임]`으로 시작해 기록한다(워커가 올린 열린 결정은 `board-answer`, pm이 새로 기록하는 결정은 `board-ask`의 `answered`). 사용자가 정한 결정의 답에는 이 표시를 쓰지 않는다. 사용자에게 묻는 결정은 화면에 묻기 전에 작업판에 먼저 올린다. 그 결정이 쓰일 작업에 이어서 올리는데, 작업이 멈춰야 하면 `board-wait`, 아니면 `board-ask`(`tasks`)를 쓴다. 답은 `board-answer`로 기록하고, 묻지 않았는데 사용자가 먼저 정한 것은 `board-ask`의 `answered`로 기록한다. `board-announce`는 공지에만 쓴다. 대화 압축 뒤에는 `board-status`로 복구한다.
-- 담당: `board-take`로 시작한다. 끝나면 `board-land`(커밋, 확인 명령과 결과, 리뷰 중점, 닫는 지적)로 기록한다. `changes` 판정이 오면 pm을 기다리지 않고 `board-take`로 다시 착수한다.
+- 담당: `board-take`로 시작한다. 끝나면 `board-land`(커밋, 확인 명령과 결과, 리뷰 중점, 닫는 지적)로 기록한다. `changes` 판정이 오면 pm을 기다리지 않고 `board-take`로 다시 착수한다. 사용자의 실행이나 확인을 기다리느라 작업이 멈추면 그것도 `board-wait`로 두고, 사용자가 할 일을 질문에 적는다.
 - reviewer: `board-review-queue`에서 가져와 `board-verdict`로 판정한다. 지적마다 code, 심각도, 재현 명령을 적는다.
 - 변경마다 관계된 워커에게 메일박스 알림 한 줄(kind `board`, 본문 `<ref> <action>`)이 간다. 받은 워커는 `board-inbox`를 읽는다. 질문과 결정 요청은 지금처럼 `send-message`로 한다.
 - 이 팀의 워커 AGENTS.md에는 `## Team Board` 절이 들어간다. `board`가 없는 팀의 AGENTS.md는 그대로다.
@@ -143,6 +143,7 @@ my-team은 기본이 **peer-to-peer 모델**이다 (task lifecycle 없음). 채�
   my-team api review-copy --input '{"commit":"<commit>","install":true}' --json   # path에 사본, npm ci까지
   ```
 - **사본에는 .git이 없다**: git 저장소가 있어야 하는 check는 그 이유만으로 실패할 수 있다. 그런 실패는 rerun의 `excused`에 `{"name":"…","why":"no .git in the review copy"}`로 적고 landing의 결함으로 세지 않는다.
+- **문서 task의 판정**: 보고서의 인용(파일:줄, 명령, 수치의 출처) 가운데 몇 곳을 직접 다시 열거나 다시 돌린다. rerun의 `cmd`에 다시 연 인용이나 돌린 명령을, `result`에 연 곳의 수와 맞은 곳의 수를 적는다(예: "인용 8곳 중 8곳 일치"). 몇 곳을 열지는 reviewer가 정하고, 0곳이면 0곳이라고 적는다.
 - **my-team 자체를 바꾸는 landing**: 실행 중인 팀의 board가 아니라 임시 폴더의 board 사본에서 확인한다(AGENTS.md Team Board의 다른 버전 규칙).
 - 위 내용을 sub-agent마다 brief에 그대로 적는다.
 

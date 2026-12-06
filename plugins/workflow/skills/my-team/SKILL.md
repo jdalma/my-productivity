@@ -143,6 +143,7 @@ my-team은 기본이 **peer-to-peer 모델**이다 (task lifecycle 없음). 채�
   my-team api review-copy --input '{"commit":"<commit>","install":true}' --json   # path에 사본, npm ci까지
   ```
 - **사본에는 .git이 없다**: git 저장소가 있어야 하는 check는 그 이유만으로 실패할 수 있다. 그런 실패는 rerun의 `excused`에 `{"name":"…","why":"no .git in the review copy"}`로 적고 landing의 결함으로 세지 않는다.
+- **문서 task의 판정**: 보고서의 인용(파일:줄, 명령, 수치의 출처) 가운데 몇 곳을 직접 다시 열거나 다시 돌린다. rerun의 `cmd`에 다시 연 인용이나 돌린 명령을, `result`에 연 곳의 수와 맞은 곳의 수를 적는다(예: "인용 8곳 중 8곳 일치"). 몇 곳을 열지는 reviewer가 정하고, 0곳이면 0곳이라고 적는다.
 - **my-team 자체를 바꾸는 landing**: 실행 중인 팀의 board가 아니라 임시 폴더의 board 사본에서 확인한다(AGENTS.md Team Board의 다른 버전 규칙).
 - 위 내용을 sub-agent마다 brief에 그대로 적는다.
 

@@ -182,6 +182,7 @@ test('T158: a worker lands a document task without a commit, a reviewer judges i
     const dev = overlay('dev', 'worker', { board: { store: 'sqlite' } });
     assert.match(dev, /document task[^\n]*lands the same way without `commit`[^\n]*ask pm to mark it/);
     assert.match(dev, /document task's landing has no commit[^\n]*leave `verified_commit` out/);
+    assert.match(dev, /document task's landing has no commit[^\n]*Reopen some of its citations[^\n]*`rerun\.cmd` says which, `result` how many matched[^\n]*"8 of 8 citations match" or "0 opened"/);
     assert.doesNotMatch(dev, /board-edit/);
     const pm = overlay('pm', 'orchestrator', { board: { store: 'sqlite' } });
     assert.match(pm, /"deliverable":"document"[^\n]*instead of cancelled/);

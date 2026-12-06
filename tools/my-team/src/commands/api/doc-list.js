@@ -2,13 +2,14 @@
  * `my-team api doc-list` [pure] — the files under ~/.my-team/docs/<team>/, each with the board entries whose path
  * fields point at it, so a document nothing points at shows.
  *
- * Input:  { team_name }
+ * Input:  { team_name, skip? } skip: names of folders directly under the documents folder to leave out (a folder of
+ *                               experiments with its build output)
  * Output: { ok, root, board, unreferenced: <count>, files: [ { path, refs: [ { field, task } | { field: "decision", decision } ],
  *           unreferenced } ] } by path. field: ticket (a task's ticket), report and review_report (a landing's),
  *           review (a verdict's report), decision (a decision's refs, without their :line or #anchor).
  * board false: the team has no manifest or no board, and every file is unreferenced.
  * Only an absolute path counts as a path: a report that is text, or a relative path, points at no file here.
- * Files whose name starts with a dot are left out. Goal files are matched by goal-order, not by a path field,
+ * A file or folder whose name starts with a dot is left out (.DS_Store, a build folder). Goal files are matched by goal-order, not by a path field,
  * so they are unreferenced here.
  */
 
@@ -16,6 +17,7 @@ import { existsSync, readdirSync, realpathSync } from 'fs';
 import { join } from 'path';
 
 import { refuseOutsider, withBoard } from '../../board/compose.js';
+import { BoardError } from '../../board/core/rules.js';
 import { getDocsDir } from '../../lib/state-root.js';
 
 /** Every { path, field, task | decision } the board holds. */
@@ -37,6 +39,8 @@ const real = (path) => (existsSync(path) ? realpathSync(path) : path);
 
 export async function runApiDocList(input = {}, env = process.env) {
     refuseOutsider(env, input.team_name);
+    const skip = input.skip ?? [];
+    if (!Array.isArray(skip)) throw new BoardError('invalid', 'skip is a list of folder names');
     let refs = null;
     try {
         refs = await withBoard(input.team_name, boardRefs);
@@ -52,7 +56,8 @@ export async function runApiDocList(input = {}, env = process.env) {
     }
     const root = real(getDocsDir(input.team_name));
     const names = existsSync(root) ? readdirSync(root, { recursive: true, withFileTypes: true }) : [];
-    const files = names.filter((e) => e.isFile() && !e.name.startsWith('.')).map((e) => join(e.parentPath, e.name)).sort()
+    const files = names.filter((e) => e.isFile()).map((e) => join(e.parentPath, e.name))
+        .filter((path) => !path.slice(root.length).includes('/.') && !skip.includes(path.slice(root.length + 1).split('/')[0])).sort()
         .map((path) => ({ path, refs: byPath.get(path) ?? [], unreferenced: !byPath.has(path) }));
     return { ok: true, root, board: refs !== null, unreferenced: files.filter((f) => f.unreferenced).length, files };
 }

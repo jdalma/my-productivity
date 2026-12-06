@@ -46,7 +46,7 @@ test('each file names the board entries that point at it; a file none points at 
     const { root, docs, file, run } = team(t, 'd1');
     const ticket = file('tickets/T1-x.md'), report = file('reports/T1-1.md'), review = file('reviews/T1-review-1.md');
     const asked = file('analysis/2026-01-01-why.md');
-    file('notes/question.md'); file('reports/T1-assets/shot.png'); file('.DS_Store');
+    file('notes/question.md'); file('reports/T1-assets/shot.png'); file('.DS_Store'); file('spikes/.build/debug/x.o');
 
     const store = createSqliteStore(join(root, 'board.db'));
     await store.open();
@@ -88,6 +88,15 @@ test('a team with no board, or with no manifest at all, lists its files with eve
         const note = file('notes/a.md');
         assert.deepEqual(run().json, { ok: true, root: docs, board: false, unreferenced: 1, files: [{ path: note, refs: [], unreferenced: true }] });
     }
+});
+
+test('skip leaves out folders directly under the documents folder', (t) => {
+    const { docs, file, run } = team(t, 'd6', { manifest: false });
+    const note = file('notes/a.md');
+    file('spikes/app/node_modules/x/index.js'); file('notes/spikes/kept.md');
+    assert.deepEqual(run({ team_name: 'd6', skip: ['spikes'] }).json.files.map((f) => f.path), [note, join(docs, 'notes/spikes/kept.md')]);
+    const bad = run({ team_name: 'd6', skip: 'spikes' });
+    assert.deepEqual([bad.code, bad.json.code], [1, 'invalid']);
 });
 
 test('no documents folder: no files; a worker of another team is refused', (t) => {

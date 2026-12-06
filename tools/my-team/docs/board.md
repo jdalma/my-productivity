@@ -125,6 +125,8 @@ Anyone in the team asks; the decision takes the next id `D#1`, `D#2`, … and pm
 `board-answer` and the decision's id, and the asker is told. `철회` as `chosen` closes a decision nobody needs any
 more, with the reason in `answer`; it is no option's label. A decision the user already made (unasked, or answered
 in a pane) is recorded by pm in one call: `board-ask` with `answered` `{chosen, answer}`, one option or more.
+An `answer` that starts with `[pm 위임]` is a decision pm made itself (the pm part of AGENTS.md says which ones it
+may); the answer to a decision the user made never starts with it.
 
 **Editing an open decision.** Talk about a decision changes its question, its options or what is recommended.
 `board-decision-edit` changes the decision in place, so its one entry says what is asked now:
@@ -267,15 +269,15 @@ other input for its form and many boards already hold relative paths.
 |---|---|
 | `board-add`, `board-assign` that changes the reviewer | `reviewer` is missing, so pm judges, or is a pm. A team that declares no roles is exempt: every worker is pm there |
 | `board-ask`, `board-wait` | `question` is over 120 characters, `context` is over 1000, or the asker then has more than 3 open decisions (its `board-ask` decisions in `open`, plus its `board-wait` tasks in `waiting`). The line tells the asker to keep them all on the board, and when raising them with the user to lead with the one that blocks work and present them one at a time, as the worker protocol says |
-| `board-add`, `board-edit` (with `ticket`) | the `ticket` path is not absolute, or the file does not exist |
-| `board-land` | the `report` path is not absolute, or the file does not exist; `check.counts` says tests failed and `check.failures` names none |
-| `board-verdict` | the rerun has failures the landing did not name; `rerun.counts` says tests failed and `rerun.failures` names none |
+| `board-add`, `board-edit` (with `ticket`) | the `ticket` is text and not a path, is not absolute, does not exist, or is outside the team's `tickets/` |
+| `board-land` | the `report` is text and not a path, is not absolute, does not exist, or is outside the team's `reports/` and `analysis/`; `check.counts` says tests failed and `check.failures` names none |
+| `board-verdict` | the `report` is text and not a path, is not absolute, does not exist, or is outside the team's `reviews/`; the rerun has failures the landing did not name; `rerun.counts` says tests failed and `rerun.failures` names none |
 
 - The bounds come from the boards of 6 teams (87 briefs): the question's p95 is 120 characters and its maximum 139;
   the context's median is 207, its p95 about 1000 and its maximum 2988. Askers held 1 open decision at most,
   except three who put 4, 8 and 13 on the board at once. Change the bounds in `core/rules.js`.
-- Keep documents in `~/.my-team/docs/<team>/`: tickets, reports and review reports, by their absolute path.
-  `~` is no part of a path the board reads, so write it out (`/Users/<you>/.my-team/docs/<team>/T1.md`).
+- Keep documents in `~/.my-team/docs/<team>/`, each kind in its folder, and give the board the absolute path
+  `doc-path` returns (Documents, below). `~` is no part of a path the board reads.
 - `review_report` is a suggestion for a file the reviewer writes later, so it is not checked.
 
 **Notices.** A write that concerns other workers sends each of them one mailbox line,
@@ -304,6 +306,37 @@ also printed on stdout as `{"ok": false, "code", "message"}`.
 | `schema-too-new` | a newer my-team wrote this board: install a newer my-team, or put back the copy its migration left (`board.db.v<n>.bak`) |
 | `invalid-row`, `invalid-query`, `store` | a bug in my-team; report it |
 | `error` | any other failure (a Node error, an unreadable manifest); the message says what |
+
+## Documents
+
+A team's documents live in `~/.my-team/docs/<team>/` (next to the sessions folder, so `MY_TEAM_STATE_ROOT_BASE`
+moves it too), each kind in its own folder. `my-team api doc-path` returns the path for a kind and makes the
+folder; the caller writes the file and gives the board that path. It reads no manifest, so a session outside a
+team uses it with a team name of its own.
+
+| `kind` | Also give | Path under `docs/<team>/` |
+|---|---|---|
+| `ticket` | `task`, `slug` | `tickets/<task>-<slug>.md` |
+| `report` | `task` | `reports/<task>-<k>.md` |
+| `review` | `task` | `reviews/<task>-review-<k>.md` |
+| `analysis` | `slug` | `analysis/<date>-<slug>.md` |
+| `closeout` | `slug` (`<worker>-DONE` or `<worker>-RESUME`) | `closeouts/<date>-<slug>.md` |
+| `notes` | `slug` (optional) | `notes/<slug>.md`, or the folder `notes/` |
+
+- `<k>` is one more than the largest number a file of that task has in the folder, so a second call before the
+  file is written returns the same path. `<date>` is today, local.
+- What a report attaches (screenshots, measurements) goes in `reports/<task>-assets/`.
+- A design document that stays in a repository goes in that repository's `docs/`; the board takes its absolute
+  path, with a warning that it is outside the team's folder.
+- Goal files (`goals/`, below) keep their own rule. A folder a team already has under another name (`review/`)
+  stays as it is: only new files go to the folder of the table.
+
+`my-team api doc-list` lists every file under `docs/<team>/` with the board entries that point at it: `refs`, each
+`{field, task}` for a task's `ticket`, a landing's `report` and `review_report`, a verdict's report (`review`),
+or `{field: "decision", decision}` for a decision's `refs`. A file with no entry has `unreferenced: true`, and the
+result counts them in `unreferenced`. Only an absolute path counts: a report field that holds text, or a relative
+path, points at no file. A file or folder whose name starts with a dot is left out, and so is each folder directly under `docs/<team>/` that `skip` names (`"skip":["spikes"]`). Goal files are matched by `goal-order` and not by a path field, so they are unreferenced
+here. A team without a board or a manifest lists its files all unreferenced, with `board: false`.
 
 ## Goal order
 

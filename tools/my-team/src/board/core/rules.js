@@ -91,11 +91,28 @@ export function briefWarnings({ question, context }, asker, open) {
     return out;
 }
 
-/** The line for a ticket or report path that is not absolute or not a file, or null. Teams keep documents in ~/.my-team/docs/<team>/. */
-export function pathWarning(label, path, exists) {
+/** The folder of each kind of team document under ~/.my-team/docs/<team>/ (doc-path gives the full path). */
+export const DOC_DIRS = { ticket: 'tickets', report: 'reports', review: 'reviews', analysis: 'analysis', closeout: 'closeouts', notes: 'notes' };
+
+// the folders a path of each kind may be in (the first is where doc-path puts it); a document task's report is an analysis
+const PATH_KINDS = { ticket: ['ticket', ['tickets']], report: ['report', ['reports', 'analysis']], review: ['review report', ['reviews']] };
+
+/**
+ * The line for a ticket, report or review report path (`kind`) that is text, not absolute, not a file, or outside
+ * the folder of its kind under `docs` (the team's documents folder; not judged when unknown), or null.
+ */
+export function pathWarning(kind, path, exists, docs) {
     if (typeof path !== 'string') return null; // the store rejects it with its own error
-    if (!path.startsWith('/')) return `${label} ${path} is not an absolute path: keep documents in ~/.my-team/docs/<team>/ and give the full path`;
+    const [label, dirs] = PATH_KINDS[kind];
+    const ask = `doc-path (kind ${kind}) gives the path`;
+    if (!path.startsWith('/')) {
+        return /\s/.test(path) ? `${label} is text, not a path: write it to a file and give that file's full path; ${ask}`
+            : `${label} ${path} is not an absolute path: keep documents in ~/.my-team/docs/<team>/ and give the full path; ${ask}`;
+    }
     if (!exists(path)) return `${label} ${path} does not exist: write the file there, or correct the path`;
+    if (docs && !dirs.some((d) => path.startsWith(`${docs}/${d}/`))) {
+        return `${label} ${path} is outside ${docs}/${dirs[0]}/: ${ask}, unless the document belongs in a repository's docs/`;
+    }
     return null;
 }
 

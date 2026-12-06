@@ -257,3 +257,30 @@ test('T46, T47 (R44 L1, R46 S1): every overlay says how to write a quote inside 
         assert.doesNotMatch(text, /\\u0027/, 'R46 S1: an escape a tool layer may turn into a quote');
     }
 });
+
+test('pm asks the user only what is expensive to undo or what the ticket leaves to the user, and marks the answers it decided itself', () => {
+    const board = { board: { store: 'sqlite' } };
+    const pm = overlay('pm', 'orchestrator', board), solo = overlay('pm', 'orchestrator', { ...board, solo: true }), peer = overlay('solo', null, board);
+    for (const text of [pm, solo, peer]) {
+        assert.match(text, /Ask the user only a decision about work that is expensive to undo[^\n]*or one its ticket leaves to the user\. Decide every other one yourself/);
+        assert.match(text, /start its `answer` with `\[pm 위임\]`[^\n]*a worker asked[^\n]*board-answer[^\n]*your own[^\n]*board-ask[^\n]*`answered`/);
+        assert.match(text, /Never write that mark on an answer the user gave/);
+    }
+    assert.match(pm, /expensive to undo \(the approval list in Delegation discipline\)/);
+    assert.equal(pm.match(/a DB migration/g).length, 1, 'the four kinds of work are listed once');
+    for (const text of [solo, peer]) assert.match(text, /expensive to undo \(a DB migration, an external interface contract, a data deletion or backfill, a change to a shared canonical document\)/);
+
+    const dev = overlay('dev', 'worker', board);
+    assert.match(dev, /pm records the answer[^\n]*starts with `\[pm 위임\]`[^\n]*pm decided itself/);
+    assert.doesNotMatch(dev, /Ask the user only a decision|board-answer/);
+});
+
+test('a ticket, a report and a review report go where doc-path says: no worker chooses the folder', () => {
+    const board = { board: { store: 'sqlite' } };
+    for (const text of [overlay('pm', 'orchestrator', board), overlay('dev', 'worker', board), overlay('solo', null, board), overlay('pm', 'orchestrator', { ...board, solo: true })]) {
+        assert.match(text, /A ticket, report or review report goes where `doc-path` says \(kind: ticket\|report\|review, task; a ticket's slug\): give the board that path\. Other kinds: analysis, closeout, notes/);
+        assert.equal(text.match(/`doc-path`/g).length, 1, 'once');
+        assert.doesNotMatch(text, /yours to choose/);
+    }
+    assert.match(overlay('dev', 'worker', board), /A landing may suggest a review report path \(`review_report_path`\): `report` left out takes it/);
+});

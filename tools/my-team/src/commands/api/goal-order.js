@@ -20,18 +20,18 @@
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'fs';
-import { dirname, join } from 'path';
+import { join } from 'path';
 
 import { refuseOutsider, withBoard } from '../../board/compose.js';
 import { annotate, GOAL_TEMPLATE, parseOrder, waves } from '../../board/core/goal-order.js';
 import { status } from '../../board/core/queries.js';
 import { BoardError } from '../../board/core/rules.js';
-import { getStateRootBase } from '../../lib/state-root.js';
+import { getDocsDir } from '../../lib/state-root.js';
 
 export const GOAL_FILE = /^(G\d+)-.*\.md$/;
 
 /** The team's goals folder: docs/<team>/goals next to the state base. */
-export const goalsDir = (team) => join(dirname(getStateRootBase()), 'docs', team, 'goals');
+export const goalsDir = (team) => join(getDocsDir(team), 'goals');
 
 /** The goal files in `dir` as { id, path }, by number then name. Only regular files (or links to one) count (R7 L2). */
 export function goalFiles(dir) {

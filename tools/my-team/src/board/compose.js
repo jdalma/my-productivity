@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 
 import { loadManifest, manifestPathForTeam, rosterOf } from '../commands/_manifest.js';
 import { appendEvent } from '../lib/events.js';
+import { getDocsDir } from '../lib/state-root.js';
 import { listPanes, liveness } from '../lib/team-liveness.js';
 import { validateTeamName } from '../lib/team-name.js';
 import { logRefusedTrigger, queueDirectMessage } from '../lib/tmux-comm.js';
@@ -98,7 +99,8 @@ export function boardFor({ store, roster, manifest, actor }) {
         type: 'board', team: manifest.team_name, worker, action, kind, ref, log_seq,
         ...(state_from ? { state_from } : {}), ...(state_to ? { state_to } : {}),
     });
-    return createBoard({ store, roster: () => roster, actor, now: () => new Date().toISOString(), git: gitRange, notify, event, fileExists: existsSync });
+    return createBoard({ store, roster: () => roster, actor, now: () => new Date().toISOString(), git: gitRange, notify, event, fileExists: existsSync,
+        docsDir: getDocsDir(manifest.team_name) });
 }
 
 /**

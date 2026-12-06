@@ -136,7 +136,7 @@ function decisionGuidance(api) {
         `- The task cannot go on without the answer: put it in waiting — ${api('board-wait', { id: '<task>' })} with the decision's fields. Until pm records the answer, the task cannot be taken, landed or judged.`,
         `- The task can go on, or it has several decisions open: ask without stopping it — ${api('board-ask', { tasks: ['<task>'] })} with the decision's fields. It gets an id D#1, D#2, …; a task may have several open.`,
         '- Only a decision that serves no task at all goes on with `board-ask` and no `tasks`. That is the exception.',
-        '- pm records the answer; you see it in `decisions.answered` of your board-inbox.',
+        '- pm records the answer; you see it in `decisions.answered` of your board-inbox. One that starts with `[pm 위임]` pm decided itself, not the user.',
         `- When the talk about an open decision you asked changes its question, options or recommendation, correct that entry instead of asking a new one, with only the fields that changed: ${api('board-decision-edit', { id: 'a D#… or the waiting task', question: '<…>' })}. It takes question, context, options, recommendation, impact, refs, and tasks for a D#…; pm is told.`,
     ];
 }
@@ -158,6 +158,7 @@ function boardGuidance(teamName, workerName, workerRole, solo) {
         'This team keeps its work on a board (`my-team api board-*`). The board holds the state: who does what, what waits for review, which findings are open.',
         `Run a command as \`${formatOmcCliInvocation("team api <command> --input '<json>' --json")}\`; the fields in parentheses are its input. Leave team_name and yourself (\`by\`, \`worker\`) out: MY_TEAM_WORKER gives them. \`${formatOmcCliInvocation('team api <command> --help')}\` lists every field.`,
         'The board tells whom it concerns: a land the reviewer (pm on a task without one), a verdict the assignee and pm. Do not relay review requests or fix requests, nor send a message about a verdict.',
+        'A ticket, report or review report goes where `doc-path` says (kind: ticket|report|review, task; a ticket\'s slug): give the board that path. Other kinds: analysis, closeout, notes.',
         '',
         'As a worker:',
         `- A message of kind \`board\` is a notice: mark it delivered and read your board — ${api('board-inbox', {})}. Pass the returned \`cursor\` as \`since\` next time. If you lose it, call board-inbox without "since": you only see items again.`,
@@ -177,7 +178,7 @@ function boardGuidance(teamName, workerName, workerRole, solo) {
         '- Before you judge a landing, read "Reviewing a landing" in the `my-team` skill (`/workflow:my-team`): sub-agents, and reruns on a copy (`review-copy`), never in a working tree. Without skills, read it in `~/.claude/plugins/cache/my-claude-plugin/workflow/<commit>/skills/my-team/SKILL.md` (the `<commit>` folder without `.orphaned_at`).',
         `- Judge with ${api('board-verdict', { landing: '<task#n>', verdict: 'approve|changes|hold', verified_commit: '<commit>', report: '<review report path>', rerun: { cmd: '<command>', result: '<result>', counts: {}, failures: [], excused: [] }, findings: [] })}; verdict is approve, changes or hold. Give each finding a code, severity and a repro command: \`{"code":"M1","severity":"must|should|low","summary":"…","repro":"…"}\`.`,
         '- A document task\'s landing has no commit (`commit` is `""`): read its `report_path` against the ticket, and leave `verified_commit` out of the verdict.',
-        '- The review report path is yours to choose; a landing may suggest one (`review_report_path`), and `report` may then be left out.',
+        '- A landing may suggest a review report path (`review_report_path`): `report` left out takes it.',
         '- Check `left_out` (rev-list commits the landing leaves out) before judging, and use the row\'s `next_verdict` as your report section\'s name.',
         '- To reopen a finding that was fixed, list it in the verdict\'s `"reopen"`: a finding of the family, or one of another task this landing closed (`closes_outside` in the row). A backlog finding the landing names in `closes` becomes fixed at your approve; list it in `"reopen"` to leave it backlog.',
         '- Use `hold` when you cannot verify the landing at all (its commit is missing, your environment cannot run the check), not `changes`: `changes` asks the assignee to fix findings.',
@@ -188,6 +189,8 @@ function boardGuidance(teamName, workerName, workerRole, solo) {
         // the four conditions are said in Delegation discipline, which only a team's orchestrator gets (A2)
         const parallel = workerRole === 'orchestrator' && !solo ? 'the four conditions in Delegation discipline'
             : 'other files, no result of unfinished work needed, not expensive to undo, review not behind';
+        const undo = workerRole === 'orchestrator' && !solo ? 'the approval list in Delegation discipline'
+            : 'a DB migration, an external interface contract, a data deletion or backfill, a change to a shared canonical document';
         lines.push(
             '',
             'As pm:',
@@ -199,6 +202,7 @@ function boardGuidance(teamName, workerName, workerRole, solo) {
             '- A goal with `cycle` or `errors` set, or a task waiting on a `blocked_by` entry whose state is `cancelled`, needs a new order: rewrite its `## 순서` section.',
             `- A task whose result is a report and no commit (advice, a design, a review of a plan): add it with \`"deliverable":"document"\`, so it can be landed and approved instead of cancelled when it is done.`,
             `- Correct what an unfinished task says with board-edit, never in board.db: ${api('board-edit', { id: '<task>', constraints: '<limits or 없음>' })}. It takes title, ticket, constraints, base, priority and deliverable (to mark a task already on the board as a document task, until it has landed a commit). deliverable changes only while the task is new, ready, doing or changes: not in review, held or waiting.`,
+            `- Ask the user only a decision about work that is expensive to undo (${undo}) or one its ticket leaves to the user. Decide every other one yourself and start its \`answer\` with \`[pm 위임]\`: one a worker asked with board-answer, one of your own with board-ask and \`answered\` (both below). Never write that mark on an answer the user gave.`,
             `- The decisions waiting for the user are \`decisions.open\` in your board-inbox. When the user answers, record it at once: ${api('board-answer', { id: 'the task or D#…', chosen: 'an option\'s label or 기타', answer: '<…>' })}. A waiting task goes back to the state it waited from. Close a decision nobody needs any more with chosen \`철회\` and the reason in answer.`,
             `- A decision the user made without being asked (or answered in a pane before it was on the board): record question and answer at once — ${api('board-ask', { tasks: ['<task>'], answered: { chosen: '<the choice>', answer: '<what the user said>' } })} with the decision's fields (the choice made as an option, recommendation option null).`,
             '- Correct any open decision the user\'s talk changes the same way (board-decision-edit, As a worker), instead of withdrawing it and asking again; the worker who asked is told. An answered decision is not edited.',

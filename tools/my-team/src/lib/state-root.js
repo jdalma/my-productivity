@@ -6,7 +6,7 @@
  */
 
 import { homedir } from 'os';
-import { isAbsolute, join, normalize } from 'path';
+import { dirname, isAbsolute, join, normalize } from 'path';
 
 let _stateRoot = null;
 
@@ -36,5 +36,10 @@ export function getStateRootBase() {
     const override = process.env.MY_TEAM_STATE_ROOT_BASE?.trim();
     if (override) return normalize(expandTilde(override));
     return normalize(join(homedir(), '.my-team', 'sessions'));
+}
+
+/** A team's documents folder: docs/<team> next to the sessions base, so MY_TEAM_STATE_ROOT_BASE moves it too. */
+export function getDocsDir(team) {
+    return join(dirname(getStateRootBase()), 'docs', team);
 }
 

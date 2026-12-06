@@ -67,6 +67,13 @@ const excuses = (n, f) => {
 const unnamedWarning = (d, name) => (d?.counts?.fail > 0 && !d.failures?.length
     ? `${name}.counts says fail ${d.counts.fail} but ${name}.failures names none: name the failing tests, so the board can compare them`
     : null);
+/**
+ * A result of one word ("pass", "ok") says nothing a reader can check. Digits ("761/761") or counts already say
+ * what came out.
+ */
+const oneWordWarning = (result, d) => (!/\s|\d/.test(result.trim()) && !d?.counts
+    ? `rerun.result '${result.trim()}' is one word: say what you ran and what came out (how many tests, how many passed, failed, were skipped); for a document, how many citations you opened and how many held`
+    : null);
 
 /** The states a task reports progress in: the assignee has it in hand (T127). */
 const PROGRESS_STATES = ['doing', 'changes'];
@@ -635,7 +642,7 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
                     log: [log('verdict', 'verdict', vid, { ...states, detail: { landing: landing.id, verdict } })],
                 },
                 notify: [...pms(), task.assignee],
-                warnings: [pathWarning('review', report, fileExists, docsDir), unseen.length && `failures the landing did not name: ${unseen.join(', ')}`, unnamedWarning(rerunData, 'rerun')],
+                warnings: [pathWarning('review', report, fileExists, docsDir), unseen.length && `failures the landing did not name: ${unseen.join(', ')}`, unnamedWarning(rerunData, 'rerun'), oneWordWarning(rerun.result, rerunData)],
                 result: () => ({ verdict: row, task: { ...task, state }, findings: newFindings.map((f) => f.id), reopened: reopened.map((f) => f.id), fixed: fixing.map((f) => f.id) }),
             };
         }),

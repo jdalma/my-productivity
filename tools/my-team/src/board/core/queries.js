@@ -212,7 +212,7 @@ export async function reviewQueue(store, roster, reviewer) {
  * `since` for the next call; a cursor of another board (a new team's, R69 R2) starts from the beginning.
  * Nothing is marked read on the board.
  */
-export async function inbox(store, roster, worker, cursor = {}) {
+export async function inbox(store, roster, worker, cursor = {}, { now } = {}) {
     const board = (await store.describe()).board_id;
     const since = cursor.board === board ? cursor : {};
     const after = (rows, seq) => rows.filter((r) => r.seq > (seq ?? 0));
@@ -221,7 +221,8 @@ export async function inbox(store, roster, worker, cursor = {}) {
     const notes = await store.list('note', {});
     const announcements = await store.list('announcement', {});
     const last = (rows, seq) => rows.reduce((m, r) => Math.max(m, r.seq), seq ?? 0);
-    const decisions = decisionsOf(await store.logSince(0, Number.MAX_SAFE_INTEGER), await store.list('task', {}), await store.list('decision', {}));
+    const log = await store.logSince(0, Number.MAX_SAFE_INTEGER), all = await store.list('task', {});
+    const decisions = decisionsOf(log, all, await store.list('decision', {}));
     // a cursor of this board from before T146 has no `decision`: the answers to waits it saw were told already (R3 L2)
     const legacy = since.board !== undefined && since.decision === undefined;
     const answered = decisions.filter((d) => d.state === 'answered' && d.asked_by === worker && d.seq > (since.decision ?? 0) && !(legacy && d.task_id));
@@ -237,6 +238,7 @@ export async function inbox(store, roster, worker, cursor = {}) {
             open: decisions.filter((d) => d.state === 'open' && (pmsOf(roster).includes(worker) || d.asked_by === worker)).map(listed),
             answered: answered.map(listed),
         },
+        ...(pmsOf(roster).includes(worker) ? { stale_doing: staleDoing(all.sort(byPriority), log, now) } : {}),
         cursor: {
             board, note: last(notes, since.note), announcement: last(announcements, since.announcement),
             decision: answered.reduce((m, d) => Math.max(m, d.seq), since.decision ?? 0),
@@ -273,7 +275,25 @@ async function repeatedFailures(store) {
         .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1));
 }
 
-export async function status(store, roster, { task, open = false } = {}) {
+const STALE_DOING_MS = 24 * 3_600_000;
+
+/**
+ * The doing tasks whose last record is over 24 hours old: `{task_id, assignee, last_at}`. A record is a take, a
+ * progress report, a landing, or the task entering doing by another way (an answered wait), so a task that waited
+ * on the user is not counted as idle the moment it is answered.
+ */
+export function staleDoing(tasks, log, now = Date.now()) {
+    const last = new Map();
+    for (const e of log) {
+        const id = e.kind === 'task' ? e.ref : e.kind === 'landing' ? e.detail.task : null;
+        if (id && (['take', 'progress', 'land'].includes(e.action) || e.state_to === 'doing')) last.set(id, e.at);
+    }
+    return tasks.filter((t) => t.state === 'doing')
+        .map((t) => ({ task_id: t.id, assignee: t.assignee, last_at: last.get(t.id) ?? t.updated_at }))
+        .filter((t) => now - Date.parse(t.last_at) > STALE_DOING_MS);
+}
+
+export async function status(store, roster, { task, open = false, now } = {}) {
     const approved = await approvedLandings(store);
     if (task) {
         const row = (await store.get('task', task)) ?? (() => { throw new BoardError('not-found', `no task ${task}`); })();
@@ -340,5 +360,6 @@ export async function status(store, roster, { task, open = false } = {}) {
         // every decision asked of the user, oldest first (T146)
         decisions: decisionsOf(log, tasks, await store.list('decision', {})).filter((d) => !open || d.state === 'open').map(listed),
         ...(repeated.length ? { repeated_failures: repeated } : {}),
+        stale_doing: staleDoing(tasks, log, now),
     };
 }

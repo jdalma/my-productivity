@@ -182,6 +182,7 @@ test('through the CLI: pm edits a task; a document task lands from a folder that
     assert.deepEqual([landed.landing.commit, landed.landing.repo, landed.task.state], ['', '', 'review']);
     const done = as(base, 'core', 'board-verdict', { landing: 'T1#1', verdict: 'approve', report: '/r/R1.md', rerun: { cmd: 'read it', result: 'ok' }, findings: [] });
     assert.equal(done.task.state, 'done');
+    assert.ok(done.warnings.some((w) => /^rerun\.result 'ok' is one word/.test(w)), 'the CLI passes the warning on');
     assert.equal(refused('pm', 'board-edit', { id: 'T1', title: 'late' }).code, 'invalid-transition');
 
     assert.deepEqual(spool(root, 'rv').map((n) => n.body), ['T1 add', 'T1 edit', 'R1 verdict']);

@@ -8,10 +8,13 @@
  * Those are the signals of a worker that stalled without saying so.
  */
 
+import { existsSync } from 'fs';
 import { readdir, readFile } from 'fs/promises';
 import { join } from 'path';
 
 import { loadManifest } from './_manifest.js';
+import { openBoardFileReadonly } from '../board/compose.js';
+import { staleDoing } from '../board/core/queries.js';
 import { getStateRootBase, setStateRoot } from '../lib/state-root.js';
 import { listPanes, liveness } from '../lib/team-liveness.js';
 import { readMailboxFile } from '../lib/tmux-comm.js';
@@ -53,6 +56,27 @@ export function teamDirs(names) {
     return names.filter((n) => !n.endsWith('.bak') && n !== '.omc');
 }
 
+/**
+ * What status reads of the team's board: `{stale_doing}`, the doing tasks with no record for over 24 hours; `{}`
+ * for a team without a board file. A board that cannot be read (a broken file, a newer schema) gives
+ * `{board_error}`: status is how the user looks at a team in trouble, so it shows the rest.
+ */
+async function boardOf(manifest) {
+    const file = join(manifest.state_root, 'board.db');
+    // as openBoard: a board item without a store is sqlite
+    if (!manifest.board || manifest.board.store === 'memory' || !existsSync(file)) return {};
+    try {
+        const store = await openBoardFileReadonly(file);
+        try {
+            return { stale_doing: staleDoing(await store.list('task', { state: ['doing'] }), await store.logSince(0, Number.MAX_SAFE_INTEGER)) };
+        } finally {
+            await store.close();
+        }
+    } catch (err) {
+        return { board_error: err.message };
+    }
+}
+
 async function teamStatus(manifest, panes) {
     process.env.MY_TEAM_STATE_ROOT = manifest.state_root;
     setStateRoot(manifest.state_root);
@@ -71,6 +95,7 @@ async function teamStatus(manifest, panes) {
         started_at: manifest.started_at,
         team_alive,
         workers,
+        ...(await boardOf(manifest)),
     };
 }
 
@@ -130,5 +155,10 @@ export async function runStatus(opts) {
             `state=${(w.state ?? '-').padEnd(8)} spool=${w.spool} unread=${w.unread} ${pending}  cwd=${w.cwd}`
         );
         if (w.state === 'blocked' && w.reason) console.log(`      reason: ${w.reason}`);
+    }
+    if (status.board_error) console.log(`\nBoard not read: ${status.board_error}`);
+    if (status.stale_doing?.length) {
+        console.log(`\nDoing with no record for over 24h (${status.stale_doing.length}):`);
+        for (const t of status.stale_doing) console.log(`  ${t.task_id}  ${t.assignee}  last record ${t.last_at} (${hoursSince(t.last_at)}h ago)`);
     }
 }

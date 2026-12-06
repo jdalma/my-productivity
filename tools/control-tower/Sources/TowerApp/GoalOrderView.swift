@@ -117,6 +117,7 @@ struct GoalOrderList: View {
             Text(g.title ?? (g.path as NSString).lastPathComponent).scaledFont(.headline, weight: .semibold).lineLimit(1)
             Spacer(minLength: 8)
             tagView(tag)
+            if let waits = goalWaitsLabel(g) { waitsView(waits) }
         }
         .contentShape(.rect)
         .contextMenu { Button("목표 파일 열기") { openGoalFile(g) } }
@@ -127,11 +128,18 @@ struct GoalOrderList: View {
         switch tag {
         case .startable:
             Label(tag.text, systemImage: "play.circle.fill").scaledFont(.callout).foregroundStyle(Color.accentColor)
+        case .decisionWaits:
+            waitsView(tag.text)
         case _ where tag.warns:
             Label(tag.text, systemImage: "exclamationmark.triangle.fill").scaledFont(.callout).foregroundStyle(TaskColor.orange)
         default:
             Text(tag.text).scaledFont(.callout).foregroundStyle(.secondary)
         }
+    }
+
+    private func waitsView(_ text: String) -> some View {
+        let style = TaskPanelStyle.of(.waiting)
+        return Label(text, systemImage: style.symbol).scaledFont(.callout).foregroundStyle(style.color)
     }
 
     @ViewBuilder

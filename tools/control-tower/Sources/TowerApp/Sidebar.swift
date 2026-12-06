@@ -91,7 +91,7 @@ struct TeamGroup: Equatable {
 }
 
 /// The task board button's counts (v4 §7.5 S2): the decisions waiting for the user, then each panel's tasks but the
-/// done, in the list's order; 결정 대기 and 보류 only when they have one.
+/// done, in the list's order; 결정 기다리는 작업 and 보류 only when they have one.
 struct TaskCounts: Equatable {
     struct Count: Equatable {
         var panel: TaskPanel

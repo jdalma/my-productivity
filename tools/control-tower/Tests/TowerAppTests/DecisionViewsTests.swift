@@ -199,5 +199,5 @@ private let A = "2026-11-16T07:00:00.000Z", B = "2026-11-16T07:01:00.000Z", C = 
     #expect(p[.doing]?.first?.decisions == ["D#1"])
     let counts = TaskCounts(s)
     #expect(counts.panels.map(\.panel) == [.start, .waiting, .doing, .review] && counts.panels.map(\.count) == [0, 2, 1, 0])
-    #expect(taskCountsText(counts) == "사용자 결정 1 · 시작 전 0 · 결정 대기 2 · 진행 중 1 · 리뷰 중 0")
+    #expect(taskCountsText(counts) == "사용자 결정 1 · 시작 전 0 · 결정 기다리는 작업 2 · 진행 중 1 · 리뷰 중 0")
 }

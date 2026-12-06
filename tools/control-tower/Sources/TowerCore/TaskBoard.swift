@@ -1156,7 +1156,7 @@ public func taskDetail(_ f: TaskFamily, task id: String) -> TaskDetail? {
 }
 
 /// The worker detail's `작업` line (design §1): unfinished tasks the worker is assignee or reviewer of, in the
-/// panels' order (시작 전, 결정 대기, 진행 중, 리뷰 중, 보류; each by priority, then id).
+/// panels' order (시작 전, 결정 기다리는 작업, 진행 중, 리뷰 중, 보류; each by priority, then id).
 public func workerTasks(_ name: String, in s: TaskBoardStatus) -> [TaskBoardTask] {
     let panels = taskPanels(s)
     return TaskPanel.allCases.flatMap { panels[$0] ?? [] }.map(\.task)

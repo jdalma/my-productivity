@@ -306,7 +306,7 @@ private func finding(_ id: String, task: String, _ severity: String) -> String {
 
 @Test func theStateAndSeverityWordsAreKorean() {
     #expect(["ready", "review", "cancelled"].map { TaskStateStyle.of($0).label } == ["시작 전", "리뷰 중", "취소됨"])
-    #expect(TaskPanel.allCases.map { TaskPanelStyle.of($0).label } == ["시작 전", "사용자 결정", "결정 대기", "진행 중", "리뷰 중", "보류", "끝남"])
+    #expect(TaskPanel.allCases.map { TaskPanelStyle.of($0).label } == ["시작 전", "사용자 결정", "결정 기다리는 작업", "진행 중", "리뷰 중", "보류", "끝남"])
     #expect(["must", "should", "low"].compactMap { severityText[$0] } == ["필수", "권장", "낮음"])
 }
 
@@ -434,7 +434,7 @@ private let waitingTask = #"{"id":"T9","parent_id":null,"title":"t","ticket_path
     var st = TaskBoardState()
     let at = Date(timeIntervalSince1970: 1_000_000)
     st.apply(.ok(s), at: at)
-    #expect(taskBoardSubtitle(st).hasPrefix("사용자 결정 1 · 시작 전 0 · 결정 대기 1 · 진행 중 1 · "))
+    #expect(taskBoardSubtitle(st).hasPrefix("사용자 결정 1 · 시작 전 0 · 결정 기다리는 작업 1 · 진행 중 1 · "))
     let old = try taskBoard([task("T1", "held"), task("T2", "doing")].joined(separator: ","))
     #expect(TaskCounts(old).user == 0)
     st.apply(.ok(old), at: at)

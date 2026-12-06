@@ -144,6 +144,8 @@ test('T146: every decision for the user goes on the board first, tied to the tas
         assert.match(text, /cannot go on without the answer: put it in waiting[^\n]*board-wait/);
         assert.match(text, /can go on, or it has several decisions open[^\n]*board-ask[^\n]*tasks/);
         assert.match(text, /Only a decision that serves no task at all goes on with `board-ask` and no `tasks`/);
+        assert.match(text, /stopped until the user runs or checks something waits the same way[^\n]*`board-wait`[^\n]*what the user must do[^\n]*options like `\[\{"label":"done","pros":\["what it frees"\],"cons":\["the user's work or risk"\]\},\{"label":"go another way"[^\n]*recommending the one you advise/);
+        assert.match(text, /Right before you write a question with choices in your pane, the first time or again[^\n]*`decisions\.open`[^\n]*your task's `waiting`[^\n]*not on the board, put it there first/);
     }
     const pm = overlay('pm', 'orchestrator', { board: { store: 'sqlite' } });
     assert.equal(pm.match(/not on the board yet/g).length, 1, 'pm reads the worker rule; T229 dropped its copy');
@@ -182,6 +184,7 @@ test('T158: a worker lands a document task without a commit, a reviewer judges i
     const dev = overlay('dev', 'worker', { board: { store: 'sqlite' } });
     assert.match(dev, /document task[^\n]*lands the same way without `commit`[^\n]*ask pm to mark it/);
     assert.match(dev, /document task's landing has no commit[^\n]*leave `verified_commit` out/);
+    assert.match(dev, /document task's landing has no commit[^\n]*Reopen some of its citations[^\n]*`rerun\.cmd` says which, `result` how many matched[^\n]*"8 of 8 citations match" or "0 opened"/);
     assert.doesNotMatch(dev, /board-edit/);
     const pm = overlay('pm', 'orchestrator', { board: { store: 'sqlite' } });
     assert.match(pm, /"deliverable":"document"[^\n]*instead of cancelled/);

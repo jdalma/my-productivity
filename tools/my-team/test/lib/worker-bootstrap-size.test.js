@@ -37,15 +37,18 @@ const render = (workerName, workerRole, extra = {}) => Buffer.byteLength(generat
 // (peer+board 21,142, orchestrator+board 26,091, solo dev 19,628): those three bounds rose to keep about 150 to spare.
 // Where a ticket, a report and a review report go (doc-path) is one line every board overlay carries (peer+board 21,289,
 // worker+board and solo reviewer 17,723, orchestrator+board 26,238, solo dev 19,808): the five bounds rose to keep about 150 to spare.
+// A task that waits for the user to run or check something goes to waiting, and a question with choices is checked
+// against the board before it is written in the pane: two lines every board overlay carries (peer+board 21,834,
+// worker+board and solo reviewer 18,268, orchestrator+board 26,783, solo dev 20,198): the five bounds rose to keep about 150 to spare.
 const COMBOS = {
     peer: [12_029, () => render('solo', null)],
-    'peer+board': [21_450, () => render('solo', null, { board })],
+    'peer+board': [22_000, () => render('solo', null, { board })],
     worker: [13_029, () => render('dev', 'worker')],
-    'worker+board': [17_900, () => render('dev', 'worker', { board })],
+    'worker+board': [18_450, () => render('dev', 'worker', { board })],
     orchestrator: [17_529, () => render('pm', 'orchestrator')],
-    'orchestrator+board': [26_400, () => render('pm', 'orchestrator', { board })],
-    'solo dev': [19_950, () => render('pm', 'orchestrator', { board, solo: true })],
-    'solo reviewer': [17_900, () => render('dev', 'worker', { board, solo: true })],
+    'orchestrator+board': [26_950, () => render('pm', 'orchestrator', { board })],
+    'solo dev': [20_350, () => render('pm', 'orchestrator', { board, solo: true })],
+    'solo reviewer': [18_450, () => render('dev', 'worker', { board, solo: true })],
 };
 
 test('E7: the overlay of each role and board combination stays under its size bound', () => {

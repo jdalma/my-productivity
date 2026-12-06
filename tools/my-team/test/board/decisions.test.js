@@ -13,6 +13,7 @@ import { createBoard } from '../../src/board/core/service.js';
 import { inbox, status } from '../../src/board/core/queries.js';
 import { createMemoryStore } from '../../src/board/store/memory/index.js';
 import { createSqliteStore } from '../../src/board/store/sqlite/index.js';
+import { generateWorkerOverlay } from '../../src/lib/worker-bootstrap.js';
 
 const hasSqlite = await import('node:sqlite').then(() => true, () => false);
 const STORES = {
@@ -291,4 +292,20 @@ both('T203: a waiting task\'s decision is edited by its task id, by pm or the wo
     const [, second] = await list();
     assert.deepEqual([second.state, second.question, second.edits, second.edited_by], ['answered', '두 번째 질문, 고침', 1, 'pm'], 'the answered wait keeps what was edited');
     await assert.rejects(edit(as('pm'), { id: 'T1', question: '답한 뒤' }), code('invalid-transition'));
+});
+
+both('the options the worker instructions give for a task that waits on the user are options board-wait takes', async ({ as }) => {
+    const text = generateWorkerOverlay({
+        teamName: 'demo', workerName: 'core', agentType: 'claude', workerRole: 'worker', teamRoster: [], bootstrapInstructions: '',
+        instructionStateRoot: '/s/demo', board: { store: 'sqlite' },
+    });
+    const example = text.match(/stopped until the user runs or checks something[^\n]*options like `(\[.*?\])`/)?.[1];
+    assert.ok(example, 'the instructions give the options as JSON');
+    await as('pm').add({ id: 'T1', title: '측정', assignee: 'core', reviewer: 'rv' });
+    await as('core').take({ id: 'T1' });
+    const waited = await as('core').wait({
+        id: 'T1', question: '배포 명령을 실행했는가?', context: '측정은 배포 뒤에만 할 수 있다', options: JSON.parse(example),
+        recommendation: { option: 'done', reason: '원래 계획이다' }, impact: '실행 전에는 측정할 수 없다',
+    });
+    assert.equal(waited.task.state, 'waiting');
 });

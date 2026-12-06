@@ -287,3 +287,15 @@ test('a ticket, a report and a review report go where doc-path says: no worker c
     }
     assert.match(overlay('dev', 'worker', board), /A landing may suggest a review report path \(`review_report_path`\): `report` left out takes it/);
 });
+
+test('a document task\'s citations are reopened before it lands; pm turns a repeated failure into a task, a goal\'s must findings into team knowledge, a fix of approved work into a derived task', () => {
+    const board = { board: { store: 'sqlite' } };
+    const dev = overlay('dev', 'worker', board);
+    assert.match(dev, /document task \(its row says[^\n]*Before you land it, reopen the file:line it cites and write in `check` how many you opened and how many matched/);
+    assert.doesNotMatch(dev, /repeated_failures|"parent"/);
+    for (const pm of [overlay('pm', 'orchestrator', board), overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('solo', null, board)]) {
+        assert.match(pm, /`repeated_failures` in board-status[^\n]*add a task that fixes it/);
+        assert.match(pm, /When a goal ends, collect its must findings into a Team Knowledge document[^\n]*no such document: skip this/);
+        assert.match(pm, /`board-add`[^\n]*A task that fixes a defect of approved work: `"parent":"<that task>"` instead of goal/);
+    }
+});

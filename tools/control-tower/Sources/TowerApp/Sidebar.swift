@@ -771,6 +771,17 @@ struct Screen: Hashable {
     init(_ row: RowID) { self.row = row }
 }
 
+/// What the action log notes for a move from `current` to `screen`; nil for the screen already shown, so a list
+/// that sets its selection again writes nothing.
+func pickEvent(from current: Screen, to screen: Screen, liveRows: [LiveRow]) -> ActionEvent? {
+    guard screen != current else { return nil }
+    switch screen.row {
+    case .dashboard: return .dashboardOpened
+    case .history: return .historyOpened
+    case .live: return liveRows.first { $0.id == screen.row }?.teamName == nil ? .sessionOpened : .workerOpened
+    }
+}
+
 /// The board window's title and subtitle for `screen`: what is shown, then its team and state.
 func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession], usage: UsageReport) -> (title: String, subtitle: String) {
     switch screen.row {

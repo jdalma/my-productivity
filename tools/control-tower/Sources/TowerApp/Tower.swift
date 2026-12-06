@@ -170,6 +170,7 @@ final class Tower {
     /// Moves focus to `handle`. Failures surface as an alert or a notification; the app never crashes on them.
     func focus(_ handle: String) {
         guard let board else { return }
+        logAction(.terminalFocused)
         Task {
             do {
                 let clients = await Task.detached { listClients() }.value
@@ -203,6 +204,7 @@ final class Tower {
         }
         var ended = h
         ended.live = false
+        logAction(.terminalResumed)
         Task {
             do {
                 guard let argv = planResume(ended) else { throw FocusError.noWorkspace(h.workspace) }

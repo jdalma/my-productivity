@@ -59,3 +59,7 @@ private func lines(_ path: String) -> [String] {
     try switchLoginItem(true, dryRun: nil, register: { called.append("register") }, unregister: { called.append("unregister") })
     #expect(called == ["register"])
 }
+
+@MainActor @Test func aProcessTheAppDidNotLaunchHasNoActionLog() {
+    #expect(actionLog == nil)
+}

@@ -40,6 +40,7 @@ struct DiffWindow: View {
         .onAppear {
             clickMonitor = CommandClick.install()
             tower.windows.diffs.insert(target)
+            logAction(.diffOpened)
         }
         .onDisappear {
             tower.windows.diffs.remove(target)

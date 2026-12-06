@@ -14,7 +14,7 @@ import { join } from 'path';
 
 import { loadManifest } from './_manifest.js';
 import { openBoardFileReadonly } from '../board/compose.js';
-import { staleDoing } from '../board/core/queries.js';
+import { approvedLandings, decisionsOf, staleCounts, staleDoing } from '../board/core/queries.js';
 import { getStateRootBase, setStateRoot } from '../lib/state-root.js';
 import { listPanes, liveness } from '../lib/team-liveness.js';
 import { readMailboxFile } from '../lib/tmux-comm.js';
@@ -57,7 +57,8 @@ export function teamDirs(names) {
 }
 
 /**
- * What status reads of the team's board: `{stale_doing}`, the doing tasks with no record for over 24 hours; `{}`
+ * What status reads of the team's board: `{stale_doing, stale_counts}`, the doing tasks with no record for over 24
+ * hours and how many old open findings, old open decisions and backlog findings there are (core/queries.js); `{}`
  * for a team without a board file. A board that cannot be read (a broken file, a newer schema) gives
  * `{board_error}`: status is how the user looks at a team in trouble, so it shows the rest.
  */
@@ -68,7 +69,11 @@ async function boardOf(manifest) {
     try {
         const store = await openBoardFileReadonly(file);
         try {
-            return { stale_doing: staleDoing(await store.list('task', { state: ['doing'] }), await store.logSince(0, Number.MAX_SAFE_INTEGER)) };
+            const tasks = await store.list('task', {}), log = await store.logSince(0, Number.MAX_SAFE_INTEGER);
+            return {
+                stale_doing: staleDoing(tasks, log),
+                stale_counts: staleCounts(await store.list('finding', {}), await approvedLandings(store), decisionsOf(log, tasks, await store.list('decision', {}))),
+            };
         } finally {
             await store.close();
         }
@@ -155,6 +160,11 @@ export async function runStatus(opts) {
             `state=${(w.state ?? '-').padEnd(8)} spool=${w.spool} unread=${w.unread} ${pending}  cwd=${w.cwd}`
         );
         if (w.state === 'blocked' && w.reason) console.log(`      reason: ${w.reason}`);
+    }
+    const c = status.stale_counts;
+    if (c && (c.old_open_findings || c.old_open_decisions || c.backlog_findings)) {
+        const n = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+        console.log(`\nBoard: ${n(c.old_open_findings, 'open finding')} over 7d, ${n(c.old_open_decisions, 'open decision')} over 8h, ${n(c.backlog_findings, 'backlog finding')}`);
     }
     if (status.board_error) console.log(`\nBoard not read: ${status.board_error}`);
     if (status.stale_doing?.length) {

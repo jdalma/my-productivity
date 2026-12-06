@@ -1,7 +1,8 @@
 /**
  * scripts/deploy.sh installs a commit, not the working tree (T57): what is installed stays as it was while
- * the repo changes, until the next deploy. Run on a clone of this repo and into a prefix of the test's own;
- * the global install is never touched.
+ * the repo changes, until the next deploy. Run on a git repository the test makes, holding this checkout's
+ * my-team, and into a prefix of the test's own: it needs no repository around the checkout (a review copy has
+ * none), and the global install is never touched.
  */
 
 import test from 'node:test';
@@ -18,14 +19,13 @@ const LIMIT = { encoding: 'utf-8', timeout: 120000 };
 test('deploy installs the commit, keeps it while the repo changes, and the next deploy brings the new one', (t) => {
     const dir = mkdtempSync(join(tmpdir(), 'mt-deploy-'));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
-    const top = execFileSync('git', ['-C', HERE, 'rev-parse', '--show-toplevel'], LIMIT).trim();
     const repo = join(dir, 'repo');
-    execFileSync('git', ['clone', '-q', '--depth', '1', `file://${top}`, repo], LIMIT);
-    // the clone gets this checkout's my-team as one commit, so the test runs what is being tested
+    execFileSync('git', ['init', '-q', repo], LIMIT);
+    // the repository gets this checkout's my-team as one commit, so the test runs what is being tested
     const pkg = join(repo, 'tools', 'my-team');
     for (const p of ['bin', 'shim', 'scripts', 'src', 'package.json']) cpSync(join(HERE, p), join(pkg, p), { recursive: true });
     const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], LIMIT).trim();
-    git('add', '-A'); git('commit', '-q', '--allow-empty', '-m', 'under test');
+    git('add', '-A'); git('commit', '-q', '-m', 'under test');
 
     const prefix = join(dir, 'prefix');
     const deploy = () => execFileSync('sh', [join(pkg, 'scripts', 'deploy.sh'), '--prefix', prefix], LIMIT);

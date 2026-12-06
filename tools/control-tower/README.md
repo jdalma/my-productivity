@@ -77,7 +77,7 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   from elsewhere opens its team. With the list focused, ← folds the selected worker's team and → unfolds it; with
   no folded team under the selection, → unfolds the first folded team down the list.
   The button opens the team's task board window and does not fold the team; its tooltip is the decisions waiting
-  for the user (not at 0), then 시작 전, 진행 중, 리뷰 중 and 보류 (when it has one), or why the read failed (the
+  for the user (not at 0), then 시작 전, 결정 기다리는 작업 (when it has one), 진행 중, 리뷰 중 and 보류 (when it has one), or why the read failed (the
   icon is a triangle then).
   The line's context menu has 작업판 열기 (with a task board) and 팀 종료…, also a VoiceOver action. A dialog asks
   first (취소 is the default button: Return and Esc do not shut down); 팀 종료 runs `my-team shutdown --team <name>`
@@ -114,8 +114,9 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   included): git is not run for a folded team or with the board window closed.
   `tower-cli --diff <folder>` prints the same two numbers as `added` and `removed` (with the automatic base).
 - Task board: the window's subtitle has the same counts as that tooltip. Read only; ⌘R reads it again.
-  The list is one column of panels by state, in this order: 시작 전, 사용자 결정, 진행 중, 리뷰 중, 보류, 끝남.
-  A waiting task stays in the panel it goes back to, with a pink `결정` tag. A panel with nothing keeps its head.
+  The list is one column of panels by state, in this order: 시작 전, 사용자 결정, 결정 기다리는 작업, 진행 중, 리뷰 중, 보류, 끝남.
+  A task stopped for the user's decision (`waiting`) is in 결정 기다리는 작업 whatever state it goes back to, with a pink `결정` tag;
+  a task that goes on with a decision open stays in its panel with the same tag. A panel with nothing keeps its head.
   A line shows the task's state icon, id, title, step (등록 → 배정 → 작업 → 리뷰 → 끝), to-do bar (`4/6` from the ticket),
   assignee → reviewer, tags (결정, findings, `pm 차례 · …`, 수정 요청, 취소됨, 제출 직전) and how long it has stood.
   The last progress record is under it. A narrow list puts the step, to-do, people and tags on the second line.
@@ -133,7 +134,7 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   menu, VoiceOver's actions). A column left empty is gone. When the list is too narrow for the columns kept (a
   smaller window, or the detail open beside it) it shows them as one, the first column's panels then the next's,
   and what is kept does not change: widen the list and the columns are back. A panel moved while they show as one
-  goes to the column of the panel it is put before. ↑ and ↓ follow the same reading order. Within 시작 전, 진행 중, 리뷰 중 and 보류, drag a task's line, or use its right-click menu
+  goes to the column of the panel it is put before. ↑ and ↓ follow the same reading order. Within 시작 전, 결정 기다리는 작업, 진행 중, 리뷰 중 and 보류, drag a task's line, or use its right-click menu
   (위로, 아래로, 맨 위로, 원래 자리로), to put it on top: the tasks you put on top come first with a pin, then the rest in
   the board's order under `↑ 직접 올린 작업 n`. A task that moves to another panel leaves the top for good. Lines of
   끝남 and the decisions, and lines while a search runs, do not move. Drag a panel's bottom edge to set its height;

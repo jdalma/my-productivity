@@ -35,7 +35,8 @@ private func status(_ tasks: [String]) throws -> TaskBoardStatus {
     #expect(w.impact == "dev waits." && w.refs == ["/tmp/example/a.md"])
     #expect(w.askedBy == "dev" && w.askedAt == "2026-11-11T02:00:00.000Z" && w.resumeState == "doing")
     #expect(s.tasks[1].waiting == nil && s.tasks[2].waiting == nil, "null, and no key")
-    #expect(taskPanels(s)[.doing]?.map(\.task.id) == ["T1", "T2", "T3", "T4"], "an unknown state goes on as in progress; T1 waits to go on doing")
+    #expect(taskPanels(s)[.doing]?.map(\.task.id) == ["T2", "T3", "T4"], "an unknown state goes on as in progress")
+    #expect(taskPanels(s)[.waiting]?.map(\.task.id) == ["T1"])
 }
 
 /// A brief that says less still reads: no recommendation, no refs, an option without pros.
@@ -48,18 +49,18 @@ private func status(_ tasks: [String]) throws -> TaskBoardStatus {
     #expect(w.options.map(\.pros) == [[], []] && w.options[0].cons == ["c"])
 }
 
-/// T152: a waiting task stays in the panel of the state it goes back to, with its decision on the line.
-@Test func aWaitingTaskStaysWhereItGoesBackTo() throws {
+/// A waiting task is in the waiting panel whatever state it goes back to, with its decision on the line.
+@Test func aWaitingTaskIsInTheWaitingPanelWhateverItGoesBackTo() throws {
     func waiting(_ resume: String?) -> String {
         task("T2", "waiting", waiting: #"{"question":"Q?","asked_at":"2026-11-11T02:00:00.000Z""# + (resume.map { #","resume_state":"\#($0)""# } ?? "") + "}")
     }
-    for (resume, p) in [("ready", TaskPanel.start), ("doing", .doing), ("changes", .doing), ("review", .review), ("held", .held)] {
+    for resume in ["ready", "doing", "changes", "review", "held"] {
         let s = try status([task("T1", "held"), waiting(resume), task("T3", "doing")])
-        #expect(taskPanels(s)[p]?.contains { $0.task.id == "T2" } == true, "\(resume) → \(p)")
+        #expect(taskPanels(s)[.waiting]?.map(\.task.id) == ["T2"], "\(resume)")
     }
     let s = try status([task("T1", "held"), waiting(nil), task("T3", "doing")])
-    #expect(taskPanels(s)[.doing]?.map(\.task.id) == ["T2", "T3"], "no state to go back to: in progress")
-    #expect(taskPanels(s)[.doing]?.first?.decisions == ["T2:?"], "the wait itself, before a board lists decisions")
+    #expect(taskPanels(s)[.waiting]?.map(\.task.id) == ["T2"] && taskPanels(s)[.doing]?.map(\.task.id) == ["T3"], "no state to go back to")
+    #expect(taskPanels(s)[.waiting]?.first?.decisions == ["T2:?"], "the wait itself, before a board lists decisions")
     #expect(taskPanels(s)[.decisions] == [], "the decisions panel lists decisions, not tasks")
     #expect(workerTasks("dev", in: s).map(\.id) == ["T2", "T3", "T1"])
 }

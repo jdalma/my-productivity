@@ -141,12 +141,14 @@ both('inbox: my unfinished work, my reviews, notes to me and announcements after
     assert.deepEqual(elsewhere.announcements.map((a) => a.body), ['rule one', 'rule two'], 'R69 R2: a cursor of another board starts from the beginning');
 });
 
-both('status: in_hand leaves out a worker\'s tasks that wait on someone else (review, held)', async ({ store, as }) => {
-    for (const id of ['T1', 'T2', 'T3']) await as('pm').add({ id, title: id, assignee: 'core', reviewer: 'rv', ...full });
+both('status: in_hand leaves out a worker\'s tasks that wait on someone else (review, held, waiting)', async ({ store, as }) => {
+    for (const id of ['T1', 'T2', 'T3', 'T4']) await as('pm').add({ id, title: id, assignee: 'core', reviewer: 'rv', ...full });
     for (const id of ['T1', 'T2']) { await as('core').take({ id }); await as('core').land(land(id, H('1'))); }
     await as('rv').verdict(judge('T2#1', H('1'), 'hold'));
+    await as('core').take({ id: 'T4' });
+    await as('core').wait({ id: 'T4', ...brief('Which?') });
     const core = (await status(store, ROSTER)).workers.find((w) => w.name === 'core');
-    assert.deepEqual(core, { name: 'core', role: 'worker', assigned: 3, in_hand: 1, reviewing: 0 });
+    assert.deepEqual(core, { name: 'core', role: 'worker', assigned: 4, in_hand: 1, reviewing: 0 });
 });
 
 const brief = (question) => ({
@@ -465,12 +467,12 @@ both('status: an excused name counts as a failure of its landing, once with a fa
     assert.deepEqual((await status(store, ROSTER)).repeated_failures.map((r) => [r.name, r.count]), [['deploy.test.js', 3]], 'lint.test.js: two landings');
 });
 
-both('stale_doing: a doing task with no take, progress or landing for over 24 hours, for the whole board and for pm', async ({ store }) => {
+both('stale_doing: a doing or changes task with no record for over 24 hours, with its open decisions, for the whole board and for pm', async ({ store }) => {
     const T0 = Date.UTC(2026, 10, 11), HOUR = 3_600_000;
     const git = { range: async (repo, base, commit) => ({ ancestor: true, commits: [commit] }) };
     const at = (ms, actor) => createBoard({ store, roster: () => ROSTER, actor, now: () => new Date(ms).toISOString(), git });
     const iso = (ms) => new Date(ms).toISOString();
-    for (const [id, assignee] of [['T1', 'core'], ['T2', 'app'], ['T3', 'core'], ['T4', 'app'], ['T5', 'core'], ['T6', 'app']]) {
+    for (const [id, assignee] of [['T1', 'core'], ['T2', 'app'], ['T3', 'core'], ['T4', 'app'], ['T5', 'core'], ['T6', 'app'], ['T7', 'core'], ['T8', 'app']]) {
         await at(T0, 'pm').add({ id, title: id, assignee, reviewer: 'rv', ...full });
     }
     await at(T0, 'core').take({ id: 'T1' });
@@ -483,17 +485,31 @@ both('stale_doing: a doing task with no take, progress or landing for over 24 ho
     await at(T0, 'core').wait({ id: 'T5', ...brief('Which?') });
     await at(T0, 'app').take({ id: 'T6' });
     await at(T0, 'app').land(land('T6', H('6')));
+    await at(T0 - HOUR, 'core').take({ id: 'T7' });
+    await at(T0 - HOUR, 'core').land(land('T7', H('7')));
+    await at(T0, 'rv').verdict(judge('T7#1', H('7'), 'changes', { findings: [{ code: 'M1', severity: 'must', summary: 's', repro: 'r' }] }));
+    await at(T0, 'app').take({ id: 'T8' });
+    await at(T0, 'app').land(land('T8', H('8')));
+    await at(T0 + 24 * HOUR, 'rv').verdict(judge('T8#1', H('8'), 'changes', { findings: [{ code: 'M1', severity: 'must', summary: 's', repro: 'r' }] }));
+    await at(T0, 'app').ask({ tasks: ['T2', 'T3'], ...brief('Which?') });
+    await at(T0, 'app').ask({ tasks: ['T2'], ...brief('Answered?') });
+    await at(T0, 'pm').answer({ id: 'D#2', chosen: 'A', answer: 'a' });
 
     const now = T0 + 25 * HOUR;
-    const stale = [{ task_id: 'T1', assignee: 'core', last_at: iso(T0) }, { task_id: 'T2', assignee: 'app', last_at: iso(T0 + 10 * 60_000) }];
-    assert.deepEqual((await status(store, ROSTER, { now })).stale_doing, stale, 'T3 and T4 have a record 1 hour old, T5 waits, T6 is in review');
+    const stale = [
+        { task_id: 'T1', assignee: 'core', state: 'doing', last_at: iso(T0), open_decisions: [] },
+        { task_id: 'T2', assignee: 'app', state: 'doing', last_at: iso(T0 + 10 * 60_000), open_decisions: ['D#1'] },
+        { task_id: 'T7', assignee: 'core', state: 'changes', last_at: iso(T0), open_decisions: [] },
+    ];
+    assert.deepEqual((await status(store, ROSTER, { now })).stale_doing, stale,
+        'T3 and T4 have a record 1 hour old, T5 waits, T6 is in review, T7 counts from its verdict, T8 is in changes for 1 hour, D#2 is answered');
     assert.deepEqual((await status(store, ROSTER, { open: true, now })).stale_doing, stale);
     assert.deepEqual((await inbox(store, ROSTER, 'pm', {}, { now })).stale_doing, stale);
     assert.equal('stale_doing' in (await inbox(store, ROSTER, 'core', {}, { now })), false, 'pm only');
     assert.deepEqual((await status(store, ROSTER, { now: T0 + 24 * HOUR })).stale_doing, [], 'exactly 24 hours is not over');
 
     await at(T0 + 30 * HOUR, 'pm').answer({ id: 'T5', chosen: 'A', answer: 'a' });
-    assert.deepEqual((await status(store, ROSTER, { now: T0 + 31 * HOUR })).stale_doing.map((t) => t.task_id), ['T1', 'T2'],
+    assert.deepEqual((await status(store, ROSTER, { now: T0 + 31 * HOUR })).stale_doing.map((t) => t.task_id), ['T1', 'T2', 'T7'],
         'T5 is doing again for 1 hour: the wait is not the assignee idling');
 });
 
@@ -512,9 +528,9 @@ test('staleDoing: a record in the future is not stale; a doing task the log does
     const now = Date.UTC(2026, 10, 12);
     const doing = { id: 'T1', state: 'doing', assignee: 'core', updated_at: '2026-11-10T00:00:00.000Z' };
     const take = (at) => [{ kind: 'task', ref: 'T1', action: 'take', at, state_to: 'doing', detail: {} }];
-    assert.deepEqual(staleDoing([doing], take('2026-11-13T00:00:00.000Z'), now), []);
-    assert.deepEqual(staleDoing([doing], [], now), [{ task_id: 'T1', assignee: 'core', last_at: '2026-11-10T00:00:00.000Z' }]);
-    assert.deepEqual(staleDoing([{ ...doing, updated_at: '2026-11-11T12:00:00.000Z' }], [], now), []);
+    assert.deepEqual(staleDoing([doing], take('2026-11-13T00:00:00.000Z'), [], now), []);
+    assert.deepEqual(staleDoing([doing], [], [], now), [{ task_id: 'T1', assignee: 'core', state: 'doing', last_at: '2026-11-10T00:00:00.000Z', open_decisions: [] }]);
+    assert.deepEqual(staleDoing([{ ...doing, updated_at: '2026-11-11T12:00:00.000Z' }], [], [], now), []);
 });
 
 both('stale_counts: open findings over 7 days old, open decisions over 8 hours old, and the backlog, for the whole board and for pm', async ({ store }) => {

@@ -239,7 +239,7 @@ export async function inbox(store, roster, worker, cursor = {}, { now } = {}) {
             answered: answered.map(listed),
         },
         ...(pmsOf(roster).includes(worker) ? {
-            stale_doing: staleDoing(all.sort(byPriority), log, now),
+            stale_doing: staleDoing(all.sort(byPriority), log, decisions, now),
             stale_counts: staleCounts(await store.list('finding', {}), await approvedLandings(store), decisions, now),
         } : {}),
         cursor: {
@@ -280,19 +280,28 @@ async function repeatedFailures(store) {
 
 const STALE_DOING_MS = 24 * 3_600_000;
 
+const STALE_STATES = ['doing', 'changes'];
+
 /**
- * The doing tasks whose last record is over 24 hours old: `{task_id, assignee, last_at}`. A record is a take, a
- * progress report, a landing, or the task entering doing by another way (an answered wait), so a task that waited
- * on the user is not counted as idle the moment it is answered.
+ * The doing and changes tasks whose last record is over 24 hours old: `{task_id, assignee, state, last_at,
+ * open_decisions}`. A record is a take, a progress report, a landing, or the task entering doing or changes by
+ * another way (a changes verdict, an answered wait), so a task that waited on the reviewer or the user is not
+ * counted as idle the moment it comes back. `open_decisions` are the ids of the open decisions tied to the task
+ * (`decisions`: the list of decisionsOf), which tell a task that waits for an answer from one that idles.
  */
-export function staleDoing(tasks, log, now = Date.now()) {
-    const last = new Map();
+export function staleDoing(tasks, log, decisions, now = Date.now()) {
+    const last = new Map(), taskOfLanding = new Map();
     for (const e of log) {
-        const id = e.kind === 'task' ? e.ref : e.kind === 'landing' ? e.detail.task : null;
-        if (id && (['take', 'progress', 'land'].includes(e.action) || e.state_to === 'doing')) last.set(id, e.at);
+        if (e.kind === 'landing') taskOfLanding.set(e.ref, e.detail.task);
+        const id = e.kind === 'task' ? e.ref : e.kind === 'landing' ? e.detail.task : e.kind === 'verdict' ? taskOfLanding.get(e.detail.landing) : null;
+        if (id && (['take', 'progress', 'land'].includes(e.action) || STALE_STATES.includes(e.state_to))) last.set(id, e.at);
     }
-    return tasks.filter((t) => t.state === 'doing')
-        .map((t) => ({ task_id: t.id, assignee: t.assignee, last_at: last.get(t.id) ?? t.updated_at }))
+    const open = decisions.filter((d) => d.state === 'open');
+    return tasks.filter((t) => STALE_STATES.includes(t.state))
+        .map((t) => ({
+            task_id: t.id, assignee: t.assignee, state: t.state, last_at: last.get(t.id) ?? t.updated_at,
+            open_decisions: open.filter((d) => d.tasks.includes(t.id)).map((d) => d.id),
+        }))
         .filter((t) => now - Date.parse(t.last_at) > STALE_DOING_MS);
 }
 
@@ -380,7 +389,7 @@ export async function status(store, roster, { task, open = false, now } = {}) {
         // every decision asked of the user, oldest first (T146)
         decisions: decisions.filter((d) => !open || d.state === 'open').map(listed),
         ...(repeated.length ? { repeated_failures: repeated } : {}),
-        stale_doing: staleDoing(tasks, log, now),
+        stale_doing: staleDoing(tasks, log, decisions, now),
         stale_counts: staleCounts(findings, approved, decisions, now),
     };
 }

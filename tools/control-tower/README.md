@@ -117,6 +117,8 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   The list is one column of panels by state, in this order: 시작 전, 사용자 결정, 결정 기다리는 작업, 진행 중, 리뷰 중, 보류, 끝남.
   A task stopped for the user's decision (`waiting`) is in 결정 기다리는 작업 whatever state it goes back to, with a pink `결정` tag;
   a task that goes on with a decision open stays in its panel with the same tag. A panel with nothing keeps its head.
+  A doing or changes task the board lists as having no record for over 24 hours (`stale_doing`; my-team counts the
+  hours) has an orange `24시간 기록 없음` tag, pink `24시간 기록 없음 · 답 기다림` when an open decision is tied to it.
   A line shows the task's state icon, id, title, step (등록 → 배정 → 작업 → 리뷰 → 끝), to-do bar (`4/6` from the ticket),
   assignee → reviewer, tags (결정, findings, `pm 차례 · …`, 수정 요청, 취소됨, 제출 직전) and how long it has stood.
   The last progress record is under it. A narrow list puts the step, to-do, people and tags on the second line.
@@ -144,6 +146,8 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   The toolbar's first control switches the list between 상태별 (the panels) and 순서 (View › 상태별로 보기 ⌘1,
   순서로 보기 ⌘2; kept per team). 순서 shows each goal of the team (`my-team api goal-order`: the `## 순서` of its
   goal files) as a section, the goals with a task to start first and the ones all done last and folded. A goal's
+  head counts its tasks: `지금 시작 가능 N`, else `진행 중 N`; the tasks stopped for the user's decision are never in
+  `진행 중 N` but beside it in pink, `결정 기다리는 작업 N`, which is all the head says when no other task is going on. A goal's
   waves stand side by side, a column each (at least 200 pt × the text scale), or, when they do not all fit, all
   stacked; never some of each. A card has the task's state icon and id (and its items for a range node, `할 일 4–7`),
   its title on two lines at most and one status line: `지금 시작 가능` (its predecessors are done and it has not

@@ -167,3 +167,29 @@ private func goal(_ id: String, _ waves: [[GoalNode]], cycle: [String]? = nil, e
     ])
     #expect(goalEdges(goal("G9", [[node("T2", state: "ready", status: "waiting", after: ["T1"])]])).isEmpty)  // T1 has no card
 }
+
+@Test func aGoalsHeadCountsATaskWaitingForTheUsersDecisionApartFromTheOnesUnderWay() {
+    let waiting = node("T1", state: "waiting", status: "ready_now")
+    let mixed = goal("G9", [[waiting], [node("T2", state: "doing", status: "ready_now")]])
+    #expect(GoalTag(mixed) == .underWay(1) && GoalTag(mixed).text == "진행 중 1")
+    #expect(goalWaitsLabel(mixed) == "결정 기다리는 작업 1")
+    #expect(goalSpoken(mixed) == "목표 G9, title G9, 진행 중 1, 결정 기다리는 작업 1, 단계 2개")
+    // beside a task to start too: the wait is never left out of the head
+    let startable = goal("G7", [[waiting, node("T3", state: "ready", status: "ready_now")]])
+    #expect(GoalTag(startable) == .startable(1) && goalWaitsLabel(startable) == "결정 기다리는 작업 1")
+    // review, held and changes stay under way
+    let others = goal("G6", [["review", "held", "changes"].enumerated().map { node("T\($0.offset)", state: $0.element, status: "ready_now") }])
+    #expect(GoalTag(others) == .underWay(3) && goalWaitsLabel(others) == nil)
+}
+
+@Test func aGoalWhoseOnlyLiveTaskWaitsForTheUsersDecisionSaysSoInsteadOfUnderWayZero() {
+    let g = goal("G9", [[node("T0", state: "done", status: "done")], [node("T1", state: "waiting", status: "ready_now")]])
+    #expect(GoalTag(g) == .decisionWaits(1) && GoalTag(g).text == "결정 기다리는 작업 1")
+    #expect(goalWaitsLabel(g) == nil, "the tag says it: not twice")
+    #expect(goalSpoken(g) == "목표 G9, title G9, 결정 기다리는 작업 1, 단계 2개")
+    // with the goals under way: after one with a task to start, before one all done
+    let startable = goal("G7", [[node("T1", state: "ready", status: "ready_now")]])
+    let done = goal("G1", [[node("T1", state: "done", status: "done")]])
+    #expect(goalsInOrder([done, g, startable]).map(\.id) == ["G7", "G9", "G1"])
+    #expect(!GoalTag(g).warns && !goalFolded(g, stored: [:]))
+}

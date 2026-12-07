@@ -60,7 +60,7 @@ private func spokenRange(_ items: String) -> String {
 enum GoalCardLine: Equatable {
     /// `ready_now` and the task not started (`new`, `ready`): `ready_now` covers under way tasks too.
     case startable
-    /// `ready_now` and under way: the task's state name.
+    /// `ready_now` and taken: the task's state name. One stopped for the user's decision (`waiting`) is not under way.
     case state(String)
     /// The predecessors not complete yet; `cancelled` the refs whose task was cancelled.
     case waiting(refs: [String], cancelled: Set<String>)
@@ -101,6 +101,9 @@ enum GoalCardLine: Equatable {
         default: text(full: true)
         }
     }
+
+    /// Stopped for the user's decision: a goal's head counts it apart from the tasks under way.
+    var waitsForDecision: Bool { self == .state("waiting") }
 
     /// A predecessor was cancelled: the order cannot go on until pm changes it (design §2, R4 S1).
     var blockedByCancelled: Bool { if case .waiting(_, let c) = self { !c.isEmpty } else { false } }
@@ -181,6 +184,8 @@ enum GoalTag: Equatable {
     case cancelledPredecessor(Int)
     case startable(Int)
     case underWay(Int)
+    /// No task to start and none under way, only ones stopped for the user's decision.
+    case decisionWaits(Int)
     case allDone
 
     init(_ g: GoalOrder) {
@@ -193,7 +198,9 @@ enum GoalTag: Equatable {
         if blocked > 0 { self = .cancelledPredecessor(blocked); return }
         let startable = lines.filter { $0 == .startable }.count
         if startable > 0 { self = .startable(startable); return }
-        self = .underWay(lines.filter { if case .state = $0 { true } else { false } }.count)
+        let waits = lines.filter(\.waitsForDecision).count
+        let underWay = lines.filter { if case .state = $0 { !$0.waitsForDecision } else { false } }.count
+        self = underWay == 0 && waits > 0 ? .decisionWaits(waits) : .underWay(underWay)
     }
 
     var text: String {
@@ -204,6 +211,7 @@ enum GoalTag: Equatable {
         case .cancelledPredecessor(let n): "취소된 선행 \(n)"
         case .startable(let n): "지금 시작 가능 \(n)"
         case .underWay(let n): "진행 중 \(n)"
+        case .decisionWaits(let n): "\(TaskPanelStyle.of(.waiting).label) \(n)"
         case .allDone: "모두 끝남"
         }
     }
@@ -213,7 +221,7 @@ enum GoalTag: Equatable {
     var group: Int {
         switch self {
         case .startable: 0
-        case .underWay, .cancelledPredecessor, .cycle, .unreadable: 1
+        case .underWay, .decisionWaits, .cancelledPredecessor, .cycle, .unreadable: 1
         case .noOrder: 2
         case .allDone: 3
         }
@@ -226,6 +234,14 @@ enum GoalTag: Equatable {
         default: false
         }
     }
+}
+
+/// `결정 기다리는 작업 1`, beside a head's tag: the tasks stopped for the user's decision, in the task board panel's
+/// words. Nil when the goal has none, or when the tag itself says it.
+func goalWaitsLabel(_ g: GoalOrder) -> String? {
+    if case .decisionWaits = GoalTag(g) { return nil }
+    let waits = g.waves.joined().filter { GoalCardLine($0).waitsForDecision }.count
+    return waits > 0 ? "\(TaskPanelStyle.of(.waiting).label) \(waits)" : nil
 }
 
 /// The goals as the view lists them.
@@ -245,7 +261,7 @@ func goalFolded(_ g: GoalOrder, stored: [String: Bool]) -> Bool {
 
 /// `목표 G3, 대시보드: 사용량·인사이트, 지금 시작 가능 1, 단계 5개`
 func goalSpoken(_ g: GoalOrder) -> String {
-    ["목표 \(g.id)", g.title, GoalTag(g).text, g.waves.isEmpty ? nil : "단계 \(g.waves.count)개"].compactMap { $0 }.joined(separator: ", ")
+    ["목표 \(g.id)", g.title, GoalTag(g).text, goalWaitsLabel(g), g.waves.isEmpty ? nil : "단계 \(g.waves.count)개"].compactMap { $0 }.joined(separator: ", ")
 }
 
 /// `순서 4번째 줄을 읽지 못함: expected …`, or `목표 파일 오류: …` for one without a line (T230: one G number in

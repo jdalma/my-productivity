@@ -177,6 +177,14 @@ func foldedSummary(_ p: TaskPanel, lines: [TaskLine], decisions: [BoardDecision]
 
 private let severityRanks = ["must": 0, "should": 1, "low": 2]
 
+/// The tag of a task on the board's list of no record for over 24 hours: `asked` when an open decision is tied to it,
+/// so it waits for the user's answer rather than having stopped.
+func staleTag(_ line: TaskLine) -> (text: String, asked: Bool)? {
+    guard let s = line.stale else { return nil }
+    let asked = !(s.openDecisions ?? []).isEmpty
+    return (asked ? "24시간 기록 없음 · 답 기다림" : "24시간 기록 없음", asked)
+}
+
 /// What VoiceOver says after a line's title (H6): where it is, how far it has come, who holds it, its tags and its
 /// last record.
 func taskAccessibilityValue(_ line: TaskLine, now: Date, todoTotal: Int? = nil) -> String {
@@ -190,6 +198,7 @@ func taskAccessibilityValue(_ line: TaskLine, now: Date, todoTotal: Int? = nil) 
     if let p = todoProgress(t, total: todoTotal) { parts.append(todoText(p)) }
     parts.append(["담당 \(t.assignee ?? "없음")", t.reviewer.map { "리뷰어 \($0)" }].compactMap { $0 }.joined(separator: ", "))
     if !line.decisions.isEmpty { parts.append("결정 \(line.decisions.joined(separator: ", ")) 대기") }
+    if let stale = staleTag(line) { parts.append(stale.text) }
     if !line.severities.isEmpty { parts.append("열린 지적 \(severityCounts(line.severities))") }
     parts += line.reasons.map(pmTurnText)
     if nearlySubmitted(t, total: todoTotal) { parts.append("제출 직전") }
@@ -1217,6 +1226,10 @@ struct TaskPanelRow: View {
         if !line.decisions.isEmpty {
             LineTag(text: "결정 " + line.decisions.joined(separator: ", "), symbol: "person.fill.questionmark", color: TaskColor.pink, filled: true)
         }
+        if let stale = staleTag(line) {
+            LineTag(text: stale.text, symbol: "clock.badge.exclamationmark", color: stale.asked ? TaskColor.pink : TaskColor.orange)
+                .help(staleHelp(line.stale))
+        }
         ForEach(line.severities, id: \.severity) { SeverityTag(tag: $0) }
         ForEach(line.reasons, id: \.self) { LineTag(text: pmTurnText($0), color: TaskColor.orange) }
         // the count says a task sent back was sent back: with it, the plain `수정 요청` is the same thing twice
@@ -1229,6 +1242,12 @@ struct TaskPanelRow: View {
             LineTag(text: lineKind(t), color: t.state == "changes" ? TaskColor.orange : TaskColor.gray)
         }
         if nearlySubmitted(t, total: todoTotal) { LineTag(text: "제출 직전", color: TaskColor.blue) }
+    }
+
+    private func staleHelp(_ s: TaskBoardStale?) -> String {
+        let last = s?.lastAt.map { "마지막 기록 \(fullTime($0))" } ?? "마지막 기록 모름"
+        guard let ids = s?.openDecisions, !ids.isEmpty else { return "\(last). 작업판에 24시간 넘게 기록이 없습니다" }
+        return "\(last). 열린 결정 \(ids.joined(separator: ", "))의 답을 기다립니다"
     }
 
     private func taskTooltip(_ t: TaskBoardTask) -> String {

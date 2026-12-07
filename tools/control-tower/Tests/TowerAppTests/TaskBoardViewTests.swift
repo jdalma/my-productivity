@@ -637,3 +637,24 @@ private func edges(_ heights: [CGFloat]) -> (tops: [CGFloat], bottoms: [CGFloat]
     #expect(panelPlaceText(.start, in: two, room: 2) == "2단 중 1번째 단, 3개 중 1번째")
     #expect(panelPlaceText(.review, in: two, room: 1) == "7개 중 6번째", "shown as one column: its place in reading order")
 }
+
+/// A task on the board's list of no record for over 24 hours carries a tag; one with an open decision says it waits
+/// for the user's answer, not that it stopped.
+@Test func aTaskWithNoRecordForADaySaysSoAndWhetherItWaitsForAnAnswer() throws {
+    let now = try day("2026-12-06T12:00:00.000Z")
+    let json = """
+        {"tasks":[\(task("T1", "doing")),\(task("T2", "doing")),\(task("T3", "doing"))],"workers":[],"open_findings":[],"recent":[],"announcements":[],
+         "stale_doing":[{"task_id":"T1","assignee":"dev","state":"doing","last_at":"2026-12-05T07:53:39.720Z","open_decisions":[]},
+                        {"task_id":"T2","assignee":"dev","state":"doing","last_at":"2026-12-05T07:53:39.720Z","open_decisions":["D#1"]}]}
+        """
+    let d = JSONDecoder()
+    d.keyDecodingStrategy = .convertFromSnakeCase
+    let lines = Dictionary(uniqueKeysWithValues: taskPanels(try d.decode(TaskBoardStatus.self, from: Data(json.utf8))).values.joined().map { ($0.task.id, $0) })
+    let (stopped, asked, fresh) = (try #require(lines["T1"]), try #require(lines["T2"]), try #require(lines["T3"]))
+    #expect(staleTag(stopped)?.text == "24시간 기록 없음" && staleTag(stopped)?.asked == false)
+    #expect(staleTag(asked)?.text == "24시간 기록 없음 · 답 기다림" && staleTag(asked)?.asked == true)
+    #expect(staleTag(fresh) == nil)
+    #expect(taskAccessibilityValue(stopped, now: now).contains("24시간 기록 없음"))
+    #expect(taskAccessibilityValue(asked, now: now).contains("24시간 기록 없음 · 답 기다림"))
+    #expect(!taskAccessibilityValue(fresh, now: now).contains("24시간"))
+}

@@ -48,6 +48,11 @@ struct AttachTerminal: View {
     }
 }
 
+/// The font the user set in Ghostty, so the two terminals look alike; a Mac without it gets the system's.
+func terminalFont(ofSize size: CGFloat, named name: String = "D2Coding") -> NSFont {
+    NSFont(name: name, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
+}
+
 private struct AttachRepresentable: NSViewRepresentable {
     let target: AttachTarget
     let fontSize: CGFloat
@@ -57,14 +62,14 @@ private struct AttachRepresentable: NSViewRepresentable {
 
     func makeNSView(context: Context) -> AttachTerminalView {
         let view = AttachTerminalView(frame: .zero)
-        view.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        view.font = terminalFont(ofSize: fontSize)
         view.link = link
         context.coordinator.start(in: view, target)
         return view
     }
 
     func updateNSView(_ view: AttachTerminalView, context: Context) {
-        if view.font.pointSize != fontSize { view.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular) }
+        if view.font.pointSize != fontSize { view.font = terminalFont(ofSize: fontSize) }
         context.coordinator.update(in: view, target)
     }
 

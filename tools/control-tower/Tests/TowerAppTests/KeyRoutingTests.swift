@@ -19,9 +19,9 @@ import WebKit
     for key in SharedKey.allCases { #expect(keyConsumer(key, focus: .other) == .app, "\(key)") }
 }
 
-@Test func aTerminalKeepsFindAndLeavesEveryOtherKeyToTheApp() {
-    #expect(keyConsumer(.find, focus: .terminal) == .terminal)
-    for key in SharedKey.allCases where key != .find { #expect(keyConsumer(key, focus: .terminal) == .app, "\(key)") }
+@Test func aTerminalLeavesEverySharedKeyToTheApp() {
+    // the terminal has no find of its own: ⌘F there is the window's search
+    for key in SharedKey.allCases { #expect(keyConsumer(key, focus: .terminal) == .app, "\(key)") }
 }
 
 @MainActor @Test func theFocusIsTheTerminalForAnAttachedTerminalView() {

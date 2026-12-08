@@ -15,6 +15,17 @@ enum RowID: Hashable {
     case history(String)
 }
 
+/// Why a picked live row or team has no detail any more; nil for a row that only scrolled out of the board.
+/// A row id of a tmux pane is `pane:<session>:<pane>#<pid>` (`Session.rowID`).
+func goneReason(_ id: RowID) -> String? {
+    switch id {
+    case .live(let row) where row.hasPrefix("pane:"):
+        "고른 세션이 더 이상 실행 중이 아닙니다. tmux pane이 닫혔거나 워커가 내려갔습니다."
+    case .team(let name): "팀 \(name)이(가) 더 이상 실행 중이 아닙니다."
+    default: nil
+    }
+}
+
 enum RowBadge: Equatable {
     case waitingForUser(minutes: Int?)
     case permission(minutes: Int?)

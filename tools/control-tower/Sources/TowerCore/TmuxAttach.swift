@@ -41,11 +41,12 @@ public func attachTarget(loose session: Session) -> AttachTarget? {
     return AttachTarget(session: t.session, window: t.window, pane: nil, othersAttached: session.inTerminal)
 }
 
-/// No shell parses this, so `;` is an argument of its own and a name with spaces or Hangul needs no quoting.
+/// No shell parses this, so `;` is an argument of its own and a name with spaces or Hangul needs no quoting. `=`
+/// asks for that session exactly: tmux would otherwise take another whose name starts with it.
 /// With `othersAttached` the app's client keeps out of the window's size, so the other client's layout stays.
 public func attachCommand(_ t: AttachTarget, tmux: [String] = towerTmux) -> [String] {
     tmux + ["-u", "new-session", "-A"] + (t.othersAttached ? ["-f", "ignore-size"] : [])
-        + ["-t", t.session, "-s", t.groupName, ";", "set-option", "destroy-unattached", "on",
+        + ["-t", "=" + t.session, "-s", t.groupName, ";", "set-option", "destroy-unattached", "on",
            ";", "select-window", "-t", "\(t.groupName):\(t.window)"]
         + (t.pane.map { [";", "select-pane", "-t", $0] } ?? [])
 }
@@ -85,7 +86,7 @@ public func staleGroupSessions(_ output: String) -> [String] {
 
 /// The tty of the app's own client on its grouped session, which `sizeCommand` names; nil when it is not attached.
 public func appClientTTY(group: String, tmux: [String] = towerTmux) -> String? {
-    guard let r = try? runCommand(tmux + ["list-clients", "-t", group, "-F", "#{client_tty}"], timeout: 5), r.status == 0 else { return nil }
+    guard let r = try? runCommand(tmux + ["list-clients", "-t", "=" + group, "-F", "#{client_tty}"], timeout: 5), r.status == 0 else { return nil }
     return r.stdout.split(whereSeparator: \.isNewline).first.map(String.init)
 }
 

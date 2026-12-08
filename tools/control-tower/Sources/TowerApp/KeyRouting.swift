@@ -50,8 +50,6 @@ func keyConsumer(_ key: SharedKey, focus: KeyFocus) -> KeyConsumer {
     switch (focus, key) {
     case (.editor, .find), (.editor, .searchK), (.editor, .escape), (.editor, .back), (.editor, .forward),
          (.editor, .openDiff), (.editor, .undo), (.editor, .commandPalette): .editor
-    // the terminal keeps ⌘F; ⌘K still takes the keyboard out of it to the search field
-    case (.terminal, .find): .terminal
     default: .app
     }
 }

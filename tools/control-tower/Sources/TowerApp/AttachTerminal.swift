@@ -31,7 +31,11 @@ struct AttachTerminal: View {
             }
             .help("클릭하면 키가 이 터미널로 갑니다. Esc도 터미널로 갑니다. 나가려면 ⌘K를 누르거나 사이드바를 클릭합니다. 글자는 보드 글자 크기(⌘+/-)입니다.")
             if let gone = link.gone {
-                Text(gone).foregroundStyle(.secondary).padding(.vertical, 8)
+                HStack(spacing: 8) {
+                    Text(gone).foregroundStyle(.secondary)
+                    Button("다시 붙기") { link.gone = nil }
+                }
+                .padding(.vertical, 8)
             } else {
                 AttachRepresentable(target: target, fontSize: NSFont.preferredFont(forTextStyle: .body).pointSize * scale, link: link)
                     .overlay {

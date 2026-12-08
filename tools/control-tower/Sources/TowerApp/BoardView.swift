@@ -730,9 +730,9 @@ private struct DetailView: View {
             Group {
                 switch selection {
                 case .team(let name):
-                    if let team = board.teams.first(where: { $0.name == name }) { teamDetail(team) } else { empty }
+                    if let team = board.teams.first(where: { $0.name == name }) { teamDetail(team) } else { gone }
                 case .live:
-                    if let row = model.liveRows.first(where: { $0.id == selection }) { live(row) } else { empty }
+                    if let row = model.liveRows.first(where: { $0.id == selection }) { live(row) } else { gone }
                 case .history(let path):
                     if let h = (model.history + history).first(where: { $0.transcriptPath == path }) { past(h) } else { empty }
                 case .dashboard:
@@ -745,6 +745,11 @@ private struct DetailView: View {
 
     private var empty: some View {
         Text("세션을 선택하세요").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var gone: some View {
+        Text(goneReason(selection) ?? "세션을 선택하세요").foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     /// A team's line: its head, and its whole tmux window under it.
@@ -898,7 +903,8 @@ private struct TerminalArea<Fallback: View>: View {
             AttachTerminal(target: target, link: link).id(target.groupName)
             if link.gone != nil { fallback() }
         }
-        .onChange(of: target.groupName) { link.gone = nil }
+        // picking a row again after the client ended attaches anew, in the same group too
+        .onChange(of: target) { link.gone = nil }
     }
 }
 

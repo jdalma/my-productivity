@@ -22,7 +22,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 @Test func aTeamRowAttachesItsWholeWindowWithoutChoosingAPane() {
     let t = AttachTarget(session: "my-team-x", window: "@5", pane: nil, othersAttached: false)
     #expect(attachCommand(t, tmux: tmux) == tmux + [
-        "-u", "new-session", "-A", "-t", "my-team-x", "-s", "ct-my-team-x", ";",
+        "-u", "new-session", "-A", "-t", "=my-team-x", "-s", "ct-my-team-x", ";",
         "set-option", "destroy-unattached", "on", ";", "select-window", "-t", "ct-my-team-x:@5",
     ])
 }
@@ -51,7 +51,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     let t = AttachTarget(session: "a.b:c 한글", window: "@1", pane: "%2", othersAttached: false)
     #expect(t.groupName == "ct-a_b_c 한글")
     let argv = attachCommand(t, tmux: tmux)
-    #expect(argv.filter { $0 == "a.b:c 한글" }.count == 1, "the session to group with is named as it is")
+    #expect(argv.filter { $0 == "=a.b:c 한글" }.count == 1, "the session to group with is named as it is")
     #expect(argv.contains("ct-a_b_c 한글") && argv.contains("ct-a_b_c 한글:@1"))
     #expect(argv.filter { $0 == ";" }.count == 3)
 }
@@ -123,4 +123,12 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     #expect(attachDryRun(["TOWER_DRY_RUN": "/t/actions.log", "TOWER_TMUX_SOCKET": "/t/tmux.sock"]) == nil)
     #expect(attachDryRun(["TOWER_DRY_RUN": "/t/actions.log"]) == "/t/actions.log")
     #expect(attachDryRun([:]) == nil)
+}
+
+@Test func thePanesOfTheAppsGroupedSessionAreReadUnderTheUsersSessionOnly() {
+    // tmux lists a grouped session's panes again; "0" sorts before "ct-0", so a join keeping the last would read ct-0
+    let text = ["0\t@0\t%0\t11\t0\t\tzsh\t/tmp", "ct-0\t@0\t%0\t11\t0\t\tzsh\t/tmp",
+                "ct-mine\t@1\t%1\t12\t0\t\tzsh\t/tmp"].joined(separator: "\n")
+    let panes = withoutAppGroups(parsePanes(text))
+    #expect(panes.map(\.session) == ["0", "ct-mine"])
 }

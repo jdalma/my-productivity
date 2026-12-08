@@ -1050,3 +1050,10 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     let pm = try #require(try change("pm"))
     #expect(pm.total == DiffTotal(added: 900, removed: 9) && pm.sharers == ["rv"])
 }
+
+@Test func aPickedTmuxSessionOrTeamThatIsGoneSaysWhy() {
+    #expect(goneReason(.live("pane:my-team-x:%3#123")) != nil)
+    #expect(goneReason(.team("x")) != nil)
+    #expect(goneReason(.live("pid:42#42")) == nil)
+    #expect(goneReason(.dashboard) == nil)
+}

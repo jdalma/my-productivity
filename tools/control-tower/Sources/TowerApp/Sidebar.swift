@@ -7,10 +7,23 @@ import TowerCore
 enum RowID: Hashable {
     /// The sidebar's first line: the usage dashboard.
     case dashboard
+    /// A team's own line (name): its whole tmux window.
+    case team(String)
     /// `Session.rowID`.
     case live(String)
     /// `HistorySession.transcriptPath`.
     case history(String)
+}
+
+/// Why a picked live row or team has no detail any more; nil for a row that only scrolled out of the board.
+/// A row id of a tmux pane is `pane:<session>:<pane>#<pid>` (`Session.rowID`).
+func goneReason(_ id: RowID) -> String? {
+    switch id {
+    case .live(let row) where row.hasPrefix("pane:"):
+        "고른 세션이 더 이상 실행 중이 아닙니다. tmux pane이 닫혔거나 워커가 내려갔습니다."
+    case .team(let name): "팀 \(name)이(가) 더 이상 실행 중이 아닙니다."
+    default: nil
+    }
 }
 
 enum RowBadge: Equatable {
@@ -576,7 +589,7 @@ func teamLineTooltip(_ team: TeamGroup) -> String {
 /// The team an arrow key folds or unfolds in the running list (R11 L5): the selected worker's own, and with none to
 /// unfold there, → takes the first folded team down the list.
 func teamForArrow(unfold: Bool, selection: RowID?, teams: [TeamGroup], expanded: (String) -> Bool) -> String? {
-    let own = teams.first { $0.rows.contains { $0.id == selection } }?.name
+    let own = teams.first { selection == .team($0.name) || $0.rows.contains { $0.id == selection } }?.name
     if let own, expanded(own) != unfold { return own }
     return unfold ? teams.first { !expanded($0.name) }?.name : nil
 }
@@ -671,7 +684,7 @@ func rowMenuItems(_ id: RowID, in model: SidebarModel) -> [RowMenuItem] {
         guard let row = model.liveRows.first(where: { $0.id == id }) else { return [] }
         return [.focus, .diff, .copyPath] + (row.matched == nil ? [] : [.copyResume])
     case .history: return [.resume, .copyResume]
-    case .dashboard: return []
+    case .dashboard, .team: return []
     }
 }
 
@@ -733,7 +746,7 @@ enum SidebarPane {
 
     private func holds(_ id: RowID) -> Bool {
         switch id {
-        case .dashboard, .live: self == .live
+        case .dashboard, .team, .live: self == .live
         case .history: self == .history
         }
     }
@@ -779,6 +792,7 @@ func pickEvent(from current: Screen, to screen: Screen, liveRows: [LiveRow]) -> 
     switch screen.row {
     case .dashboard: return .dashboardOpened
     case .history: return .historyOpened
+    case .team: return .workerOpened
     case .live: return liveRows.first { $0.id == screen.row }?.teamName == nil ? .sessionOpened : .workerOpened
     }
 }
@@ -788,6 +802,8 @@ func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession
     switch screen.row {
     case .dashboard:
         return ("대시보드", dashboardSubtitle(usage))
+    case .team(let name):
+        return (name, "my-team")
     case .live:
         guard let row = model.liveRows.first(where: { $0.id == screen.row }) else { break }
         return (row.title, [row.teamName, badgeLabel(row.badge)].compactMap { $0 }.joined(separator: " · "))

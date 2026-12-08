@@ -60,6 +60,12 @@ final class Tower {
     init() {
         notifier = Notifier(onClick: { [weak self] in self?.focus($0) },
                             onDecision: { [weak self] team, id in self?.openDecision(team: team, id: id) })
+        // the terminals' sessions an app killed before it could end its tmux clients
+        Task.detached {
+            for name in readStaleGroupSessions() {
+                try? await FocusRunner.run([towerTmux + ["kill-session", "-t", "=" + name]])
+            }
+        }
         // Lives as long as the app.
         Task {
             while true {

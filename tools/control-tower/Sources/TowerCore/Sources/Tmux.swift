@@ -63,7 +63,14 @@ private func tmux(_ args: [String], prefix: [String] = towerTmux) -> String {
 }
 
 func listPanes(tmux prefix: [String] = towerTmux) -> [Pane] {
-    parsePanes(tmux(["list-panes", "-a", "-F", paneFormat], prefix: prefix))
+    withoutAppGroups(parsePanes(tmux(["list-panes", "-a", "-F", paneFormat], prefix: prefix)))
+}
+
+/// The app's terminal session (`AttachTarget.groupName`) shares its group's panes, so tmux lists each of them twice.
+/// Its line goes; a `ct-` session whose panes are its own stays.
+func withoutAppGroups(_ panes: [Pane]) -> [Pane] {
+    let elsewhere = Set(panes.filter { !$0.session.hasPrefix("ct-") }.map(\.pane))
+    return panes.filter { !($0.session.hasPrefix("ct-") && elsewhere.contains($0.pane)) }
 }
 
 public func listClients() -> [TmuxClient] {

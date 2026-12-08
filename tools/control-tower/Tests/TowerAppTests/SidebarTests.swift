@@ -480,6 +480,7 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     #expect(rowMenuItems(loose.id, in: m) == [.focus, .diff, .copyPath])
     #expect(rowMenuItems(.history("/t/old"), in: m) == [.resume, .copyResume])
     #expect(rowMenuItems(.dashboard, in: m).isEmpty)
+    #expect(rowMenuItems(.team("t"), in: m).isEmpty)
     #expect(rowMenuItems(.live("gone"), in: m).isEmpty)
     #expect(RowMenuItem.focus.title == "터미널로 이동")
 }
@@ -573,6 +574,14 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     #expect(SidebarPane.history.shown(past) == past && SidebarPane.history.shown(live) == nil)
     // the 내 차례 line heads the running list
     #expect(SidebarPane.live.shown(.dashboard) == .dashboard && SidebarPane.history.shown(.dashboard) == nil)
+    // a team's own line sits in the running list
+    #expect(SidebarPane.live.shown(.team("t")) == .team("t") && SidebarPane.history.shown(.team("t")) == nil)
+}
+
+@Test func aTeamsScreenIsTitledWithItsNameAndNamesNoWorker() {
+    let board = Board(at: at, teams: [team("t", [worker("a", session: session("pane:t:%1"))])], loose: [])
+    let m = model(board)
+    #expect(screenTitle(Screen(.team("t")), model: m, history: [], usage: UsageLedger().report(.week)) == ("t", "my-team"))
 }
 
 @Test func theMyTurnLineAndTheMenuBarIconCountTheSameSessions() {
@@ -753,6 +762,8 @@ private func liveRow(_ badge: RowBadge) -> LiveRow {
     #expect(team(unfold: false, .live("b1"), open: ["a", "b"]) == "b")
     #expect(team(unfold: false, .live("b1"), open: ["a"]) == nil)
     #expect(team(unfold: false, .dashboard, open: ["a"]) == nil, "← folds nothing the selection is not in")
+    #expect(team(unfold: false, .team("b"), open: ["a", "b"]) == "b", "a selected team line is its own team")
+    #expect(team(unfold: true, .team("c"), open: ["a"]) == "c")
 }
 
 /// A name cut short is its first four characters and an ellipsis at every font scale; a shorter name is itself whole.
@@ -1038,4 +1049,11 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     #expect(dev.total == DiffTotal(added: 30, removed: 3) && dev.sharers.isEmpty)
     let pm = try #require(try change("pm"))
     #expect(pm.total == DiffTotal(added: 900, removed: 9) && pm.sharers == ["rv"])
+}
+
+@Test func aPickedTmuxSessionOrTeamThatIsGoneSaysWhy() {
+    #expect(goneReason(.live("pane:my-team-x:%3#123")) != nil)
+    #expect(goneReason(.team("x")) != nil)
+    #expect(goneReason(.live("pid:42#42")) == nil)
+    #expect(goneReason(.dashboard) == nil)
 }

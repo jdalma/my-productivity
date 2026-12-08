@@ -4,16 +4,16 @@ import Testing
 import TowerCore
 @testable import TowerApp
 
-/// T184: a click on the team line's task board button opens the board and leaves the fold alone; a click anywhere
-/// else on the line folds or unfolds and opens nothing. The clicks are made here and handed to a window far off
-/// every screen: nothing global.
-@MainActor @Test func aClickOnTheTeamLineEitherOpensTheBoardOrFoldsNeverBoth() throws {
-    final class Seen { var opened = 0, toggled = 0 }
+/// T184: a click on the team line's task board button opens the board and leaves the fold alone; a click on its
+/// chevron folds or unfolds; a click anywhere else picks the team's screen. Each click does one of the three.
+/// The clicks are made here and handed to a window far off every screen: nothing global.
+@MainActor @Test func aClickOnTheTeamLineOpensTheBoardFoldsOrPicksTheTeamNeverMoreThanOne() throws {
+    final class Seen { var opened = 0, toggled = 0, picked = 0 }
     let seen = Seen()
     let team = TeamGroup(name: "example-team", myTurn: 0, rows: [], hasTaskBoard: true, taskCounts: nil)
     let width: CGFloat = 500, height: CGFloat = 30
     let header = TeamHeader(team: team, expanded: false, board: TaskBoardButtonState(counts: nil, problem: nil),
-                            openBoard: { seen.opened += 1 }, toggle: { seen.toggled += 1 })
+                            openBoard: { seen.opened += 1 }, toggle: { seen.toggled += 1 }, pick: { seen.picked += 1 })
         .frame(width: width, height: height)
     let window = NSWindow(contentRect: .init(x: -20000, y: -20000, width: width, height: height), styleMask: .borderless,
                           backing: .buffered, defer: false)
@@ -34,27 +34,30 @@ import TowerCore
         settle()
     }
 
-    var opens = 0, folds = 0
+    var opens = 0, folds = 0, picks = 0
     for x in stride(from: CGFloat(4), to: width, by: 8) {
-        let before = (seen.opened, seen.toggled)
+        let before = (seen.opened, seen.toggled, seen.picked)
         click(x: x)
-        let opened = seen.opened - before.0, toggled = seen.toggled - before.1
-        #expect(opened + toggled == 1, "a click at x \(x) opened \(opened) and folded \(toggled)")
+        let opened = seen.opened - before.0, toggled = seen.toggled - before.1, picked = seen.picked - before.2
+        #expect(opened + toggled + picked == 1, "a click at x \(x) opened \(opened), folded \(toggled) and picked \(picked)")
+        if toggled > 0 { #expect((12...40).contains(x), "a fold at x \(x) is off the chevron") }
         opens += opened
         folds += toggled
+        picks += picked
     }
     #expect(opens > 0, "no click reached the task board button")
-    #expect(folds > opens, "the line outside the button folds")
+    #expect(folds > 0, "no click reached the chevron")
+    #expect(picks > opens + folds, "the line outside them picks the team")
 }
 
 /// R11 L1: VoiceOver's `작업판 열기` opens the board and leaves the fold, `펴기` unfolds and opens nothing, and the line
-/// has no button for a press on the header to take along with the fold (2e43dd1).
+/// has no button for a press on the header to take along with the fold (2e43dd1); `팀 화면 열기` picks the team.
 @MainActor @Test func voiceOversTaskBoardActionOpensTheBoardAndLeavesTheFold() throws {
-    final class Seen { var opened = 0, toggled = 0 }
+    final class Seen { var opened = 0, toggled = 0, picked = 0 }
     let seen = Seen()
     let team = TeamGroup(name: "example-team", myTurn: 0, rows: [], hasTaskBoard: true, taskCounts: nil)
     let header = TeamHeader(team: team, expanded: false, board: TaskBoardButtonState(counts: nil, problem: nil),
-                            openBoard: { seen.opened += 1 }, toggle: { seen.toggled += 1 })
+                            openBoard: { seen.opened += 1 }, toggle: { seen.toggled += 1 }, pick: { seen.picked += 1 })
         .frame(width: 500, height: 30)
     let window = NSWindow(contentRect: .init(x: -20000, y: -20000, width: 500, height: 30), styleMask: .borderless,
                           backing: .buffered, defer: false)
@@ -78,13 +81,15 @@ import TowerCore
     }
     let all = nodes(host)
     let actions = all.flatMap { (get($0, "accessibilityCustomActions") as? [NSAccessibilityCustomAction]) ?? [] }
-    #expect(actions.map(\.name).sorted() == ["작업판 열기", "펴기"])
+    #expect(actions.map(\.name).sorted() == ["작업판 열기", "팀 화면 열기", "펴기"])
     #expect(!all.contains { get($0, "accessibilityRole") as? String == NSAccessibility.Role.button.rawValue })
 
     _ = actions.first { $0.name == "작업판 열기" }?.handler?()
     #expect(seen.opened == 1 && seen.toggled == 0)
     _ = actions.first { $0.name == "펴기" }?.handler?()
-    #expect(seen.opened == 1 && seen.toggled == 1)
+    #expect(seen.opened == 1 && seen.toggled == 1 && seen.picked == 0)
+    _ = actions.first { $0.name == "팀 화면 열기" }?.handler?()
+    #expect(seen.opened == 1 && seen.toggled == 1 && seen.picked == 1)
 }
 
 @MainActor @Test func aWorkerRowDrawsItsLineCountsOnlyWithRoomAndAlwaysReadsThem() throws {

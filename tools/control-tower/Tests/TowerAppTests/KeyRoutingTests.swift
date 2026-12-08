@@ -19,6 +19,15 @@ import WebKit
     for key in SharedKey.allCases { #expect(keyConsumer(key, focus: .other) == .app, "\(key)") }
 }
 
+@Test func aTerminalLeavesEverySharedKeyToTheApp() {
+    // the terminal has no find of its own: ⌘F there is the window's search
+    for key in SharedKey.allCases { #expect(keyConsumer(key, focus: .terminal) == .app, "\(key)") }
+}
+
+@MainActor @Test func theFocusIsTheTerminalForAnAttachedTerminalView() {
+    #expect(KeyFocus(responder: AttachTerminalView(frame: .zero)) == .terminal)
+}
+
 @MainActor @Test func theFocusIsTheEditorForTheWebViewAndAnythingInsideIt() {
     let web = EditorPageView(frame: .zero, configuration: WKWebViewConfiguration())
     let inside = NSView()

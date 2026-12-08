@@ -134,6 +134,8 @@ struct BoardView: View {
             sidebarModel(board: $0, history: [], query: "", filter: .claude, historyLimit: 0, home: home).liveRows
         } ?? []
         if let event = pickEvent(from: nav.current, to: screen, liveRows: rows) { logAction(event) }
+        // the terminal is left with the screen: another row does not receive what the user types next
+        if let window = NSApp.keyWindow, window.firstResponder is AttachTerminalView { window.makeFirstResponder(nil) }
         nav.go(screen)
     }
 
@@ -142,13 +144,14 @@ struct BoardView: View {
         switch id {
         case .live: model.liveRows.first { $0.id == id }?.session.cwd
         case .history(let path): (model.history + tower.history).first { $0.transcriptPath == path }?.workspace
-        case .dashboard: nil
+        case .dashboard, .team: nil
         }
     }
 
-    /// The team whose task board the selected worker's is; nil off a team worker or without a board.
+    /// The team whose task board the selected worker's (or the selected team's own) is; nil off a team or without a board.
     private func taskBoardTeam(of id: RowID, _ model: SidebarModel) -> String? {
-        guard let name = model.liveRows.first(where: { $0.id == id })?.teamName,
+        let selected: String? = if case .team(let name) = id { name } else { model.liveRows.first(where: { $0.id == id })?.teamName }
+        guard let name = selected,
               model.teams.contains(where: { $0.name == name && $0.hasTaskBoard }) else { return nil }
         return name
     }
@@ -182,6 +185,7 @@ struct BoardView: View {
         } detail: {
             DetailView(board: board, model: model, history: tower.history, selection: selection, home: home,
                        taskBoards: tower.taskBoards, ide: ide, openTask: { openTaskBoard($0.team, task: $0.task) },
+                       openBoard: { openTaskBoard($0) },
                        dashboard: DashboardView(
                            usage: tower.usage,
                            advisor: tower.advisor,
@@ -225,6 +229,7 @@ struct BoardView: View {
                                    board: TaskBoardButtonState(counts: team.taskCounts, problem: tower.taskBoards[team.name]?.shownFailure.map {
                                        let p = taskBoardProblem($0, bin: myTeamBin); return "\(p.title)\n\(p.detail)" }),
                                    openBoard: { openTaskBoard(team.name) }, toggle: { toggleTeam(team.name) },
+                                   pick: { pick(Screen(.team(team.name))) }, selected: selection == .team(team.name),
                                    shuttingDown: tower.shutdowns.running.contains(team.name),
                                    shutdown: { tower.askShutdown(team.name) })
                         .contextMenu {
@@ -395,7 +400,7 @@ struct BoardView: View {
         switch id {
         case .history(let path): model.history.first { $0.transcriptPath == path } ?? tower.history.first { $0.transcriptPath == path }
         case .live: model.liveRows.first { $0.id == id }?.matched
-        case .dashboard: nil
+        case .dashboard, .team: nil
         }
     }
 }
@@ -476,8 +481,12 @@ struct TeamHeader: View {
     let expanded: Bool
     let board: TaskBoardButtonState
     let openBoard: () -> Void
-    /// A click on the line, or VoiceOver's action.
+    /// A click on the chevron, or VoiceOver's action.
     let toggle: () -> Void
+    /// A click on the rest of the line, or VoiceOver's action: the team's screen.
+    let pick: () -> Void
+    /// The team's screen is the one shown. A section header cannot be a list selection, so the line paints its own.
+    var selected = false
     /// 팀 종료 has been confirmed and the team still runs: its counts give way to a spinner (T206 §1).
     var shuttingDown = false
     /// VoiceOver's 팀 종료 action, as the line's context menu has it.
@@ -520,8 +529,9 @@ struct TeamHeader: View {
         .padding(.horizontal, 6).padding(.vertical, 3)
         .padding(.leading, 6)
         .textCase(nil)
+        .background(selected ? Color.accentColor.opacity(0.25) : .clear, in: .rect(cornerRadius: 6))
         .contentShape(.rect)
-        .onTapGesture(perform: toggle)
+        .onTapGesture(perform: pick)
         .help(shuttingDown ? "팀을 종료하는 중" : teamLineTooltip(team))
         // a section header is one accessibility element: the name carries the line's whole label, the task board's
         // counts or failure in it, and the button reaches VoiceOver as an action of that element
@@ -537,6 +547,8 @@ struct TeamHeader: View {
             Image(systemName: expanded ? "chevron.down" : "chevron.right").scaledFont(.callout, weight: .semibold)
                 .foregroundStyle(TaskColor.sidebarGray)
                 .frame(width: Self.iconWidth * scale, alignment: .leading)
+                .contentShape(.rect)
+                .onTapGesture(perform: toggle)
                 .accessibilityHidden(true)
             Text(team.name).scaledFont(.headline, weight: .semibold).foregroundStyle(shuttingDown ? .secondary : .primary).lineLimit(1)
                 .frame(idealWidth: shortName ? Self.nameShortWidth(team.name, scale: scale) : whole, maxWidth: whole, alignment: .leading)
@@ -544,6 +556,7 @@ struct TeamHeader: View {
                                                  : teamLineLabel(team) + (team.hasTaskBoard ? ", " + board.spoken : ""))
                 .accessibilityValue(expanded ? "펼침" : "접힘")
                 .accessibilityAction(named: expanded ? "접기" : "펴기", toggle)
+                .accessibilityAction(named: "팀 화면 열기", pick)
                 .accessibilityActions {
                     if parts.board != nil { Button(board.label, action: openBoard) }
                     if let shutdown, !shuttingDown { Button("팀 종료", action: shutdown) }
@@ -707,6 +720,8 @@ private struct DetailView: View {
     let ide: IdeState
     /// Opens the task's team's task board window on it.
     let openTask: (TaskRef) -> Void
+    /// Opens the team's task board window.
+    let openBoard: (String) -> Void
     let dashboard: DashboardView
     @Environment(\.openWindow) private var openWindow
 
@@ -714,8 +729,10 @@ private struct DetailView: View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 switch selection {
+                case .team(let name):
+                    if let team = board.teams.first(where: { $0.name == name }) { teamDetail(team) } else { gone }
                 case .live:
-                    if let row = model.liveRows.first(where: { $0.id == selection }) { live(row) } else { empty }
+                    if let row = model.liveRows.first(where: { $0.id == selection }) { live(row) } else { gone }
                 case .history(let path):
                     if let h = (model.history + history).first(where: { $0.transcriptPath == path }) { past(h) } else { empty }
                 case .dashboard:
@@ -728,6 +745,33 @@ private struct DetailView: View {
 
     private var empty: some View {
         Text("세션을 선택하세요").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var gone: some View {
+        Text(goneReason(selection) ?? "세션을 선택하세요").foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// A team's line: its head, and its whole tmux window under it.
+    private func teamDetail(_ team: Team) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text(team.name).scaledFont(.title2, weight: .bold).lineLimit(1)
+                Pill(text: "my-team")
+                Text("워커 \(team.workers.count)").scaledFont(.caption1).foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                if team.hasTaskBoard {
+                    Button("작업판 열기", systemImage: "checklist") { openBoard(team.name) }
+                }
+            }
+            if let target = attachTarget(team: team) {
+                TerminalArea(target: target) { EmptyView() }
+            } else {
+                Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondary).padding(.vertical, 8)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(16)
     }
 
     private func live(_ row: LiveRow) -> some View {
@@ -757,6 +801,7 @@ private struct DetailView: View {
             workspace: s.cwd,
             conversation: [("나", s.lastUser), ("에이전트", s.lastAssistant)],
             ide: s.tmux != nil,
+            attach: team.flatMap { attachTarget(worker: s, team: $0) } ?? attachTarget(loose: s),
             tasks: workerTaskLine(row, team: team), worker: row.worker?.workerName)
     }
 
@@ -773,6 +818,7 @@ private struct DetailView: View {
             workspace: h.workspace,
             conversation: [("최근 프롬프트", h.lastPrompt ?? "")],
             ide: false,
+            attach: nil,
             tasks: nil)
     }
 
@@ -783,11 +829,11 @@ private struct DetailView: View {
         return WorkerTaskLine(team: team.name, tasks: workerTasks(name, in: status))
     }
 
-    /// `ide`: a session in a tmux pane has its head over the IDE area, which fills the rest; another scrolls, its
-    /// recent conversation under the head.
+    /// `ide`: a session in a tmux pane has its head over the rest, which its `attach` terminal fills, or the IDE
+    /// area while the terminal is gone; another scrolls, its recent conversation under the head.
     private func detailBody(title: String, @ViewBuilder badges: () -> some View,
                             facts: [(String, String)], workspace: String, conversation: [(String, String)],
-                            ide: Bool, tasks: WorkerTaskLine?, worker: String? = nil) -> some View {
+                            ide: Bool, attach: AttachTarget?, tasks: WorkerTaskLine?, worker: String? = nil) -> some View {
         let head = VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(title).scaledFont(.title2, weight: .bold).lineLimit(1)
@@ -811,8 +857,12 @@ private struct DetailView: View {
             if ide {
                 VStack(alignment: .leading, spacing: 12) {
                     head
-                    IdeArea(root: workspace, worker: worker, at: board.at, state: self.ide)
-                        .frame(maxHeight: .infinity)
+                    let editor = IdeArea(root: workspace, worker: worker, at: board.at, state: self.ide)
+                    if let attach {
+                        TerminalArea(target: attach) { editor.frame(maxHeight: .infinity) }
+                    } else {
+                        editor.frame(maxHeight: .infinity)
+                    }
                 }
                 .padding(16)
             } else {
@@ -836,6 +886,25 @@ private struct DetailView: View {
                 }
             }
         }
+    }
+}
+
+/// A tmux window under a detail's head, with `fallback` below the reason once the terminal is gone. Its terminal stays
+/// while the selection moves within one group, so another worker of the same team keeps the client.
+private struct TerminalArea<Fallback: View>: View {
+    let target: AttachTarget
+    @ViewBuilder let fallback: () -> Fallback
+    @State private var link = AttachLink()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // a new group is a new client in a new view: ending one client and starting the next in the same
+            // SwiftTerm view let the old one's exit report for the new
+            AttachTerminal(target: target, link: link).id(target.groupName)
+            if link.gone != nil { fallback() }
+        }
+        // picking a row again after the client ended attaches anew, in the same group too
+        .onChange(of: target) { link.gone = nil }
     }
 }
 

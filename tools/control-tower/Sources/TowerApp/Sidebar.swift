@@ -7,6 +7,8 @@ import TowerCore
 enum RowID: Hashable {
     /// The sidebar's first line: the usage dashboard.
     case dashboard
+    /// A team's own line (name): its whole tmux window.
+    case team(String)
     /// `Session.rowID`.
     case live(String)
     /// `HistorySession.transcriptPath`.
@@ -576,7 +578,7 @@ func teamLineTooltip(_ team: TeamGroup) -> String {
 /// The team an arrow key folds or unfolds in the running list (R11 L5): the selected worker's own, and with none to
 /// unfold there, → takes the first folded team down the list.
 func teamForArrow(unfold: Bool, selection: RowID?, teams: [TeamGroup], expanded: (String) -> Bool) -> String? {
-    let own = teams.first { $0.rows.contains { $0.id == selection } }?.name
+    let own = teams.first { selection == .team($0.name) || $0.rows.contains { $0.id == selection } }?.name
     if let own, expanded(own) != unfold { return own }
     return unfold ? teams.first { !expanded($0.name) }?.name : nil
 }
@@ -671,7 +673,7 @@ func rowMenuItems(_ id: RowID, in model: SidebarModel) -> [RowMenuItem] {
         guard let row = model.liveRows.first(where: { $0.id == id }) else { return [] }
         return [.focus, .diff, .copyPath] + (row.matched == nil ? [] : [.copyResume])
     case .history: return [.resume, .copyResume]
-    case .dashboard: return []
+    case .dashboard, .team: return []
     }
 }
 
@@ -733,7 +735,7 @@ enum SidebarPane {
 
     private func holds(_ id: RowID) -> Bool {
         switch id {
-        case .dashboard, .live: self == .live
+        case .dashboard, .team, .live: self == .live
         case .history: self == .history
         }
     }
@@ -779,6 +781,7 @@ func pickEvent(from current: Screen, to screen: Screen, liveRows: [LiveRow]) -> 
     switch screen.row {
     case .dashboard: return .dashboardOpened
     case .history: return .historyOpened
+    case .team: return .workerOpened
     case .live: return liveRows.first { $0.id == screen.row }?.teamName == nil ? .sessionOpened : .workerOpened
     }
 }
@@ -788,6 +791,8 @@ func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession
     switch screen.row {
     case .dashboard:
         return ("대시보드", dashboardSubtitle(usage))
+    case .team(let name):
+        return (name, "my-team")
     case .live:
         guard let row = model.liveRows.first(where: { $0.id == screen.row }) else { break }
         return (row.title, [row.teamName, badgeLabel(row.badge)].compactMap { $0 }.joined(separator: " · "))

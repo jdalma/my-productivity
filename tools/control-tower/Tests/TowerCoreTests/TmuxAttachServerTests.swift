@@ -1,0 +1,218 @@
+import Darwin
+import Foundation
+import Testing
+@testable import TowerCore
+
+// The attach command against a real tmux server of its own, named by a socket in a temp folder: the user's server
+// and teams are never touched. A pty stands in for the terminal view; it is made with openpty and handed to the
+// client as its stdin and stdout, which is all a tmux client needs, and the process is the client itself, so a test
+// can kill it the way a killed app would.
+
+private let realTmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"]
+    .first { FileManager.default.isExecutableFile(atPath: $0) }
+
+private struct Server {
+    let socket: String
+    var tmux: [String] { [realTmux!, "-S", socket] }
+
+    @discardableResult
+    func run(_ args: [String]) throws -> String {
+        let r = try runCommand(tmux + args, timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+        #expect(r.status == 0, "\(args): \(r.stderr)")
+        return r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    func sessions() -> [String] {
+        let r = try? runCommand(tmux + ["list-sessions", "-F", "#{session_name}"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+        return r?.stdout.split(whereSeparator: \.isNewline).map(String.init) ?? []
+    }
+
+    func clients() -> [String] {
+        let r = try? runCommand(tmux + ["list-clients", "-F", "#{client_session}"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+        return r?.stdout.split(whereSeparator: \.isNewline).map(String.init) ?? []
+    }
+}
+
+/// A server with session `team`: one window, three panes running `sh`, whose ids are %0 %1 %2.
+private func withServer(_ body: (Server) throws -> Void) throws {
+    // a socket path is at most 104 bytes, which the per-user temp folder's long path overruns
+    let dir = "/tmp/tower-attach-" + UUID().uuidString.prefix(8)
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    let server = Server(socket: dir + "/tmux.sock")
+    defer {
+        _ = try? runCommand(server.tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+        try? FileManager.default.removeItem(atPath: dir)
+    }
+    try server.run(["-f", "/dev/null", "new-session", "-d", "-s", "team", "-x", "120", "-y", "40", "sh"])
+    try server.run(["split-window", "-t", "team", "sh"])
+    try server.run(["split-window", "-t", "team", "sh"])
+    try body(server)
+}
+
+private final class Pty {
+    let process = Process()
+    let master: Int32
+    private let reader: FileHandle
+    private var ended = false
+
+    init(_ argv: [String], cols: UInt16, rows: UInt16) throws {
+        var m: Int32 = 0, s: Int32 = 0
+        var size = winsize(ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0)
+        guard openpty(&m, &s, nil, nil, &size) == 0 else { throw CommandError(description: "openpty failed") }
+        master = m
+        let slave = FileHandle(fileDescriptor: s, closeOnDealloc: true)
+        process.executableURL = URL(fileURLWithPath: argv[0])
+        process.arguments = Array(argv.dropFirst())
+        var env = ProcessInfo.processInfo.environment
+        env["TMUX"] = nil
+        env["TERM"] = "xterm-256color"
+        env["LANG"] = "en_US.UTF-8"
+        process.environment = env
+        process.standardInput = slave
+        process.standardOutput = slave
+        process.standardError = slave
+        try process.run()
+        // nobody reads the screen here, and a full pty would stop the client
+        reader = FileHandle(fileDescriptor: m, closeOnDealloc: false)
+        reader.readabilityHandler = { _ = $0.availableData }
+    }
+
+    func type(_ text: String) { _ = text.withCString { write(master, $0, strlen($0)) } }
+    func kill9() { kill(process.processIdentifier, SIGKILL) }
+
+    func end() {
+        guard !ended else { return }
+        ended = true
+        // The client ends when its terminal does. A SIGTERM from here may never reach it: a test process can
+        // leave SIGTERM blocked, and a child inherits that.
+        reader.readabilityHandler = nil
+        close(master)
+        let deadline = Date().addingTimeInterval(3)
+        while process.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.02) }
+        if process.isRunning { kill9() }
+        process.waitUntilExit()
+    }
+}
+
+private func eventually(_ what: String, timeout: TimeInterval = 8, _ done: () throws -> Bool) rethrows {
+    let end = Date().addingTimeInterval(timeout)
+    while Date() < end {
+        if try done() { return }
+        Thread.sleep(forTimeInterval: 0.05)
+    }
+    Issue.record("timed out: \(what)")
+}
+
+private let team = AttachTarget(session: "team", window: "@0", pane: nil, othersAttached: false)
+
+@Test(.enabled(if: realTmux != nil))
+func theAppsClientIsAttachedThroughItsOwnSessionAndLeavesNothingBehind() throws {
+    try withServer { server in
+        let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        #expect(Set(server.sessions()) == ["team", "ct-team"])
+        pty.end()
+        try eventually("ct-team is gone") { server.sessions() == ["team"] }
+    }
+}
+
+@Test(.enabled(if: realTmux != nil))
+func aKilledAppLeavesNoSessionOfItsOwn() throws {
+    try withServer { server in
+        let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        pty.kill9()
+        try eventually("ct-team is gone") { server.sessions() == ["team"] }
+    }
+}
+
+@Test(.enabled(if: realTmux != nil))
+func whatIsTypedGoesToTheWorkersPane() throws {
+    try withServer { server in
+        var worker = team
+        worker.pane = "%2"
+        let pty = try Pty(attachCommand(worker, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        pty.type("echo t111-ok\r")
+        try eventually("the typed line is in %2") { try server.run(["capture-pane", "-p", "-t", "%2"]).contains("t111-ok") }
+        #expect(!(try server.run(["capture-pane", "-p", "-t", "%0"]).contains("t111-ok")))
+    }
+}
+
+@Test(.enabled(if: realTmux != nil))
+func anotherPaneOfTheSameGroupIsSelectedFromOutsideTheClient() throws {
+    try withServer { server in
+        let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        try server.run(selectPaneCommand("%1", tmux: []))
+        #expect(try server.run(["display-message", "-p", "-t", "ct-team", "#{pane_id}"]) == "%1")
+    }
+}
+
+@Test(.enabled(if: realTmux != nil))
+func anAppClientThatIgnoresSizeLeavesTheOtherClientsWindowAsItIs() throws {
+    try withServer { server in
+        let other = try Pty(server.tmux + ["-u", "attach", "-t", "team"], cols: 100, rows: 30)
+        defer { other.end() }
+        try eventually("the other client is on team") { server.clients() == ["team"] }
+        let size = { try server.run(["display-message", "-p", "-t", "team:@0", "#{window_width}x#{window_height}"]) }
+        try eventually("the window has the other client's size") { try size() == "100x29" }
+
+        var ignoring = team
+        ignoring.othersAttached = true
+        let app = try Pty(attachCommand(ignoring, tmux: server.tmux), cols: 150, rows: 45)
+        defer { app.end() }
+        try eventually("the app is attached") { server.clients().contains("ct-team") }
+        // the app asks tmux for its own size, as it does when it types
+        app.type(" ")
+        Thread.sleep(forTimeInterval: 0.5)
+        #expect(try size() == "100x29")
+    }
+}
+
+@Test(.enabled(if: realTmux != nil))
+func anAppClientThatDoesNotIgnoreSizeSetsTheWindowSize() throws {
+    try withServer { server in
+        let other = try Pty(server.tmux + ["-u", "attach", "-t", "team"], cols: 100, rows: 30)
+        defer { other.end() }
+        try eventually("the other client is on team") { server.clients() == ["team"] }
+
+        let app = try Pty(attachCommand(team, tmux: server.tmux), cols: 150, rows: 45)
+        defer { app.end() }
+        try eventually("the window takes the app's size") {
+            try server.run(["display-message", "-p", "-t", "team:@0", "#{window_width}x#{window_height}"]) == "150x44"
+        }
+    }
+}
+
+@Test(.enabled(if: realTmux != nil))
+func theSizeCommandSwitchesIgnoreSizeOnAnAttachedClient() throws {
+    try withServer { server in
+        let app = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { app.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        let tty = try #require(appClientTTY(group: "ct-team", tmux: server.tmux))
+        let flags = { try server.run(["list-clients", "-t", "ct-team", "-F", "#{client_flags}"]) }
+        try server.run(sizeCommand(clientTTY: tty, ignore: true, tmux: []))
+        #expect(try flags().contains("ignore-size"))
+        try server.run(sizeCommand(clientTTY: tty, ignore: false, tmux: []))
+        #expect(!(try flags().contains("ignore-size")))
+    }
+}
+
+@Test(.enabled(if: realTmux != nil))
+func aStaleSessionOfTheAppIsFoundByTheFormatTheAppReads() throws {
+    try withServer { server in
+        // a grouped session nobody is attached to: what a killed app that never got to clean up leaves
+        try server.run(["new-session", "-d", "-t", "team", "-s", "ct-team"])
+        #expect(readStaleGroupSessions(tmux: server.tmux) == ["ct-team"])
+        let app = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { app.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        #expect(readStaleGroupSessions(tmux: server.tmux).isEmpty, "a session with a client is in use")
+    }
+}

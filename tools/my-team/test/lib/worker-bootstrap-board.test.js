@@ -300,6 +300,18 @@ test('a document task\'s citations are reopened before it lands; pm turns a repe
     }
 });
 
+test('pm is told its own questions go on the board before its pane, a landed report\'s open questions at once, and the board over a general instruction', () => {
+    const board = { board: { store: 'sqlite' } };
+    const pmPart = (text) => text.slice(text.indexOf('\nAs pm:'));
+    for (const pm of [overlay('pm', 'orchestrator', board), overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('solo', null, board)]) {
+        const part = pmPart(pm);
+        assert.match(part, /The decision rules in "As a worker" apply to the decisions you ask yourself[^\n]*on the board BEFORE you ask it in your pane/);
+        assert.match(part, /A report a worker landed[^\n]*open questions or a section of decisions for the user[^\n]*`board-ask`[^\n]*when you read the land[^\n]*`board-decision-edit`[^\n]*not after the approve/);
+        assert.match(part, /the board rules come before the user's general instructions[^\n]*numbered list[^\n]*on the board first[^\n]*the decision's id and its options/);
+    }
+    assert.doesNotMatch(overlay('dev', 'worker', board), /apply to the decisions you ask yourself|general instructions/);
+});
+
 test('every board worker is told the format of a report, a ticket and a decision, and the six sentence rules of what it writes for the board', () => {
     for (const [name, role, extra] of [['dev', 'worker', {}], ['pm', 'orchestrator', {}], ['pm', 'orchestrator', { solo: true }], ['solo', null, {}]]) {
         const text = overlay(name, role, { board: { store: 'sqlite' }, ...extra });

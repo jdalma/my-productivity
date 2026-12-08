@@ -54,8 +54,22 @@ public func selectPaneCommand(_ pane: String, tmux: [String] = towerTmux) -> [St
     tmux + ["select-pane", "-t", pane]
 }
 
+/// What moves an attached client from `old` to `new` without a new client: nil when `new` is another group's.
+/// Two teams in one user session share a group, so a new window is selected as well as a new pane.
+public func followCommands(from old: AttachTarget, to new: AttachTarget, tmux: [String] = towerTmux) -> [[String]]? {
+    guard old.groupName == new.groupName else { return nil }
+    return (new.window != old.window ? [tmux + ["select-window", "-t", "\(new.groupName):\(new.window)"]] : [])
+        + (new.pane.flatMap { $0 != old.pane ? [selectPaneCommand($0, tmux: tmux)] : nil } ?? [])
+}
+
 public func sizeCommand(clientTTY: String, ignore: Bool, tmux: [String] = towerTmux) -> [String] {
     tmux + ["refresh-client", "-t", clientTTY, "-f", ignore ? "ignore-size" : "!ignore-size"]
+}
+
+/// Where the terminal's tmux commands are recorded instead of run. A test instance's terminal attaches to the
+/// instance's own server (`TOWER_TMUX_SOCKET`), which is no one else's; without a socket it would reach the user's.
+public func attachDryRun(_ env: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+    env["TOWER_TMUX_SOCKET"].nonEmpty == nil ? dryRunLog(env) : nil
 }
 
 public let listGroupSessionsFormat = "#{session_name}\t#{session_attached}\t#{session_grouped}"

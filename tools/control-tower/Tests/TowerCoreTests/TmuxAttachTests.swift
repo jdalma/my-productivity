@@ -96,3 +96,31 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     #expect(attachTarget(worker: outside, team: team([w])) == nil)
     #expect(attachTarget(loose: outside) == nil)
 }
+
+@Test func followingAnotherWindowOfTheSameGroupSelectsItWithoutReattaching() {
+    let tmux = ["tmux"]
+    let a = AttachTarget(session: "user", window: "@1", pane: nil, othersAttached: true)
+    let b = AttachTarget(session: "user", window: "@2", pane: nil, othersAttached: true)
+    #expect(followCommands(from: a, to: b, tmux: tmux) == [["tmux", "select-window", "-t", "ct-user:@2"]])
+}
+
+@Test func followingAnotherPaneOfTheSameWindowSelectsOnlyThePane() {
+    let a = AttachTarget(session: "team", window: "@1", pane: "%1", othersAttached: false)
+    var b = a
+    b.pane = "%2"
+    #expect(followCommands(from: a, to: b, tmux: ["tmux"]) == [["tmux", "select-pane", "-t", "%2"]])
+    b.pane = nil
+    #expect(followCommands(from: a, to: b, tmux: ["tmux"]) == [])
+}
+
+@Test func followingAnotherGroupNeedsANewClient() {
+    let a = AttachTarget(session: "team-a", window: "@1", pane: nil, othersAttached: false)
+    let b = AttachTarget(session: "team-b", window: "@1", pane: nil, othersAttached: false)
+    #expect(followCommands(from: a, to: b, tmux: ["tmux"]) == nil)
+}
+
+@Test func theTestInstanceTerminalAttachesToItsOwnServerAndIsOnlyRecordedWithoutOne() {
+    #expect(attachDryRun(["TOWER_DRY_RUN": "/t/actions.log", "TOWER_TMUX_SOCKET": "/t/tmux.sock"]) == nil)
+    #expect(attachDryRun(["TOWER_DRY_RUN": "/t/actions.log"]) == "/t/actions.log")
+    #expect(attachDryRun([:]) == nil)
+}

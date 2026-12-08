@@ -91,9 +91,9 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
     func start(in view: AttachTerminalView, _ target: AttachTarget) {
         self.target = target
         let argv = attachCommand(target)
-        if let dryRun = towerDryRun {
+        if let dryRun = attachDryRun() {
             recordDryRun(shellCommandLine(argv), to: dryRun)
-            link.gone = "시험용 인스턴스는 tmux에 붙지 않고 명령만 기록합니다."
+            link.gone = "시험용 인스턴스에 tmux 소켓(TOWER_TMUX_SOCKET)이 없어 tmux에 붙지 않고 명령만 기록합니다."
             return
         }
         link.gone = nil
@@ -104,21 +104,18 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
 
     func update(in view: AttachTerminalView, _ new: AttachTarget) {
         guard let old = target, old != new else { return }
-        guard old.groupName == new.groupName else {
+        guard let commands = followCommands(from: old, to: new) else {
             stop(view)
             start(in: view, new)
             return
         }
         target = new
-        if let pane = new.pane, pane != old.pane {
-            let command = selectPaneCommand(pane)
-            Task { try? await FocusRunner.run([command]) }
-        }
+        if !commands.isEmpty { Task { try? await FocusRunner.run(commands, dryRun: attachDryRun()) } }
         if new.othersAttached != old.othersAttached, running {
             let group = new.groupName, ignore = new.othersAttached
             Task.detached {
                 guard let tty = appClientTTY(group: group) else { return }
-                try? await FocusRunner.run([sizeCommand(clientTTY: tty, ignore: ignore)])
+                try? await FocusRunner.run([sizeCommand(clientTTY: tty, ignore: ignore)], dryRun: attachDryRun())
             }
         }
     }

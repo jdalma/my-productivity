@@ -14,6 +14,9 @@ scripts/bundle-app.sh          # build the editor page, swift build -c release, 
 ```
 
 Then open **Control Tower** from Spotlight, Launchpad or Finder. Rerun the script to update; it replaces the installed bundle.
+It installs only committed code that has the latest `origin/main` (it fetches it first, and stops offline); a test
+instance (`local.control-tower.test*`) skips the check. The installed commit:
+`plutil -extract ControlTowerCommit raw ~/Applications/ControlTower.app/Contents/Info.plist`.
 
 The script needs Node.js 22.12 or later and npm: it first builds the editor page (`editor-web/`, Monaco) with
 `npm ci && npm run build` into `Sources/TowerCore/Resources/editor/`, which is built, never committed. Without node it

@@ -229,3 +229,15 @@ func aSessionThatIsGoneIsNotAttachedAndLeavesNoSessionOfItsOwn() throws {
         #expect(pty.process.terminationStatus != 0)
     }
 }
+
+@Test(.enabled(if: realTmux != nil))
+func onlyTheAppsSessionTakesTheMouse() throws {
+    try withServer { server in
+        let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        #expect(try server.run(["show-options", "-v", "-t", "ct-team", "mouse"]) == "on")
+        #expect(try server.run(["show-options", "-t", "team", "mouse"]).isEmpty, "team keeps the global value")
+        #expect(try server.run(["show-options", "-gv", "mouse"]) == "off")
+    }
+}

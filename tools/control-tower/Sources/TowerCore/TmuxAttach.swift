@@ -42,10 +42,11 @@ public func attachTarget(loose session: Session) -> AttachTarget? {
 }
 
 /// No shell parses this, so `;` is an argument of its own and a name with spaces or Hangul needs no quoting. `=`
-/// asks for that session exactly: tmux would otherwise take another whose name starts with it.
+/// asks for that session exactly: tmux would otherwise take another whose name starts with it. `has-session` goes
+/// first because `new-session -t` with no such session makes a new group of that name and attaches to an empty shell.
 /// With `othersAttached` the app's client keeps out of the window's size, so the other client's layout stays.
 public func attachCommand(_ t: AttachTarget, tmux: [String] = towerTmux) -> [String] {
-    tmux + ["-u", "new-session", "-A"] + (t.othersAttached ? ["-f", "ignore-size"] : [])
+    tmux + ["-u", "has-session", "-t", "=" + t.session, ";", "new-session", "-A"] + (t.othersAttached ? ["-f", "ignore-size"] : [])
         + ["-t", "=" + t.session, "-s", t.groupName, ";", "set-option", "destroy-unattached", "on",
            ";", "select-window", "-t", "\(t.groupName):\(t.window)"]
         + (t.pane.map { [";", "select-pane", "-t", $0] } ?? [])

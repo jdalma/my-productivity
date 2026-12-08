@@ -216,3 +216,16 @@ func aStaleSessionOfTheAppIsFoundByTheFormatTheAppReads() throws {
         #expect(readStaleGroupSessions(tmux: server.tmux).isEmpty, "a session with a client is in use")
     }
 }
+
+@Test(.enabled(if: realTmux != nil))
+func aSessionThatIsGoneIsNotAttachedAndLeavesNoSessionOfItsOwn() throws {
+    try withServer { server in
+        let gone = AttachTarget(session: "te", window: "@0", pane: nil, othersAttached: false)
+        let pty = try Pty(attachCommand(gone, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client exits") { !pty.process.isRunning }
+        #expect(server.sessions() == ["team"])
+        pty.end()
+        #expect(pty.process.terminationStatus != 0)
+    }
+}

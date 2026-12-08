@@ -1,0 +1,98 @@
+import Foundation
+import Testing
+@testable import TowerCore
+
+private let tmux = ["/t/tmux", "-S", "/t/sock"]
+
+private func session(_ pane: String, window: String = "@5", in name: String = "my-team-x") -> Session {
+    Session(handle: "pane:\(name):\(pane)", agent: .claude, pid: 1, cwd: "/w", startedAt: nil, status: .wait, myTurn: false,
+            since: nil, permissionPrompt: false, title: "", tmux: TmuxRef(session: name, window: window, pane: pane),
+            transcript: nil, lastUser: "", lastAssistant: "", termProgram: nil)
+}
+
+private func worker(_ s: Session) -> Worker {
+    Worker(session: s, workerName: "w", role: nil, description: "", paneId: s.tmux?.pane ?? "", alive: true, spool: 0, inbox: 0,
+           sentPending: 0, oldestPendingAt: nil, stateFile: nil)
+}
+
+private func team(_ workers: [Session], attached: Bool = true) -> Team {
+    Team(name: "x", sessionName: "my-team-x", startedAt: nil, attached: attached, workers: workers.map(worker))
+}
+
+@Test func aTeamRowAttachesItsWholeWindowWithoutChoosingAPane() {
+    let t = AttachTarget(session: "my-team-x", window: "@5", pane: nil, othersAttached: false)
+    #expect(attachCommand(t, tmux: tmux) == tmux + [
+        "-u", "new-session", "-A", "-t", "my-team-x", "-s", "ct-my-team-x", ";",
+        "set-option", "destroy-unattached", "on", ";", "select-window", "-t", "ct-my-team-x:@5",
+    ])
+}
+
+@Test func aWorkerRowAlsoMakesItsPaneActive() {
+    let t = AttachTarget(session: "my-team-x", window: "@5", pane: "%7", othersAttached: false)
+    #expect(attachCommand(t, tmux: tmux).suffix(4) == [";", "select-pane", "-t", "%7"])
+}
+
+@Test func aSingleSessionAttachesItsWindow() throws {
+    let t = try #require(attachTarget(loose: session("%3", window: "@2", in: "solo")))
+    #expect(t == AttachTarget(session: "solo", window: "@2", pane: nil, othersAttached: true))
+    #expect(attachCommand(t, tmux: tmux).contains("ct-solo:@2"))
+}
+
+@Test func theAppKeepsOutOfTheWindowSizeOnlyWhileAnotherClientIsAttached() {
+    func argv(_ others: Bool) -> [String] {
+        attachCommand(AttachTarget(session: "s", window: "@1", pane: nil, othersAttached: others), tmux: tmux)
+    }
+    #expect(argv(true).contains("ignore-size"))
+    #expect(argv(true).firstIndex(of: "-f") == argv(true).firstIndex(of: "new-session").map { $0 + 2 })
+    #expect(!argv(false).contains("-f") && !argv(false).contains("ignore-size"))
+}
+
+@Test func aNameWithSeparatorsSpacesOrHangulStaysOneArgument() {
+    let t = AttachTarget(session: "a.b:c 한글", window: "@1", pane: "%2", othersAttached: false)
+    #expect(t.groupName == "ct-a_b_c 한글")
+    let argv = attachCommand(t, tmux: tmux)
+    #expect(argv.filter { $0 == "a.b:c 한글" }.count == 1, "the session to group with is named as it is")
+    #expect(argv.contains("ct-a_b_c 한글") && argv.contains("ct-a_b_c 한글:@1"))
+    #expect(argv.filter { $0 == ";" }.count == 3)
+}
+
+@Test func theCommandsAfterAttachingAreArgvToo() {
+    #expect(selectPaneCommand("%4", tmux: tmux) == tmux + ["select-pane", "-t", "%4"])
+    #expect(sizeCommand(clientTTY: "/dev/ttys009", ignore: true, tmux: tmux)
+        == tmux + ["refresh-client", "-t", "/dev/ttys009", "-f", "ignore-size"])
+    #expect(sizeCommand(clientTTY: "/dev/ttys009", ignore: false, tmux: tmux)
+        == tmux + ["refresh-client", "-t", "/dev/ttys009", "-f", "!ignore-size"])
+}
+
+@Test func onlyTheAppsOwnGroupedSessionsNobodyIsOnAreStale() {
+    let out = [
+        "ct-a\t0\t1",   // stale
+        "ct-b\t1\t1",   // in use
+        "ct-c\t0\t0",   // not grouped: not ours to remove
+        "team\t0\t1",   // a group's first session
+        "my-ct-d\t0\t1",
+        "ct-한글 e\t0\t1",
+        "garbage",
+    ].joined(separator: "\n")
+    #expect(staleGroupSessions(out) == ["ct-a", "ct-한글 e"])
+    #expect(staleGroupSessions("").isEmpty)
+}
+
+@Test func aTeamAttachesTheWindowOfAWorkerThatIsInTmux() throws {
+    var outside = session("%1")
+    outside.tmux = nil
+    let t = team([outside, session("%2", window: "@8"), session("%3", window: "@8")], attached: false)
+    #expect(attachTarget(team: t) == AttachTarget(session: "my-team-x", window: "@8", pane: nil, othersAttached: false))
+    #expect(attachTarget(team: team([outside])) == nil)
+    #expect(attachTarget(team: team([])) == nil)
+}
+
+@Test func aWorkerRowNamesItsOwnPaneAndTheTeamsClients() throws {
+    let w = session("%3", window: "@8")
+    #expect(attachTarget(worker: w, team: team([w], attached: true))
+        == AttachTarget(session: "my-team-x", window: "@8", pane: "%3", othersAttached: true))
+    var outside = w
+    outside.tmux = nil
+    #expect(attachTarget(worker: outside, team: team([w])) == nil)
+    #expect(attachTarget(loose: outside) == nil)
+}

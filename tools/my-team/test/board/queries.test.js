@@ -467,6 +467,33 @@ both('status: an excused name counts as a failure of its landing, once with a fa
     assert.deepEqual((await status(store, ROSTER)).repeated_failures.map((r) => [r.name, r.count]), [['deploy.test.js', 3]], 'lint.test.js: two landings');
 });
 
+both('status: a repeated failure a later run of its own suite no longer names leaves the list, and comes back when it fails again', async ({ store, as }) => {
+    const check = (cmd, failures = []) => ({ cmd, result: 'r', counts: { pass: 1, fail: failures.length }, failures });
+    const ours = 'cd tools/my-team && npm test', other = 'cd tools/control-tower && swift test; sh scripts/public-scan.sh a..b';
+    const listed = async () => (await status(store, ROSTER)).repeated_failures?.map((r) => r.name);
+    for (const [id, cmd] of [['T1', ours], ['T2', `${ours}; sh scripts/public-scan.sh a..b`], ['T3', 'review-copy 사본의 tools/my-team에서 npm test']]) {
+        await as('pm').add({ id, title: id, assignee: 'core', reviewer: 'rv', ...full });
+        await as('core').take({ id });
+        await as('core').land(land(id, H(id.at(1)), { check: check(cmd, ['deploy', 'lint']) }));
+    }
+    assert.deepEqual(await listed(), ['deploy', 'lint']);
+
+    await as('pm').add({ id: 'T4', title: 'T4', assignee: 'core', reviewer: 'rv', ...full });
+    await as('core').take({ id: 'T4' });
+    await as('core').land(land('T4', H('4'), { check: check(other) }));
+    await as('rv').verdict(judge('T4#1', H('4'), 'approve', { rerun: { cmd: 'npm test', result: 'r' } }));
+    assert.deepEqual(await listed(), ['deploy', 'lint'], 'another suite, or a check with no counts, says nothing of these names');
+
+    await as('rv').verdict(judge('T3#1', H('3'), 'approve', { rerun: check('review-copy 7211b4c → tools/my-team: npm test', ['lint']) }));
+    assert.deepEqual(await listed(), ['lint'], 'the suite ran again without deploy');
+
+    await as('pm').add({ id: 'T5', title: 'T5', assignee: 'core', reviewer: 'rv', ...full });
+    await as('core').take({ id: 'T5' });
+    await as('core').land(land('T5', H('5'), { check: check(ours, ['deploy']) }));
+    assert.deepEqual((await status(store, ROSTER)).repeated_failures, [{ name: 'deploy', count: 4, landings: ['T1#1', 'T2#1', 'T3#1', 'T5#1'] }],
+        'failing again brings it back with all its landings; that run resolves lint');
+});
+
 both('stale_doing: a doing or changes task with no record for over 24 hours, with its open decisions, for the whole board and for pm', async ({ store }) => {
     const T0 = Date.UTC(2026, 10, 11), HOUR = 3_600_000;
     const git = { range: async (repo, base, commit) => ({ ancestor: true, commits: [commit] }) };

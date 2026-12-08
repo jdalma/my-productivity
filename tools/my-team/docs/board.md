@@ -93,7 +93,11 @@ Notes on the inputs:
 - `my-team status` alone gives `waiting_counts`, `{open_decisions, waiting_tasks}`: how many decisions are open and how many tasks are waiting, of any age. The decision of a waiting task is an open decision, so that task is in both. It prints them on one `Waiting on the user:` line, and no line when both are 0.
 - `board-status` without `task` gives `repeated_failures`, `[{name, count, landings}]`, most often first: each
   name in 3 landings or more, in the `failures` or the `excused` of the landing's check or of a rerun of it (a name
-  in both counts once for that landing). It is a flaky test or a standing excuse that wants a task of its own. The field is left out when there is none.
+  in both counts once for that landing). It is a flaky test or a standing excuse that wants a task of its own. A
+  name is left out once resolved: a check with `counts` ran after its last report, the check's command names every
+  path (like `tools/my-team`) that all the commands that reported the name share, and it does not name it. So a
+  `swift test` landing never resolves a my-team test, and a name whose commands share no path stays. Failing again
+  brings it back. The field is left out when there is none.
 - With 2 or more rows in the queue, `board-review-queue` adds a `hint` and `board-inbox` a `review_hint`: give
   each request to its own sub-agent and start them together. Neither is there for one request.
 

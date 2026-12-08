@@ -1,0 +1,8 @@
+import Testing
+@testable import TowerApp
+
+@MainActor @Test func theTerminalsChildRunsOutsideTmuxAsXterm() {
+    let env = AttachSession.environment(["TMUX": "/x,1,0", "TMUX_PANE": "%1", "TERM": "dumb", "HOME": "/h"])
+    #expect(Set(env) == ["TERM=xterm-256color", "HOME=/h", "LANG=ko_KR.UTF-8"])
+    #expect(AttachSession.environment(["LANG": "en_US.UTF-8"]).contains("LANG=en_US.UTF-8"))
+}

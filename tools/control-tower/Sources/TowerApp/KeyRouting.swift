@@ -1,7 +1,7 @@
 import AppKit
 import Observation
 
-// Shortcuts the app and the editor both know (G4 I8, plan §5 risk 2). WebKit offers a key
+// Shortcuts the app and the editor (or a terminal) both know (G4 I8, plan §5 risk 2). WebKit offers a key
 // equivalent to the page first and passes on only what the page did not take (T14 §5.3); the page takes the editor's
 // keys below even when Monaco leaves one (editor-web/src/keys.ts), and the app's menu acts on one of them only
 // when `keyConsumer` says it is the app's. The app never re-sends a key to the editor: that loops (T14 §5.4).
@@ -21,11 +21,15 @@ enum SharedKey: CaseIterable {
 }
 
 enum KeyFocus: Equatable {
-    case editor, other
+    case editor, terminal, other
 
-    /// What has the keyboard: an editor (its web view or a view in it), or anything else.
+    /// What has the keyboard: an editor (its web view or a view in it), a terminal, or anything else.
     @MainActor init(responder: NSResponder?) {
         var view = responder as? NSView
+        if view is AttachTerminalView {
+            self = .terminal
+            return
+        }
         while let v = view {
             if v is EditorPageView {
                 self = .editor
@@ -39,13 +43,15 @@ enum KeyFocus: Equatable {
     @MainActor static var current: KeyFocus { KeyFocus(responder: NSApp.keyWindow?.firstResponder) }
 }
 
-enum KeyConsumer: Equatable { case editor, app }
+enum KeyConsumer: Equatable { case editor, terminal, app }
 
 /// Who takes `key` while `focus` has the keyboard.
 func keyConsumer(_ key: SharedKey, focus: KeyFocus) -> KeyConsumer {
     switch (focus, key) {
     case (.editor, .find), (.editor, .searchK), (.editor, .escape), (.editor, .back), (.editor, .forward),
          (.editor, .openDiff), (.editor, .undo), (.editor, .commandPalette): .editor
+    // the terminal keeps ⌘F; ⌘K still takes the keyboard out of it to the search field
+    case (.terminal, .find): .terminal
     default: .app
     }
 }

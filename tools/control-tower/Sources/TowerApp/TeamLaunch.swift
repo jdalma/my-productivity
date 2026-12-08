@@ -12,8 +12,10 @@ let teamsDir = homeDirectory() + "/teams"
 /// launch args taken out: resuming would write each worker's whole last conversation to the prompt cache again,
 /// while my-team's startup notice has a new conversation pick up the last run from the board's open work, the last
 /// handoff and its mailbox. A worker whose folder is gone (`folderIsGone`) is left out, and named in `gone`.
-/// `roster` names configured workers that come back without a session: a worker the run launched that never took
-/// its startup notice leaves no transcript, and an orchestrator left out that way stops the whole team.
+/// `roster` names configured workers that come back whatever the run's sessions are: a worker that never took its
+/// startup notice leaves no transcript, and one that kept its conversation through `start --continue` has its
+/// transcript in an earlier run (`teamRuns` dates a run by when its transcripts began). An orchestrator left out
+/// either way stops the whole team.
 func resumeConfig(_ base: [String: Any], run: [HistorySession], roster: Set<String> = []) -> ResumeConfig {
     var newest: [String: HistorySession] = [:]
     for h in run {
@@ -421,7 +423,8 @@ func runSessions(_ run: TeamRun, in history: [HistorySession]) -> [HistorySessio
     return history.filter { runs[$0.transcriptPath] == run }
 }
 
-/// The config the resume of `run` starts (`Tower.resumeTeam` writes it): the team's base with each worker of the run.
+/// The config the resume of `run` starts (`Tower.resumeTeam` writes it): the team's base with each worker of the
+/// manifest's roster, else each worker of the run.
 func resumeConfig(for run: TeamRun, history: [HistorySession], teams: String = teamsDir,
                   stateBase: String = stateRootBase()) -> ResumeConfig? {
     guard let base = teamBase(run.team, teams: teams, stateBase: stateBase) else { return nil }

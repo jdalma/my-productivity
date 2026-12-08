@@ -587,3 +587,22 @@ private final class Stubs {
     #expect(resumed.workers.map { $0["name"] as? String } == ["pm", "core"])
     #expect(launchWorkerCounts(teamConfigs(in: teams).configs, history: history, teams: teams, stateBase: state) == ["shop": 2])
 }
+
+@Test func aResumeKeepsRosterWorkersThatLeftNoSession() throws {
+    // the run started pm and critic; pm never took its startup notice, so only critic left a session
+    let root = NSTemporaryDirectory() + "roster-\(UUID().uuidString)"
+    let teams = "\(root)/teams", state = "\(root)/sessions"
+    try FileManager.default.createDirectory(atPath: teams, withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(atPath: "\(state)/shop", withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    try Data(#"{"team_name":"shop","workers":[{"name":"pm","agent_type":"claude","cwd":"/","role":"orchestrator"},{"name":"critic","agent_type":"codex","cwd":"/","role":"worker"}]}"#.utf8)
+        .write(to: URL(fileURLWithPath: "\(teams)/shop.json"))
+    try Data(#"{"workers":[{"name":"pm","agent_type":"claude","cwd":"/"},{"name":"critic","agent_type":"codex","cwd":"/"}]}"#.utf8)
+        .write(to: URL(fileURLWithPath: "\(state)/shop/manifest.json"))
+    var h = session("s-critic", team: "shop", worker: "critic", at: "2026-11-05T10:00:00.000Z")
+    h.createdAt = "2026-11-05T09:00:00.000Z"
+    let run = try #require(lastRuns([h])["shop"]?.run)
+    let resumed = try #require(resumeConfig(for: run, history: [h], teams: teams, stateBase: state))
+    #expect(resumed.workers.map { $0["name"] as? String } == ["pm", "critic"])
+    #expect(resumed.problem(team: "shop") == nil)
+}

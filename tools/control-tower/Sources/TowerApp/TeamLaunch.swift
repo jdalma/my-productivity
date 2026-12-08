@@ -12,14 +12,16 @@ let teamsDir = homeDirectory() + "/teams"
 /// launch args taken out: resuming would write each worker's whole last conversation to the prompt cache again,
 /// while my-team's startup notice has a new conversation pick up the last run from the board's open work, the last
 /// handoff and its mailbox. A worker whose folder is gone (`folderIsGone`) is left out, and named in `gone`.
-func resumeConfig(_ base: [String: Any], run: [HistorySession]) -> ResumeConfig {
+/// `roster` names configured workers that come back without a session: a worker the run launched that never took
+/// its startup notice leaves no transcript, and an orchestrator left out that way stops the whole team.
+func resumeConfig(_ base: [String: Any], run: [HistorySession], roster: Set<String> = []) -> ResumeConfig {
     var newest: [String: HistorySession] = [:]
     for h in run {
         guard let name = h.member?.worker else { continue }
         if let seen = newest[name], (parseISO(seen.updatedAt) ?? 0) >= (parseISO(h.updatedAt) ?? 0) { continue }
         newest[name] = h
     }
-    let configured = (base["workers"] as? [[String: Any]] ?? []).filter { ($0["name"] as? String).map { newest[$0] != nil } ?? false }
+    let configured = (base["workers"] as? [[String: Any]] ?? []).filter { ($0["name"] as? String).map { newest[$0] != nil || roster.contains($0) } ?? false }
     let named = Set(configured.compactMap { $0["name"] as? String })
     let added = newest.keys.filter { !named.contains($0) }.sorted().map { name -> [String: Any] in
         ["name": name, "agent_type": newest[name]!.agent.rawValue, "cwd": newest[name]!.workspace]
@@ -428,10 +430,11 @@ func resumeConfig(for run: TeamRun, history: [HistorySession], teams: String = t
     // run's workers over time (more than my-team's 10, after a few successions) do not all come back.
     let manifest = FileManager.default.contents(atPath: "\(stateBase)/\(run.team)/manifest.json")
         .flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
-    if let roster = (manifest?["workers"] as? [[String: Any]]).map({ Set($0.compactMap { $0["name"] as? String }) }) {
+    let roster = (manifest?["workers"] as? [[String: Any]]).map { Set($0.compactMap { $0["name"] as? String }) }
+    if let roster {
         sessions = sessions.filter { $0.member.map { roster.contains($0.worker) } ?? false }
     }
-    return resumeConfig(base, run: sessions)
+    return resumeConfig(base, run: sessions, roster: roster ?? [])
 }
 
 /// The worker count each 팀 실행 line shows: what picking it starts (T208 R5 S1). A team with a run in the history

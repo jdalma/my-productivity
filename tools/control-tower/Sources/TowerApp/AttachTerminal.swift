@@ -67,8 +67,8 @@ private struct AttachRepresentable: NSViewRepresentable {
     static func dismantleNSView(_ view: AttachTerminalView, coordinator: AttachSession) { coordinator.stop(view) }
 }
 
-/// The tmux client's life behind one terminal view: it attaches, follows what the row asks for (another pane of the
-/// same group, whether others are attached), and ends with the view.
+/// The tmux client's life behind one terminal view: it attaches, follows what the row asks for (another window or
+/// pane of the same group, whether others are attached), and ends with the view.
 @MainActor
 final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
     private let link: AttachLink
@@ -104,11 +104,8 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
 
     func update(in view: AttachTerminalView, _ new: AttachTarget) {
         guard let old = target, old != new else { return }
-        guard let commands = followCommands(from: old, to: new) else {
-            stop(view)
-            start(in: view, new)
-            return
-        }
+        // another group gets a view of its own (`TerminalArea` keys it by group): one view never runs two clients
+        guard let commands = followCommands(from: old, to: new) else { return }
         target = new
         if !commands.isEmpty { Task { try? await FocusRunner.run(commands, dryRun: attachDryRun()) } }
         if new.othersAttached != old.othersAttached, running {

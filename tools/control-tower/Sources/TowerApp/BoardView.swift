@@ -884,8 +884,8 @@ private struct DetailView: View {
     }
 }
 
-/// A tmux window under a detail's head, with `fallback` below the reason once the terminal is gone. Its state stays
-/// while the selection moves between rows in the same place, so another worker of the same team keeps the client.
+/// A tmux window under a detail's head, with `fallback` below the reason once the terminal is gone. Its terminal stays
+/// while the selection moves within one group, so another worker of the same team keeps the client.
 private struct TerminalArea<Fallback: View>: View {
     let target: AttachTarget
     @ViewBuilder let fallback: () -> Fallback
@@ -893,7 +893,9 @@ private struct TerminalArea<Fallback: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            AttachTerminal(target: target, link: link)
+            // a new group is a new client in a new view: ending one client and starting the next in the same
+            // SwiftTerm view let the old one's exit report for the new
+            AttachTerminal(target: target, link: link).id(target.groupName)
             if link.gone != nil { fallback() }
         }
         .onChange(of: target.groupName) { link.gone = nil }

@@ -47,14 +47,17 @@ const render = (workerName, workerRole, extra = {}) => Buffer.byteLength(generat
 // The format of a report, a ticket and a decision (doc-format) and the six sentence rules of what goes on the board are
 // two lines every board overlay carries, so a team needs no copy of them in its config (peer+board 23,142, worker+board
 // and solo reviewer 19,221, orchestrator+board 28,091, solo dev 21,506): the five bounds rose to keep about 150 to spare.
+// pm's own questions go on the board before its pane, a landed report's open questions go on it when the land is read, and
+// the board comes before the user's general instructions: three lines of the pm part (peer+board 23,785,
+// orchestrator+board 28,734, solo dev 22,149): those three bounds rose to keep about 150 to spare.
 const COMBOS = {
     peer: [12_029, () => render('solo', null)],
-    'peer+board': [23_300, () => render('solo', null, { board })],
+    'peer+board': [23_950, () => render('solo', null, { board })],
     worker: [13_029, () => render('dev', 'worker')],
     'worker+board': [19_400, () => render('dev', 'worker', { board })],
     orchestrator: [17_529, () => render('pm', 'orchestrator')],
-    'orchestrator+board': [28_250, () => render('pm', 'orchestrator', { board })],
-    'solo dev': [21_650, () => render('pm', 'orchestrator', { board, solo: true })],
+    'orchestrator+board': [28_900, () => render('pm', 'orchestrator', { board })],
+    'solo dev': [22_300, () => render('pm', 'orchestrator', { board, solo: true })],
     'solo reviewer': [19_400, () => render('dev', 'worker', { board, solo: true })],
 };
 

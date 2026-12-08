@@ -263,20 +263,37 @@ export async function approvedCommits(store, repos) {
 /**
  * The failures named in REPEATED landings or more, by a check or by a rerun of it, most often first (T53): a
  * flaky test or a standing excuse that wants a task of its own. The names are those in `failures` and those
- * in `excused`.
+ * in `excused`. A name is left out once resolved: a check with counts ran after its last report, its command
+ * names every path all the commands that reported the name share, and it does not name it. A name whose
+ * commands share no path never resolves.
  */
 async function repeatedFailures(store) {
+    const checks = [
+        ...(await store.list('landing', {})).map((l) => ({ landing: l.id, at: l.created_at, cmd: l.check_cmd, detail: l.check_detail })),
+        ...(await store.list('verdict', {})).map((v) => ({ landing: v.landing_id, at: v.created_at, cmd: v.rerun_cmd, detail: v.rerun_detail })),
+    ];
     const where = new Map();
-    // a name a landing both failed and excused is in its set once (T57)
-    const named = (landing, detail) => {
-        for (const n of [...(detail?.failures ?? []), ...(detail?.excused ?? []).map((e) => e.name)]) where.set(n, (where.get(n) ?? new Set()).add(landing));
-    };
-    for (const l of await store.list('landing', {})) named(l.id, l.check_detail);
-    for (const v of await store.list('verdict', {})) named(v.landing_id, v.rerun_detail);
-    return [...where].filter(([, ls]) => ls.size >= REPEATED)
-        .map(([name, ls]) => ({ name, count: ls.size, landings: [...ls].sort() }))
+    for (const c of checks) {
+        // a name a landing both failed and excused is in its set once (T57)
+        for (const n of new Set([...(c.detail?.failures ?? []), ...(c.detail?.excused ?? []).map((e) => e.name)])) {
+            const w = where.get(n) ?? { landings: new Set(), last: '', paths: null };
+            w.landings.add(c.landing);
+            if (c.at > w.last) w.last = c.at;
+            // ponytail: the suite is told by the paths in free-text commands (tools/my-team vs tools/control-tower); a suite field on check would replace this
+            w.paths = w.paths ? new Set([...w.paths].filter((x) => pathsOf(c.cmd).has(x))) : pathsOf(c.cmd);
+            where.set(n, w);
+        }
+    }
+    const resolved = (name, w) => w.paths.size > 0 && checks.some((c) => c.at > w.last && c.detail?.counts
+        && [...w.paths].every((p) => pathsOf(c.cmd).has(p))
+        && !c.detail.failures?.includes(name) && !c.detail.excused?.some((e) => e.name === name));
+    return [...where].filter(([name, w]) => w.landings.size >= REPEATED && !resolved(name, w))
+        .map(([name, w]) => ({ name, count: w.landings.size, landings: [...w.landings].sort() }))
         .sort((a, b) => b.count - a.count || (a.name < b.name ? -1 : 1));
 }
+
+/** The relative paths a check's command names, like tools/my-team or scripts/public-scan.sh. */
+const pathsOf = (cmd) => new Set(cmd.match(/[\w.-]+(?:\/[\w.-]+)+/g) ?? []);
 
 const STALE_DOING_MS = 24 * 3_600_000;
 

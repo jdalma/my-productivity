@@ -58,6 +58,12 @@ public func selectPaneCommand(_ pane: String, tmux: [String] = towerTmux) -> [St
     tmux + ["select-pane", "-t", pane]
 }
 
+/// The team screen's terminal; opened for a worker in tmux ("터미널에서 보기"), that worker's window with its pane active,
+/// which may be another window than the team's first.
+public func teamAttachTarget(team: Team, showing worker: Session?) -> AttachTarget? {
+    worker.flatMap { attachTarget(worker: $0, team: team) } ?? attachTarget(team: team)
+}
+
 /// What moves an attached client from `old` to `new` without a new client: nil when `new` is another group's.
 /// Two teams in one user session share a group, so a new window is selected as well as a new pane.
 public func followCommands(from old: AttachTarget, to new: AttachTarget, tmux: [String] = towerTmux) -> [[String]]? {

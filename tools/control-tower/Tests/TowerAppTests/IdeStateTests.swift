@@ -177,3 +177,42 @@ private func until(_ done: () -> Bool) async throws {
     #expect(IdeState(makeEditor: { _ in nil }).changes.treeMode == .all)
     #expect(ChangesState().treeMode == .changed)
 }
+
+/// T121: a session's folder outside git still has a tree, and its file opens in the editor.
+@MainActor @Test func aFolderOutsideGitHasATreeOfItsFiles() async throws {
+    try await withGCDWorkersFree {
+        let work = try folder()
+        try "x\n".write(toFile: work + "/a.swift", atomically: true, encoding: .utf8)
+        let state = IdeState(page: try page())
+        state.show(root: work)
+        await state.changes.load(workspace: work)
+        #expect(state.changes.diff(for: work)?.toplevel == work)
+        #expect(state.changes.treeMode == .all, "a folder without changes starts on its files")
+        await state.changes.loadFullTree()
+        #expect(state.changes.fullTree?.nodes.map(\.path) == ["a.swift"])
+        // a file made later shows at the next refresh
+        try "y\n".write(toFile: work + "/b.swift", atomically: true, encoding: .utf8)
+        await state.changes.load(workspace: work)
+        await state.changes.loadFullTree()
+        #expect(state.changes.fullTree?.nodes.map(\.path) == ["a.swift", "b.swift"])
+        state.areaGone()
+    }
+}
+
+/// T121: a file opened on a screen with a terminal turns that screen to the editor; a worker's screen has none.
+@MainActor @Test func aFileOpenedOnATerminalsScreenShowsTheEditorThere() async throws {
+    try await withGCDWorkersFree {
+        let work = try folder()
+        try "x\n".write(toFile: work + "/a.swift", atomically: true, encoding: .utf8)
+        let state = IdeState(page: try page())
+        state.show(root: work)
+        await state.changes.load(workspace: work)
+        state.screen = "team:x"
+        state.pick(TreeLine(ChangeTreeNode(name: "a.swift", path: "a.swift", kind: .file(.unchanged)), part: nil))
+        #expect(state.screens.showsEditor("team:x"))
+        state.screen = nil
+        state.pick(TreeLine(ChangeTreeNode(name: "a.swift", path: "a.swift", kind: .file(.unchanged)), part: nil))
+        #expect(state.screens == { var s = IdeScreens(); s.show(editor: true, on: "team:x"); return s }())
+        state.areaGone()
+    }
+}

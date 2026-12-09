@@ -582,3 +582,25 @@ private func sections(_ dir: String) throws -> DiffTotal {
     #expect(fileAt(dir: dir, rev: "--output=\(dir)/y", path: "a.txt") == .missing)
     #expect(!FileManager.default.fileExists(atPath: "\(dir)/y"))
 }
+
+@Test func aFolderOutsideGitListsItsFilesWithoutHiddenOnesUpToALimit() throws {
+    let dir = try fixture(repo: false)
+    try FileManager.default.createDirectory(atPath: dir + "/src/deep", withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(atPath: dir + "/.cache", withIntermediateDirectories: true)
+    try write(dir, "a.txt", "1\n")
+    try write(dir, "src/deep/b.swift", "2\n")
+    try write(dir, ".env", "secret\n")
+    try write(dir, ".cache/c", "3\n")
+    #expect(Set(folderFiles(at: dir)) == ["a.txt", "src/deep/b.swift"])
+    #expect(folderFiles(at: dir, limit: 1).count == 1)
+    let d = plainFolderDiff(at: dir)
+    #expect(d.toplevel == dir && d.committed == nil && d.uncommitted.files.isEmpty)
+}
+
+@Test func aFolderReachedThroughALinkListsItsFilesFromItself() throws {
+    let dir = try fixture(repo: false)
+    try write(dir, "a.txt", "1\n")
+    let link = FileManager.default.temporaryDirectory.appending(path: "link-\(UUID().uuidString)").path
+    try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: dir)
+    #expect(folderFiles(at: link) == ["a.txt"])
+}

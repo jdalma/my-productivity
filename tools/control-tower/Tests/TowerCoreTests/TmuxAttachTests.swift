@@ -133,3 +133,16 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     let panes = withoutAppGroups(parsePanes(text))
     #expect(panes.map(\.session) == ["0", "ct-mine"])
 }
+
+@Test func viewingAWorkerInTheTerminalMakesItsPaneActiveThenOpensItsTeam() throws {
+    let w = session("%7")
+    let jump = try #require(terminalJump(worker: w, team: team([session("%6"), w]), tmux: tmux))
+    #expect(jump == TerminalJump(team: "x", commands: [tmux + ["select-pane", "-t", "%7"]]))
+}
+
+@Test func aWorkerOutsideTmuxHasNoTerminalToView() {
+    var w = session("%7")
+    w.tmux = nil
+    #expect(terminalJump(worker: w, team: team([w]), tmux: tmux) == nil)
+    #expect(terminalJump(worker: session(""), team: team([session("")]), tmux: tmux) == nil)
+}

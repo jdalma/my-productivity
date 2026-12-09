@@ -185,7 +185,7 @@ struct BoardView: View {
         } detail: {
             DetailView(board: board, model: model, history: tower.history, selection: selection, home: home,
                        taskBoards: tower.taskBoards, ide: ide, openTask: { openTaskBoard($0.team, task: $0.task) },
-                       openBoard: { openTaskBoard($0) },
+                       openBoard: { openTaskBoard($0) }, openTeam: { go(Screen(.team($0))) },
                        dashboard: DashboardView(
                            usage: tower.usage,
                            advisor: tower.advisor,
@@ -722,6 +722,8 @@ private struct DetailView: View {
     let openTask: (TaskRef) -> Void
     /// Opens the team's task board window.
     let openBoard: (String) -> Void
+    /// Shows the team's screen.
+    let openTeam: (String) -> Void
     let dashboard: DashboardView
     @Environment(\.openWindow) private var openWindow
 
@@ -801,7 +803,9 @@ private struct DetailView: View {
             workspace: s.cwd,
             conversation: [("나", s.lastUser), ("에이전트", s.lastAssistant)],
             ide: s.tmux != nil,
-            attach: team.flatMap { attachTarget(worker: s, team: $0) } ?? attachTarget(loose: s),
+            // a worker's terminal is its team's: the worker screen is the editor, and its button goes there
+            attach: team == nil ? attachTarget(loose: s) : nil,
+            jump: team.flatMap { terminalJump(worker: s, team: $0) },
             tasks: workerTaskLine(row, team: team), worker: row.worker?.workerName)
     }
 
@@ -819,6 +823,7 @@ private struct DetailView: View {
             conversation: [("최근 프롬프트", h.lastPrompt ?? "")],
             ide: false,
             attach: nil,
+            jump: nil,
             tasks: nil)
     }
 
@@ -830,15 +835,26 @@ private struct DetailView: View {
     }
 
     /// `ide`: a session in a tmux pane has its head over the rest, which its `attach` terminal fills, or the IDE
-    /// area while the terminal is gone; another scrolls, its recent conversation under the head.
+    /// area without one or while the terminal is gone; another scrolls, its recent conversation under the head.
+    /// `jump`: the head's button to the team's terminal with this pane active.
     private func detailBody(title: String, @ViewBuilder badges: () -> some View,
                             facts: [(String, String)], workspace: String, conversation: [(String, String)],
-                            ide: Bool, attach: AttachTarget?, tasks: WorkerTaskLine?, worker: String? = nil) -> some View {
+                            ide: Bool, attach: AttachTarget?, jump: TerminalJump?, tasks: WorkerTaskLine?,
+                            worker: String? = nil) -> some View {
         let head = VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(title).scaledFont(.title2, weight: .bold).lineLimit(1)
                 badges()
                 Spacer(minLength: 8)
+                if let jump {
+                    Button("터미널에서 보기", systemImage: "terminal") {
+                        Task {
+                            try? await FocusRunner.run(jump.commands, dryRun: attachDryRun())
+                            openTeam(jump.team)
+                        }
+                    }
+                    .help("팀 화면의 터미널에서 이 워커의 pane을 고릅니다")
+                }
                 // the diff is read in its own window, never on a selection (T72)
                 Button("변경 보기 (⌘D)", systemImage: "plus.forwardslash.minus") {
                     openWindow(id: "diff", value: DiffTarget(workspace: workspace))

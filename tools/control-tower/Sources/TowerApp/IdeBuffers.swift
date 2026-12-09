@@ -402,7 +402,7 @@ struct IdeCompare: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("디스크 → 내 편집 · " + file.path).scaledFont(.headline, weight: .semibold)
-                Text(changeCounts(added: file.added, removed: file.removed).joined(separator: " ")).foregroundStyle(TaskColor.secondaryText)
+                Text(changeCounts(added: file.added, removed: file.removed).joined(separator: " ")).foregroundStyle(.secondary)
                 Spacer()
                 Button("닫기", action: close).keyboardShortcut(.cancelAction)
             }

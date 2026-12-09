@@ -30,6 +30,20 @@ enum TaskColor {
     }
 }
 
+/// The secondary text: `TaskColor.secondaryText`, and on a selected row's accent (`backgroundProminence` increased)
+/// the selection's own text color, as `.secondary` turned there; the fixed gray reads 1.14:1 on the light accent.
+struct SecondaryText: ShapeStyle {
+    static func color(_ prominence: BackgroundProminence) -> Color {
+        prominence == .increased ? Color(nsColor: .alternateSelectedControlTextColor) : TaskColor.secondaryText
+    }
+
+    func resolve(in environment: EnvironmentValues) -> Color { Self.color(environment.backgroundProminence) }
+}
+
+extension ShapeStyle where Self == SecondaryText {
+    static var secondaryText: SecondaryText { SecondaryText() }
+}
+
 /// How a task state looks (design §4.1): each shape differs, so color is never the only cue.
 struct TaskStateStyle: Equatable {
     var label: String
@@ -786,7 +800,7 @@ struct TaskBoardView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(inlineMarkdown(a.body)).scaledFont(.body).lineLimit(allAnnouncements ? nil : 2).truncationMode(.tail)
                             .textSelection(.enabled).help(a.body)
-                        Text("\(a.createdBy ?? "?") · \(relativeTime(a.createdAt, now: now))").scaledFont(.callout).foregroundStyle(TaskColor.secondaryText)
+                        Text("\(a.createdBy ?? "?") · \(relativeTime(a.createdAt, now: now))").scaledFont(.callout).foregroundStyle(.secondaryText)
                     }
                 }
             }
@@ -802,7 +816,7 @@ struct TaskBoardView: View {
             VStack(alignment: .leading, spacing: 6) {
                 heading("워커별 맡은 일", more: idle > 0 ? (allWorkers ? "일 있는 워커만" : "+ \(idle)명 일 없음", { allWorkers.toggle() }) : nil)
                 if busy.isEmpty && !allWorkers {
-                    Text("맡은 일이 있는 워커가 없습니다").scaledFont(.callout).foregroundStyle(TaskColor.secondaryText)
+                    Text("맡은 일이 있는 워커가 없습니다").scaledFont(.callout).foregroundStyle(.secondaryText)
                 }
                 ForEach(allWorkers ? all : busy, id: \.name) { w in workerLine(w) }
             }
@@ -815,7 +829,7 @@ struct TaskBoardView: View {
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
             if let row { StatusIconView(badge: row.badge, style: .callout) }
             Text(w.name).scaledFont(.body, weight: .semibold)
-            Text(counts.isEmpty ? "일 없음" : counts.joined(separator: " · ")).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText)
+            Text(counts.isEmpty ? "일 없음" : counts.joined(separator: " · ")).scaledFont(.callout).foregroundStyle(.secondaryText)
             Spacer(minLength: 8)
             Button("보드에서 보기", systemImage: "arrow.up.forward.square") { if let row { select(row.id) } }
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
@@ -834,7 +848,7 @@ struct TaskBoardView: View {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 4) {
                     ForEach(Array(lines.prefix(allRecent ? lines.count : 3).enumerated()), id: \.offset) { _, l in
                         GridRow {
-                            Text(l.time).monospacedDigit().foregroundStyle(TaskColor.secondaryText)
+                            Text(l.time).monospacedDigit().foregroundStyle(.secondaryText)
                             Text(l.who).fontWeight(.semibold)
                             Text(l.what).lineLimit(2).help(l.what)
                         }

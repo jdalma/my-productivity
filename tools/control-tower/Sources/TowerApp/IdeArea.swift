@@ -229,13 +229,13 @@ struct IdeArea: View {
                 EditorSlot(editor: editor)
                     .overlay {
                         if state.shown == nil {
-                            Text("오른쪽 트리에서 파일을 고르세요").foregroundStyle(TaskColor.secondaryText)
+                            Text("오른쪽 트리에서 파일을 고르세요").foregroundStyle(.secondaryText)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .background(.background)
                         }
                     }
             } else {
-                Text("편집기 페이지가 빌드되지 않았습니다 (editor-web에서 npm run build)").foregroundStyle(TaskColor.secondaryText)
+                Text("편집기 페이지가 빌드되지 않았습니다 (editor-web에서 npm run build)").foregroundStyle(.secondaryText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -250,7 +250,7 @@ struct IdeArea: View {
                 Text("편집기").scaledFont(.headline, weight: .semibold)
             }
             Spacer(minLength: 8)
-            Text(state.status).scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText).lineLimit(1)
+            Text(state.status).scaledFont(.caption1).foregroundStyle(.secondaryText).lineLimit(1)
             Button(state.readOnly ? "잠금 해제" : "잠그기", systemImage: state.readOnly ? "lock" : "lock.open") {
                 if let warning = state.unlockWarning { unlockAsked = warning } else { Task { await state.session?.toggleLock() } }
             }

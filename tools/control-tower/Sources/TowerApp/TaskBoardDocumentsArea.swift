@@ -95,7 +95,7 @@ struct DocumentsArea: View {
             head
             if unfolded {
                 if let notice {
-                    Text(notice).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).textSelection(.enabled)
+                    Text(notice).scaledFont(.callout).foregroundStyle(.secondaryText).textSelection(.enabled)
                         .padding(.horizontal, 16).padding(.bottom, 4)
                 }
                 lines
@@ -126,10 +126,10 @@ struct DocumentsArea: View {
             Button { unfolded.toggle() } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: unfolded ? "chevron.down" : "chevron.right")
-                        .scaledFont(.caption1, weight: .semibold).foregroundStyle(TaskColor.secondaryText).frame(width: 12 * scale)
-                    Image(systemName: "doc.on.doc").foregroundStyle(TaskColor.secondaryText)
+                        .scaledFont(.caption1, weight: .semibold).foregroundStyle(.secondaryText).frame(width: 12 * scale)
+                    Image(systemName: "doc.on.doc").foregroundStyle(.secondaryText)
                     Text("문서").fontWeight(.bold)
-                    Text(documentsSummary(documents)).monospacedDigit().foregroundStyle(TaskColor.secondaryText)
+                    Text(documentsSummary(documents)).monospacedDigit().foregroundStyle(.secondaryText)
                     Spacer(minLength: 8)
                 }
                 .scaledFont(.headline)
@@ -248,9 +248,9 @@ struct DocumentsArea: View {
         Button { open.wrappedValue.toggle() } label: {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: open.wrappedValue ? "chevron.down" : "chevron.right")
-                    .scaledFont(.caption2, weight: .semibold).foregroundStyle(TaskColor.secondaryText).frame(width: 10 * scale)
+                    .scaledFont(.caption2, weight: .semibold).foregroundStyle(.secondaryText).frame(width: 10 * scale)
                 Text(title).fontWeight(.semibold)
-                Text(count).monospacedDigit().foregroundStyle(TaskColor.secondaryText)
+                Text(count).monospacedDigit().foregroundStyle(.secondaryText)
             }
             .scaledFont(.subheadline)
             .padding(.horizontal, 12).padding(.top, 8).padding(.bottom, 2)
@@ -264,7 +264,7 @@ struct DocumentsArea: View {
     }
 
     private func groupTitle(_ title: String) -> some View {
-        Text(title).scaledFont(.callout, weight: .semibold).foregroundStyle(TaskColor.secondaryText)
+        Text(title).scaledFont(.callout, weight: .semibold).foregroundStyle(.secondaryText)
             .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 2)
             .accessibilityAddTraits(.isHeader)
     }
@@ -282,7 +282,7 @@ struct DocumentsArea: View {
                 Text("\(b.count)").monospacedDigit()
                 Spacer(minLength: 0)
             }
-            .scaledFont(.callout).foregroundStyle(TaskColor.secondaryText)
+            .scaledFont(.callout).foregroundStyle(.secondaryText)
             .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 2)
             .contentShape(Rectangle())
         }
@@ -296,7 +296,7 @@ struct DocumentsArea: View {
     private func note(_ text: String, path: String?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(text).scaledFont(.callout)
-            if let path { Text(path).scaledFont(.callout, design: .monospaced).foregroundStyle(TaskColor.secondaryText) }
+            if let path { Text(path).scaledFont(.callout, design: .monospaced).foregroundStyle(.secondaryText) }
         }
         .textSelection(.enabled)
         .padding(.horizontal, 12).padding(.vertical, 4)
@@ -334,15 +334,15 @@ struct DocumentsArea: View {
         let items = documentMenuItems(r)
         let marks = lineMarks(r, state: st.stateText, picked: picked, shownPagePath: shownPagePath)
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: st.symbol).foregroundStyle(TaskColor.secondaryText).frame(width: 18 * scale)
-            Text(r.line.title).foregroundStyle(st.state == nil ? Color.primary : TaskColor.secondaryText).lineLimit(1).layoutPriority(1)
+            Image(systemName: st.symbol).foregroundStyle(.secondaryText).frame(width: 18 * scale)
+            Text(r.line.title).foregroundStyle(st.state == nil ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondaryText)).lineLimit(1).layoutPriority(1)
             if !r.line.note.isEmpty {
-                Text(r.line.note).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).lineLimit(1).truncationMode(r.isFromFolder ? .middle : .tail)
+                Text(r.line.note).scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(r.isFromFolder ? .middle : .tail)
                     .frame(minWidth: Self.noteMinWidth * scale, alignment: .leading)
             }
             Spacer(minLength: 8)
             if !marks.isEmpty {
-                Text(marks.joined(separator: " · ")).scaledFont(.caption1, weight: .semibold).monospacedDigit().foregroundStyle(TaskColor.secondaryText)
+                Text(marks.joined(separator: " · ")).scaledFont(.caption1, weight: .semibold).monospacedDigit().foregroundStyle(.secondaryText)
                     .lineLimit(1).layoutPriority(Self.statePriority)
             }
         }

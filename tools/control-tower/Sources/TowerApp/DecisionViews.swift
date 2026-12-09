@@ -58,17 +58,17 @@ struct DecisionRow: View {
                 Image(systemName: d.open ? "person.fill.questionmark" : "checkmark.bubble")
                     .foregroundStyle(d.open ? TaskColor.pink : TaskColor.gray).accessibilityHidden(true)
                 // where a task line shows its id (T219)
-                Text(d.id).scaledFont(.callout, design: .monospaced).foregroundStyle(TaskColor.secondaryText).lineLimit(1).fixedSize()
+                Text(d.id).scaledFont(.callout, design: .monospaced).foregroundStyle(.secondaryText).lineLimit(1).fixedSize()
                 Text(decisionQuestion(d)).scaledFont(.body, weight: d.open ? .semibold : .regular)
                     .lineLimit(2).truncationMode(.tail)
                 Spacer(minLength: 8)
                 Text(detailClock(d.open ? d.brief.askedAt : d.answeredAt, now: now) ?? "")
-                    .scaledFont(.callout).monospacedDigit().foregroundStyle(TaskColor.secondaryText).fixedSize()
+                    .scaledFont(.callout).monospacedDigit().foregroundStyle(.secondaryText).fixedSize()
             }
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                tasksLine(d).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).lineLimit(1).truncationMode(.tail)
+                tasksLine(d).scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.tail)
                 Text(d.open ? (askedLine(d.brief, now: now).map { "· \($0)" } ?? "") : "· \(decisionAnswerText(d))")
-                    .scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).lineLimit(1).truncationMode(.tail)
+                    .scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.tail)
             }
             .padding(.leading, 22 * scale)
         }
@@ -113,7 +113,7 @@ struct DecisionDetailView: View {
                     }
                     GridRow {
                         PropertyName("물은 사람", symbol: "person")
-                        if let by = d.brief.askedBy { PersonTag(name: by) } else { Text("기록 없음").scaledFont(.callout).foregroundStyle(TaskColor.secondaryText) }
+                        if let by = d.brief.askedBy { PersonTag(name: by) } else { Text("기록 없음").scaledFont(.callout).foregroundStyle(.secondaryText) }
                     }
                     GridRow {
                         PropertyName("물은 때", symbol: "clock")
@@ -122,7 +122,7 @@ struct DecisionDetailView: View {
                     GridRow {
                         PropertyName("관련 작업", symbol: "arrow.left.arrow.right")
                         VStack(alignment: .leading, spacing: 4) {
-                            if d.related.isEmpty { Text("작업 없음").scaledFont(.callout).foregroundStyle(TaskColor.secondaryText) }
+                            if d.related.isEmpty { Text("작업 없음").scaledFont(.callout).foregroundStyle(.secondaryText) }
                             ForEach(d.related, id: \.self) { id in
                                 TaskLink(id: id, task: tasks.first { $0.id == id }, team: team, pick: pick)
                             }
@@ -152,11 +152,11 @@ struct DecisionAnswerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("사용자 결정").scaledFont(.callout, weight: .semibold).foregroundStyle(TaskColor.secondaryText).accessibilityAddTraits(.isHeader)
+            Text("사용자 결정").scaledFont(.callout, weight: .semibold).foregroundStyle(.secondaryText).accessibilityAddTraits(.isHeader)
             Text(decisionAnswerText(decision)).scaledFont(.body, weight: .semibold).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
             if let line = decisionAnsweredLine(decision, now: now) {
-                Text(line).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText)
+                Text(line).scaledFont(.callout).foregroundStyle(.secondaryText)
             }
         }
         .padding(12)

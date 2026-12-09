@@ -273,7 +273,7 @@ struct ChangesView: View {
             if let loaded = state.loaded, loaded.workspace == workspace {
                 switch loaded.result {
                 case .notARepo:
-                    Text("git 저장소 아님").foregroundStyle(TaskColor.secondaryText)
+                    Text("git 저장소 아님").foregroundStyle(.secondary)
                 case .diff(let d):
                     content(d, candidates: loaded.candidates)
                 }
@@ -300,7 +300,7 @@ struct ChangesView: View {
         let pinned = state.pins[d.toplevel]
         return HStack(spacing: 8) {
             Text("변경").scaledFont(.headline, weight: .semibold)
-            if case .resolved = d.base { Text("base").foregroundStyle(TaskColor.secondaryText) }
+            if case .resolved = d.base { Text("base").foregroundStyle(.secondary) }
             Menu {
                 Button { setPin(nil, d.toplevel) } label: {
                     if pinned == nil { Label("자동", systemImage: "checkmark") } else { Text("자동") }
@@ -317,7 +317,7 @@ struct ChangesView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
             if case .resolved(_, let mb) = d.base {
-                Text("갈라진 지점").foregroundStyle(TaskColor.secondaryText)
+                Text("갈라진 지점").foregroundStyle(.secondary)
                 Text(String(mb.prefix(7))).scaledFont(.body, design: .monospaced).textSelection(.enabled)
             }
             Spacer()
@@ -361,12 +361,12 @@ struct ChangesView: View {
             if let section {
                 SectionBody(section: section, part: part, state: state)
             } else if let note {
-                Text(note).foregroundStyle(TaskColor.secondaryText)
+                Text(note).foregroundStyle(.secondary)
             }
         } label: {
             HStack(spacing: 8) {
                 Text(title).scaledFont(.subheadline, weight: .semibold)
-                if !detail.isEmpty { Text(detail).scaledFont(.caption1, design: .monospaced).foregroundStyle(TaskColor.secondaryText) }
+                if !detail.isEmpty { Text(detail).scaledFont(.caption1, design: .monospaced).foregroundStyle(.secondary) }
                 Spacer()
                 if let section {
                     if !section.files.isEmpty || !section.newFiles.isEmpty {
@@ -374,7 +374,7 @@ struct ChangesView: View {
                         Button("모두 접기") { state.setExpanded(keys, false) }.buttonStyle(.link)
                         Button("모두 펼치기") { state.setExpanded(keys, true) }.buttonStyle(.link)
                     }
-                    Text("파일 \(section.files.count + section.untracked.count)").foregroundStyle(TaskColor.secondaryText)
+                    Text("파일 \(section.files.count + section.untracked.count)").foregroundStyle(.secondary)
                     Counts(added: section.added, removed: section.removed, onCanvas: true)
                 }
             }
@@ -406,7 +406,7 @@ private struct SectionBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if section.files.isEmpty && section.untracked.isEmpty {
-                Text("변경 없음").foregroundStyle(TaskColor.secondaryText)
+                Text("변경 없음").foregroundStyle(.secondary)
             }
             ForEach(section.files + section.newFiles, id: \.path) { file in
                 let key = DiffFileKey(part: part, path: file.path)
@@ -416,10 +416,10 @@ private struct SectionBody: View {
             let read = Set(section.newFiles.map(\.path))
             ForEach(section.untracked.filter { !read.contains($0) }, id: \.self) { path in
                 HStack(spacing: 8) {
-                    Image(systemName: "doc.badge.plus").foregroundStyle(TaskColor.secondaryText)
+                    Image(systemName: "doc.badge.plus").foregroundStyle(.secondary)
                     Text(path).scaledFont(.body, design: .monospaced).lineLimit(1).truncationMode(.middle)
                     Spacer()
-                    Text("새 파일 · 추적 안 함").scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText)
+                    Text("새 파일 · 추적 안 함").scaledFont(.caption1).foregroundStyle(.secondary)
                 }
                 .id(DiffFileKey(part: part, path: path))
             }

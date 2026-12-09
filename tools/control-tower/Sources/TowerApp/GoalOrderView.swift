@@ -113,7 +113,7 @@ struct GoalOrderList: View {
 
     private func head(_ g: GoalOrder, _ tag: GoalTag) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(g.id).scaledFont(.callout, design: .monospaced).foregroundStyle(TaskColor.secondaryText)
+            Text(g.id).scaledFont(.callout, design: .monospaced).foregroundStyle(.secondaryText)
             Text(g.title ?? (g.path as NSString).lastPathComponent).scaledFont(.headline, weight: .semibold).lineLimit(1)
             Spacer(minLength: 8)
             tagView(tag)
@@ -133,7 +133,7 @@ struct GoalOrderList: View {
         case _ where tag.warns:
             Label(tag.text, systemImage: "exclamationmark.triangle.fill").scaledFont(.callout).foregroundStyle(TaskColor.orange)
         default:
-            Text(tag.text).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText)
+            Text(tag.text).scaledFont(.callout).foregroundStyle(.secondaryText)
         }
     }
 
@@ -149,7 +149,7 @@ struct GoalOrderList: View {
                 Label("순서에 순환이 있어 단계를 계산할 수 없습니다", systemImage: "exclamationmark.triangle.fill")
                     .scaledFont(.callout, weight: .semibold).foregroundStyle(TaskColor.orange)
                 Text(cycle.joined(separator: " → ")).scaledFont(.callout, design: .monospaced).textSelection(.enabled)
-                Text("pm이 목표 파일의 ## 순서를 고쳐야 합니다.").scaledFont(.callout).foregroundStyle(TaskColor.secondaryText)
+                Text("pm이 목표 파일의 ## 순서를 고쳐야 합니다.").scaledFont(.callout).foregroundStyle(.secondaryText)
                 Button("목표 파일 열기") { openGoalFile(g) }
             }
             .padding(10)
@@ -168,7 +168,7 @@ struct GoalOrderList: View {
                             let h = WaveHead(w, number: i + 1)
                             VStack(alignment: .leading, spacing: 6) {
                                 Text("단계 \(h.number) · \(h.count)").scaledFont(.subheadline, weight: .semibold)
-                                    .foregroundStyle(TaskColor.secondaryText).accessibilityAddTraits(.isHeader)
+                                    .foregroundStyle(.secondaryText).accessibilityAddTraits(.isHeader)
                                 cards(g, w)
                             }
                             .accessibilityElement(children: .contain).accessibilityLabel(h.spoken)
@@ -197,7 +197,7 @@ struct GoalOrderList: View {
                 if h.allComplete { Image(systemName: "checkmark.circle.fill").foregroundStyle(TaskColor.green) }
                 Text("단계 \(h.number)").scaledFont(.subheadline, weight: .semibold)
                 Spacer(minLength: 4)
-                Text(h.count).scaledFont(.caption1).monospacedDigit().foregroundStyle(TaskColor.secondaryText)
+                Text(h.count).scaledFont(.caption1).monospacedDigit().foregroundStyle(.secondaryText)
             }
             .accessibilityHidden(true)
             cards(g, w)
@@ -252,7 +252,7 @@ private struct GoalCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 5) {
                 if let state = node.state { TaskStateIcon(state: state, style: .callout, muted: muted) }
                 Text(node.task).scaledFont(.callout, design: .monospaced)
-                if let items = itemsLabel(node.items) { Text(items).scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText) }
+                if let items = itemsLabel(node.items) { Text(items).scaledFont(.caption1).foregroundStyle(.secondaryText) }
             }
             if let title = node.title {
                 Text(title).scaledFont(.callout).lineLimit(2).help(title)
@@ -291,9 +291,9 @@ private struct GoalCard: View {
             Label(line.text(), systemImage: "exclamationmark.triangle.fill").scaledFont(.caption1)
                 .foregroundStyle(TaskColor.orange).help(line.text(full: true))
         case .waiting:
-            Text(line.text()).scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText).help(line.text(full: true))
+            Text(line.text()).scaledFont(.caption1).foregroundStyle(.secondaryText).help(line.text(full: true))
         default:
-            Text(line.text()).scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText)
+            Text(line.text()).scaledFont(.caption1).foregroundStyle(.secondaryText)
         }
     }
 

@@ -59,7 +59,7 @@ struct TodoBar: View {
             ProgressView(value: Double(min(done, total)), total: Double(max(total, 1))).progressViewStyle(.linear)
                 .tint(TaskColor.blue).frame(width: (compact ? 36 : 72) * scale)
             Text("\(done) / \(total)").scaledFont(compact ? .caption1 : .callout).monospacedDigit()
-                .foregroundStyle(compact ? TaskColor.secondaryText : Color.primary)
+                .foregroundStyle(compact ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.primary))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("할 일")
@@ -72,7 +72,7 @@ struct DetailLocation: View {
     let parts: [String]
 
     var body: some View {
-        Text(parts.joined(separator: " › ")).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).textSelection(.enabled)
+        Text(parts.joined(separator: " › ")).scaledFont(.callout).foregroundStyle(.secondaryText).textSelection(.enabled)
             .accessibilityLabel(parts.joined(separator: ", "))
     }
 }
@@ -96,7 +96,7 @@ struct PropertyName: View {
     }
 
     var body: some View {
-        Label(name, systemImage: symbol).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).gridColumnAlignment(.leading)
+        Label(name, systemImage: symbol).scaledFont(.callout).foregroundStyle(.secondaryText).gridColumnAlignment(.leading)
     }
 }
 
@@ -125,7 +125,7 @@ struct TaskLink: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if let relation { Text(relation).scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText) }
+            if let relation { Text(relation).scaledFont(.caption1).foregroundStyle(.secondaryText) }
             Button { pick(id) } label: {
                 HStack(spacing: 5) {
                     if let task { TaskStateIcon(state: task.state, style: .callout) }
@@ -165,7 +165,7 @@ struct DetailSectionTitle: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title).scaledFont(.title3, weight: .semibold)
-            if let count { Text(count).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText) }
+            if let count { Text(count).scaledFont(.callout).foregroundStyle(.secondaryText) }
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
@@ -186,7 +186,7 @@ struct ReportPreview: View {
         DisclosureGroup(isExpanded: $open) {
             Group {
                 if let failure {
-                    Text(failure).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).textSelection(.enabled)
+                    Text(failure).scaledFont(.callout).foregroundStyle(.secondaryText).textSelection(.enabled)
                 } else if let blocks {
                     MarkdownView(blocks: blocks)
                 } else {

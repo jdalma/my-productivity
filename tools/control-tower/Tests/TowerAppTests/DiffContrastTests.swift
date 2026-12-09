@@ -180,3 +180,12 @@ func secondaryTextReadsAtFourPointFive(_ name: NSAppearance.Name) {
         #expect(c >= 4.5, "\(name.rawValue): \(c)")
     }
 }
+
+/// R118 M1: the secondary text on a selected row's accent, where SwiftUI raises the background's prominence.
+@Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+func secondaryTextReadsOnASelectedRow(_ name: NSAppearance.Name) {
+    let accent = resolve(Color(nsColor: .selectedContentBackgroundColor), name)
+    let c = contrast(over(resolve(SecondaryText.color(.increased), name), accent), accent)
+    #expect(c >= 4.5, "\(name.rawValue): \(c)")
+    #expect(SecondaryText.color(.standard) == TaskColor.secondaryText)
+}

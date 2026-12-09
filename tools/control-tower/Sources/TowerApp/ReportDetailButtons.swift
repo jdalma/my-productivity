@@ -164,7 +164,7 @@ private struct KeptReport: View {
     var body: some View {
         Group {
             if let failure {
-                Text(failure).scaledFont(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(failure).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).textSelection(.enabled)
             } else if let blocks {
                 MarkdownView(blocks: blocks)
             } else {

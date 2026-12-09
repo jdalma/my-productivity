@@ -38,7 +38,7 @@ func titledIds(_ text: AttributedString, _ ids: BoardIds?) -> AttributedString {
             text[range].link = c.url
         }
         var after = AttributedString(" " + title)
-        after.foregroundColor = .secondary
+        after.foregroundColor = TaskColor.secondaryText
         text.insert(after, at: range.upperBound)
     }
     return text

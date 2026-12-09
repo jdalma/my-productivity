@@ -17,7 +17,7 @@ struct VerdictStyle: Equatable {
         case "approve": VerdictStyle(label: "승인", symbol: "checkmark.seal.fill", color: TaskColor.green)
         case "changes": VerdictStyle(label: "수정 요청", symbol: "arrow.uturn.backward.circle.fill", color: TaskColor.orange)
         case "hold": VerdictStyle(label: "보류", symbol: "pause.circle.fill", color: TaskColor.red)
-        default: VerdictStyle(label: verdict, symbol: "questionmark.circle", color: .secondary)
+        default: VerdictStyle(label: verdict, symbol: "questionmark.circle", color: TaskColor.secondaryText)
         }
     }
 }
@@ -34,10 +34,10 @@ struct FindingStyle: Equatable {
         case .open: FindingStyle(label: "열림", symbol: "smallcircle.filled.circle", color: TaskColor.red)
         case .fixedPending: FindingStyle(label: "고침 · 리뷰 대기", symbol: "checkmark.circle", color: TaskColor.orange)
         case .fixedApproved: FindingStyle(label: "수정됨", symbol: "checkmark", color: TaskColor.green)
-        case .backlog: FindingStyle(label: "나중에 하기로", symbol: "tray.and.arrow.down", color: .secondary)
-        case .acceptedLimit: FindingStyle(label: "한계로 받아들임", symbol: "minus.circle", color: .secondary)
-        case .rejected: FindingStyle(label: "지적 아님", symbol: "xmark", color: .secondary, struck: true)
-        case .other(let state): FindingStyle(label: state, symbol: "questionmark.circle", color: .secondary)
+        case .backlog: FindingStyle(label: "나중에 하기로", symbol: "tray.and.arrow.down", color: TaskColor.secondaryText)
+        case .acceptedLimit: FindingStyle(label: "한계로 받아들임", symbol: "minus.circle", color: TaskColor.secondaryText)
+        case .rejected: FindingStyle(label: "지적 아님", symbol: "xmark", color: TaskColor.secondaryText, struck: true)
+        case .other(let state): FindingStyle(label: state, symbol: "questionmark.circle", color: TaskColor.secondaryText)
         }
     }
 }
@@ -249,7 +249,7 @@ struct TaskDetailHead: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(task.id).scaledFont(.title1, weight: .bold, design: .monospaced).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(task.id).scaledFont(.title1, weight: .bold, design: .monospaced).foregroundStyle(TaskColor.secondaryText).textSelection(.enabled)
             Text(title).scaledFont(.title1, weight: .bold).lineLimit(3).textSelection(.enabled).help(task.title)
         }
     }
@@ -355,7 +355,7 @@ private struct TaskDetailBody: View {
                         case .reading:
                             HStack(spacing: 6) {
                                 ProgressView().controlSize(.small)
-                                Text("기록을 읽는 중…").scaledFont(.callout).foregroundStyle(.secondary)
+                                Text("기록을 읽는 중…").scaledFont(.callout).foregroundStyle(TaskColor.secondaryText)
                             }
                         case .taskInfo: taskInfo(t)
                         }
@@ -474,7 +474,7 @@ private struct TaskDetailBody: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     TaskLink(id: r.task, task: boardTasks[r.task], team: team, pick: pick)
                     if let c = r.caption {
-                        Text(c).scaledFont(.caption1).foregroundStyle(.secondary).fixedSize()
+                        Text(c).scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText).fixedSize()
                             .accessibilityLabel(r.spoken ?? c)
                     }
                 }
@@ -496,7 +496,7 @@ private struct TaskDetailBody: View {
                 }
             }
         } else {
-            Text("없음").scaledFont(.callout).foregroundStyle(.secondary)
+            Text("없음").scaledFont(.callout).foregroundStyle(TaskColor.secondaryText)
         }
     }
 
@@ -505,7 +505,7 @@ private struct TaskDetailBody: View {
         return VStack(alignment: .leading, spacing: 4) {
             Label("기록을 읽지 못했습니다", systemImage: "exclamationmark.triangle.fill").scaledFont(.headline, weight: .semibold)
             Text(p.title).scaledFont(.callout).textSelection(.enabled)
-            Text(p.detail).scaledFont(.callout, design: .monospaced).foregroundStyle(.secondary).textSelection(.enabled)
+            Text(p.detail).scaledFont(.callout, design: .monospaced).foregroundStyle(TaskColor.secondaryText).textSelection(.enabled)
             Button("다시 읽기", action: reload).help("다시 읽기 (⌘R)").padding(.top, 4)
         }
     }
@@ -534,7 +534,7 @@ private struct TaskDetailBody: View {
                         Image(systemName: style.symbol).scaledFont(.body).foregroundStyle(style.color).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(AttributedString("\(l.number). ") + boardMarkdown(l.text, ids)).documentText()
-                                .foregroundStyle(l.status == .done ? .secondary : .primary)
+                                .foregroundStyle(l.status == .done ? TaskColor.secondaryText : Color.primary)
                                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                             if let last = l.last { progressNote(last) }
                         }
@@ -553,7 +553,7 @@ private struct TaskDetailBody: View {
 
     private func progressNote(_ p: TaskProgress) -> some View {
         let when = [p.by, detailClock(p.at, now: now)].compactMap { $0 }.joined(separator: " ")
-        return Text(AttributedString(when.isEmpty ? "" : when + " · ") + boardMarkdown(p.note, ids)).scaledFont(.callout).foregroundStyle(.secondary)
+        return Text(AttributedString(when.isEmpty ? "" : when + " · ") + boardMarkdown(p.note, ids)).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText)
             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
     }
 
@@ -562,10 +562,10 @@ private struct TaskDetailBody: View {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(commits, id: \.sha) { c in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(detailClock(c.at, now: now) ?? "").scaledFont(.callout).monospacedDigit().foregroundStyle(.secondary)
-                        Text(String(c.sha.prefix(7))).scaledFont(.callout, design: .monospaced).foregroundStyle(.secondary)
+                        Text(detailClock(c.at, now: now) ?? "").scaledFont(.callout).monospacedDigit().foregroundStyle(TaskColor.secondaryText)
+                        Text(String(c.sha.prefix(7))).scaledFont(.callout, design: .monospaced).foregroundStyle(TaskColor.secondaryText)
                         Text(c.subject).scaledFont(.callout).lineLimit(2).textSelection(.enabled)
-                        if let n = c.files { Text("파일 \(n)개").scaledFont(.callout).foregroundStyle(.secondary) }
+                        if let n = c.files { Text("파일 \(n)개").scaledFont(.callout).foregroundStyle(TaskColor.secondaryText) }
                     }
                 }
             }
@@ -591,7 +591,7 @@ private struct TaskDetailBody: View {
             .padding(.top, 6)
         case .unreadable(let why)?:
             DetailSection(title: "티켓 본문") {
-                Text(why).scaledFont(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(why).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).textSelection(.enabled)
             }
         case .none?, nil:
             EmptyView()
@@ -670,12 +670,12 @@ private struct TaskDetailBody: View {
                 RefText(text: f.finding.summary, resolve: refs(f.raisedIn, d)).scaledFont(.callout, weight: f.pile == .open ? .semibold : .regular)
                     .strikethrough(style.struck).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Text(f.finding.id).scaledFont(.caption1, design: .monospaced).foregroundStyle(.secondary).fixedSize()
+                Text(f.finding.id).scaledFont(.caption1, design: .monospaced).foregroundStyle(TaskColor.secondaryText).fixedSize()
                     .textSelection(.enabled)
             }
             let origin = findingOrigin(f, task: task)
             if !origin.isEmpty {
-                Text(origin).scaledFont(.callout).foregroundStyle(f.status == .open ? Color.secondary : style.color == .secondary ? .secondary : style.color)
+                Text(origin).scaledFont(.callout).foregroundStyle(f.status == .open ? TaskColor.secondaryText : style.color)
                     .padding(.leading, indent)
             }
             if let repro = f.finding.repro?.nonEmptyText {
@@ -712,7 +712,7 @@ private struct TaskDetailBody: View {
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(alignment: .firstTextBaseline, spacing: 10) {
                                 Text(h.at.flatMap { detailClock($0, now: now) } ?? "다른 작업에서")
-                                    .scaledFont(.callout).monospacedDigit().foregroundStyle(.secondary)
+                                    .scaledFont(.callout).monospacedDigit().foregroundStyle(TaskColor.secondaryText)
                                     .frame(minWidth: 84 * scale, alignment: .leading)
                                 Text(boardMarkdown(h.text, ids)).scaledFont(.callout).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                                 Spacer(minLength: 8)
@@ -747,7 +747,7 @@ private struct TaskDetailBody: View {
                     HStack(alignment: .top, spacing: 10) {
                         Circle().strokeBorder(.tertiary, lineWidth: 1.5).frame(width: dot, height: dot).padding(.top, dot * 0.45)
                             .accessibilityHidden(true)
-                        Text("아직 제출이 없습니다").scaledFont(.callout).foregroundStyle(.secondary)
+                        Text("아직 제출이 없습니다").scaledFont(.callout).foregroundStyle(TaskColor.secondaryText)
                     }
                 }
             }
@@ -820,7 +820,7 @@ private struct TaskDetailBody: View {
     private func command(_ cmd: String, result: String?) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             CopyText(text: cmd, what: "명령", mono: true)
-            if let result = result?.nonEmptyText { Text("→ \(result)").scaledFont(.callout).foregroundStyle(.secondary).textSelection(.enabled) }
+            if let result = result?.nonEmptyText { Text("→ \(result)").scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).textSelection(.enabled) }
         }
     }
 
@@ -830,7 +830,7 @@ private struct TaskDetailBody: View {
     }
 
     private func factName(_ s: String) -> some View {
-        Text(s).scaledFont(.callout).foregroundStyle(.secondary).gridColumnAlignment(.leading)
+        Text(s).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).gridColumnAlignment(.leading)
     }
 
     // MARK: notes, task info
@@ -844,7 +844,7 @@ private struct TaskDetailBody: View {
                         let to = n.to.isEmpty ? "" : " → " + n.to.joined(separator: ", ")
                         let other = n.taskId.map { $0 == line.task.id ? "" : " · \($0)" } ?? ""
                         Text("\(n.createdBy ?? "?")\(to)\(detailClock(n.createdAt, now: now).map { " · \($0)" } ?? "")\(other)")
-                            .scaledFont(.callout).foregroundStyle(.secondary)
+                            .scaledFont(.callout).foregroundStyle(TaskColor.secondaryText)
                         Text(boardMarkdown(n.body, ids)).scaledFont(.callout).textSelection(.enabled)
                     }
                 }
@@ -957,7 +957,7 @@ struct WorkerTasksView: View {
 
     var body: some View {
         if line.tasks.isEmpty {
-            Text("진행 중인 작업 없음").scaledFont(.body).foregroundStyle(.secondary)
+            Text("진행 중인 작업 없음").scaledFont(.body).foregroundStyle(TaskColor.secondaryText)
         } else {
             WrapLayout(spacing: 8) {
                 ForEach(line.tasks.prefix(workerTasksShown), id: \.id) { t in

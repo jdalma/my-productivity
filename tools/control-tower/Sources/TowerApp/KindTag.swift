@@ -95,7 +95,7 @@ struct StatusIconView: View {
         case .check:
             Image(systemName: "checkmark.circle.fill").font(.system(size: size)).foregroundStyle(.green)
         case .idle:
-            Image(systemName: "circle").font(.system(size: size * 0.8)).foregroundStyle(.secondary)
+            Image(systemName: "circle").font(.system(size: size * 0.8)).foregroundStyle(TaskColor.secondaryText)
         }
     }
 }

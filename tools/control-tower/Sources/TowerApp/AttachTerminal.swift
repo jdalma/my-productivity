@@ -27,12 +27,12 @@ struct AttachTerminal: View {
                 // the tint is the border's: as text it reads under 4.5:1 on the window background
                 Text(link.typing ? "입력 중 · 나가기 ⌘K" : "클릭해서 입력")
                     .scaledFont(.caption1, weight: link.typing ? .semibold : .regular)
-                    .foregroundStyle(link.typing ? .primary : .secondary)
+                    .foregroundStyle(link.typing ? Color.primary : TaskColor.secondaryText)
             }
             .help("클릭하면 키가 이 터미널로 갑니다. Esc도 터미널로 갑니다. 나가려면 ⌘K를 누르거나 사이드바를 클릭합니다. 글자는 보드 글자 크기(⌘+/-)입니다.")
             if let gone = link.gone {
                 HStack(spacing: 8) {
-                    Text(gone).foregroundStyle(.secondary)
+                    Text(gone).foregroundStyle(TaskColor.secondaryText)
                     Button("다시 붙기") { link.gone = nil }
                 }
                 .padding(.vertical, 8)

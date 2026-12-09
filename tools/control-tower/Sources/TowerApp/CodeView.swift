@@ -188,7 +188,7 @@ struct CandidateListView: View {
     var body: some View {
         let (shown, more) = Self.page(items)
         VStack(alignment: .leading, spacing: 0) {
-            Text("후보 \(items.count)개 · ↑↓ Enter").scaledFont(.caption1).foregroundStyle(.secondary).padding(8)
+            Text("후보 \(items.count)개 · ↑↓ Enter").scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText).padding(8)
             Divider()
             ScrollViewReader { proxy in
                 ScrollView {
@@ -197,7 +197,7 @@ struct CandidateListView: View {
                             row(c, selected: i == selected).id(i)
                         }
                         if more > 0 {
-                            Text("\(more)개 더").scaledFont(.caption1).foregroundStyle(.secondary).padding(8)
+                            Text("\(more)개 더").scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText).padding(8)
                         }
                     }
                 }
@@ -219,9 +219,9 @@ struct CandidateListView: View {
         let (dir, name) = splitPath(c.location.path)
         return Button { choose(c) } label: {
             VStack(alignment: .leading, spacing: 2) {
-                (Text(name).fontWeight(.semibold) + Text(":\(c.location.line)") + Text("  " + dir).foregroundStyle(.secondary))
+                (Text(name).fontWeight(.semibold) + Text(":\(c.location.line)") + Text("  " + dir).foregroundStyle(TaskColor.secondaryText))
                     .lineLimit(1).truncationMode(.head)
-                Text(c.snippet).scaledFont(.caption1, design: .monospaced).foregroundStyle(.secondary).lineLimit(1)
+                Text(c.snippet).scaledFont(.caption1, design: .monospaced).foregroundStyle(TaskColor.secondaryText).lineLimit(1)
             }
             .scaledFont(.callout)
             .padding(.horizontal, 10).padding(.vertical, 5)

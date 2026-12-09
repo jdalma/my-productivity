@@ -16,7 +16,7 @@ struct DecisionBriefView: View {
             Text(brief.question).scaledFont(.title3, weight: .semibold).textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
-            if showsAsked, let asked = askedLine(brief, now: now) { Text(asked).scaledFont(.callout).foregroundStyle(.secondary) }
+            if showsAsked, let asked = askedLine(brief, now: now) { Text(asked).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText) }
             if let c = brief.context?.nonEmptyText { part("배경") { MarkdownView(short: c) } }
             if let heading = optionsHeading(brief) {
                 part(heading) {
@@ -63,7 +63,7 @@ struct DecisionBriefView: View {
     private func points(_ name: String, _ items: [String], symbol: String) -> some View {
         if !items.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Label(name, systemImage: symbol).scaledFont(.callout).foregroundStyle(.secondary).fixedSize()
+                Label(name, systemImage: symbol).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).fixedSize()
                 VStack(alignment: .leading, spacing: 2) { ForEach(Array(items.enumerated()), id: \.offset) { line($0.element) } }
             }
         }
@@ -71,7 +71,7 @@ struct DecisionBriefView: View {
 
     private func part(_ name: String, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(name).scaledFont(.callout, weight: .semibold).foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            Text(name).scaledFont(.callout, weight: .semibold).foregroundStyle(TaskColor.secondaryText).accessibilityAddTraits(.isHeader)
             content()
         }
     }

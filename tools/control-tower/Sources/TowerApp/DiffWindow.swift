@@ -55,7 +55,7 @@ struct DiffWindow: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if let scope = changes.diff(for: target.workspace).map({ diffScopeLabel(scope: $0.scope, sharers: []) }),
                        !scope.isEmpty {
-                        Text(scope).scaledFont(.caption1).foregroundStyle(.secondary)
+                        Text(scope).scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText)
                     }
                     ChangesView(workspace: target.workspace, at: tower.board?.at ?? "", state: changes)
                 }
@@ -146,7 +146,7 @@ struct DiffTreeSidebar: View {
                     if let full = state.fullTree {
                         ForEach(full.nodes, id: \.path) { TreeNodeRow(node: $0, part: nil, openByDefault: full.changed.contains, tree: state.tree) }
                     } else if state.fullTreeFailed {
-                        Text("파일 목록을 읽지 못함").scaledFont(.caption1).foregroundStyle(.secondary)
+                        Text("파일 목록을 읽지 못함").scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText)
                     } else {
                         ProgressView().controlSize(.small)
                     }
@@ -170,7 +170,7 @@ struct DiffTreeSidebar: View {
     private func section(_ title: String, _ s: DiffSection, _ part: DiffPart) -> some View {
         Section {
             let nodes = changeTree(s)
-            if nodes.isEmpty { Text("변경 없음").scaledFont(.caption1).foregroundStyle(.secondary) }
+            if nodes.isEmpty { Text("변경 없음").scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText) }
             ForEach(nodes, id: \.path) { TreeNodeRow(node: $0, part: part, openByDefault: { _ in true }, tree: state.tree) }
         } header: {
             Text(title).scaledFont(.subheadline, weight: .semibold)
@@ -222,20 +222,20 @@ struct TreeNodeRow: View {
                 }
             } label: {
                 Label(node.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
-                    .scaledFont(.caption1).foregroundStyle(.secondary)
+                    .scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText)
                     .help(node.path)
             }
             .tag(line)
         } else if case .file(let change) = node.kind {
             HStack(spacing: 4) {
                 Text(node.name).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(change == .unchanged ? .secondary : .primary)
+                    .foregroundStyle(change == .unchanged ? TaskColor.secondaryText : Color.primary)
                 Spacer(minLength: 4)
                 if workerWritten.contains(node.path) {
                     Image(systemName: "pencil").foregroundStyle(.orange).help("워커가 최근 \(Int(WorkerWrites.window))초 안에 쓴 파일")
                         .accessibilityLabel("워커가 최근에 씀")
                 }
-                marker(change).foregroundStyle(.secondary)
+                marker(change).foregroundStyle(TaskColor.secondaryText)
             }
             .scaledFont(.caption1, design: .monospaced)
             .help(node.path)

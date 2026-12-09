@@ -111,14 +111,14 @@ struct AdviceSheet: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let failed = advisor.record.failed, !advisor.running {
                         Label("\(adviceTimeText(failed.at))에 분석하지 못했습니다. \(failed.reason)", systemImage: "exclamationmark.triangle")
-                            .scaledFont(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                            .scaledFont(.body).foregroundStyle(TaskColor.secondaryText).fixedSize(horizontal: false, vertical: true)
                     }
                     if let advice = advisor.record.advice {
                         MarkdownView(blocks: markdownBlocks(advice.body))
                     } else if advisor.running {
-                        Text("분석을 쓰는 중입니다. 보통 10초쯤 걸립니다.").scaledFont(.body).foregroundStyle(.secondary)
+                        Text("분석을 쓰는 중입니다. 보통 10초쯤 걸립니다.").scaledFont(.body).foregroundStyle(TaskColor.secondaryText)
                     } else if advisor.record.failed == nil {
-                        Text("아직 분석이 없습니다.").scaledFont(.body).foregroundStyle(.secondary)
+                        Text("아직 분석이 없습니다.").scaledFont(.body).foregroundStyle(TaskColor.secondaryText)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,7 +126,7 @@ struct AdviceSheet: View {
             }
             Divider()
             HStack(spacing: 12) {
-                Text(footnote).scaledFont(.caption1).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(footnote).scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 12)
                 if advisor.running { ProgressView().controlSize(.small).accessibilityLabel("분석 중") }
                 Button(advisor.record.advice == nil ? "분석" : "다시 분석") { Task { await advisor.analyze(report) } }

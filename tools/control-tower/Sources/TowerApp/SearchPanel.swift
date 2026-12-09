@@ -125,11 +125,11 @@ struct SearchPanel: View {
                         VStack(alignment: .leading, spacing: 1) {
                             name(hit.path, line: hit.line)
                             Text(displayLine(hit.text).trimmingCharacters(in: .whitespaces))
-                                .scaledFont(.caption1, design: .monospaced).foregroundStyle(.secondary).lineLimit(1)
+                                .scaledFont(.caption1, design: .monospaced).foregroundStyle(TaskColor.secondaryText).lineLimit(1)
                         }
                     }
                 }
-                if r.more { Text("\(r.hits.count)줄까지만 보임. 더 길게 적으면 줄어듦").scaledFont(.caption1).foregroundStyle(.secondary).padding(8) }
+                if r.more { Text("\(r.hits.count)줄까지만 보임. 더 길게 적으면 줄어듦").scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText).padding(8) }
             }
         }
     }
@@ -154,11 +154,11 @@ struct SearchPanel: View {
     /// The file name, then its line, then its folder dimmer: the name is what was typed for.
     private func name(_ path: String, line: Int? = nil) -> some View {
         let (dir, name) = splitPath(path)
-        return (Text(name).fontWeight(.semibold) + Text(line.map { ":\($0)" } ?? "") + Text(dir.isEmpty ? "" : "  " + dir).foregroundStyle(.secondary))
+        return (Text(name).fontWeight(.semibold) + Text(line.map { ":\($0)" } ?? "") + Text(dir.isEmpty ? "" : "  " + dir).foregroundStyle(TaskColor.secondaryText))
             .lineLimit(1).truncationMode(.tail)
     }
 
     private func note(_ text: String) -> some View {
-        Text(text).scaledFont(.caption1).foregroundStyle(.secondary).padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        Text(text).scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText).padding(10).frame(maxWidth: .infinity, alignment: .leading)
     }
 }

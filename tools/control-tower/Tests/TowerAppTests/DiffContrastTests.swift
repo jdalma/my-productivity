@@ -167,3 +167,16 @@ func everyTerminalColorReadsAtFourPointFive(_ name: NSAppearance.Name) {
         for bg in backgrounds { #expect(contrast(c, bg) >= 4.5, "ANSI \(i) \(name.rawValue): \(contrast(c, bg))") }
     }
 }
+
+/// T119: the secondary text on the window, the text background and the detail's background in a dark capture
+/// (#242728, T117 report).
+@Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+func secondaryTextReadsAtFourPointFive(_ name: NSAppearance.Name) {
+    let detail: RGBA = (0x24 / 255.0, 0x27 / 255.0, 0x28 / 255.0, 1)
+    var backgrounds = [NSColor.windowBackgroundColor, .textBackgroundColor].map { resolve(Color(nsColor: $0), name) }
+    if name == .darkAqua { backgrounds.append(detail) }
+    for bg in backgrounds {
+        let c = contrast(over(resolve(TaskColor.secondaryText, name), bg), bg)
+        #expect(c >= 4.5, "\(name.rawValue): \(c)")
+    }
+}

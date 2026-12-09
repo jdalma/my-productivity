@@ -64,14 +64,14 @@ struct MarkdownView: View {
                 .accessibilityAddTraits(.isHeader)
         case .listItem(let depth, let marker, let text):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(marker).scaledFont(.body).foregroundStyle(.secondary).monospacedDigit()
+                Text(marker).scaledFont(.body).foregroundStyle(TaskColor.secondaryText).monospacedDigit()
                 inline(text).documentText()
             }
             .padding(.leading, CGFloat(depth) * 18)
         case .task(let depth, let done, let text):
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 CheckBoxMark(done: done).scaledFont(.body)
-                inline(text).documentText().foregroundStyle(done ? .secondary : .primary)
+                inline(text).documentText().foregroundStyle(done ? TaskColor.secondaryText : Color.primary)
             }
             .padding(.leading, CGFloat(depth) * 18)
             .accessibilityElement(children: .combine)
@@ -111,7 +111,7 @@ struct MarkdownView: View {
         case .quote(let text):
             HStack(alignment: .top, spacing: 8) {
                 RoundedRectangle(cornerRadius: 1).fill(.tertiary).frame(width: 3)
-                inline(text).documentText().foregroundStyle(.secondary)
+                inline(text).documentText().foregroundStyle(TaskColor.secondaryText)
             }
             .fixedSize(horizontal: false, vertical: true)
         case .paragraph(let text):
@@ -133,7 +133,7 @@ struct MarkdownView: View {
     private func literal(_ lines: [String], language: String? = nil) -> some View {
         VStack(alignment: .trailing, spacing: 0) {
             if let language {
-                Text(language).scaledFont(.caption1).foregroundStyle(.secondary).padding(.horizontal, 8).padding(.top, 4)
+                Text(language).scaledFont(.caption1).foregroundStyle(TaskColor.secondaryText).padding(.horizontal, 8).padding(.top, 4)
                     .accessibilityLabel("코드 언어 \(language)")
             }
             ScrollView(.horizontal) {

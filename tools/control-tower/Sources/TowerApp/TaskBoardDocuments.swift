@@ -286,10 +286,10 @@ struct DocumentPageView: View {
                     Button("문서 닫기", systemImage: "xmark", action: close).labelStyle(.iconOnly).buttonStyle(.borderless)
                         .help("문서 닫기 (Esc)")
                 }
-                Text(path).scaledFont(.callout, design: .monospaced).foregroundStyle(.secondary).textSelection(.enabled)
+                Text(path).scaledFont(.callout, design: .monospaced).foregroundStyle(TaskColor.secondaryText).textSelection(.enabled)
                 Divider()
                 if let failure {
-                    Text(failure).scaledFont(.callout).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(failure).scaledFont(.callout).foregroundStyle(TaskColor.secondaryText).textSelection(.enabled)
                 } else if let blocks {
                     MarkdownView(blocks: blocks)
                 } else {

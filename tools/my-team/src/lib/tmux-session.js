@@ -753,8 +753,9 @@ export async function killTeamSession(sessionName, workerPaneIds, leaderPaneId, 
     const sessionTarget = sessionName.split(':')[0] ?? sessionName;
     if (process.env.MY_TEAM_ALLOW_KILL_CURRENT_SESSION !== '1' && process.env.TMUX) {
         try {
-            const current = await tmuxCmdAsync(['display-message', '-p', '#S']);
-            if (current.stdout.trim() === sessionTarget) return;
+            // from a pane a grouped session (control-tower's ct-<session>) shares, #S is the grouped one
+            const current = await tmuxCmdAsync(['display-message', '-p', '#{session_group}|#S']);
+            if (current.stdout.trim().split('|').includes(sessionTarget)) return;
         } catch { /* best effort */ }
     }
     try { await tmuxExecAsync(['kill-session', '-t', sessionTarget]); } catch { /* gone */ }

@@ -152,3 +152,34 @@ test('board notices take the same check, and leave process.env as it was (R70 L3
     assert.deepEqual(refused.map((e) => [e.worker, e.to]), [['pm', 'core']], 'board notices log their refusals too');
     assert.deepEqual(events.map((e) => e.type), ['board', 'trigger-refused'], 'T65: the board change first, then its notice\'s refusal');
 });
+
+test('a pane the team\'s session shares with a grouped session (control-tower\'s ct-<session>) still gets the trigger', async (t) => {
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'mt-owner-panes-')));
+    t.after(() => rmSync(scratch, { recursive: true, force: true }));
+    const alice = pane(t, scratch, 'own-session6', 'alice');
+    const bobPane = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', 'own-session6', sink(join(scratch, 'bob6.typed'))], { stdio: 'pipe' }).trim();
+    tmuxExec(['set-option', '-p', '-t', bobPane, '@worker_name', 'bob'], { stdio: 'pipe' });
+    tmuxExec(['new-session', '-d', '-t', 'own-session6', '-s', 'ct-own-session6'], { stdio: 'pipe' });
+    t.after(() => { try { tmuxExec(['kill-session', '-t', 'ct-own-session6'], { stdio: 'pipe' }); } catch { /* gone */ } });
+    assert.equal(tmuxExec(['display-message', '-p', '-t', bobPane, '#{session_name}'], { stdio: 'pipe' }).trim(), 'ct-own-session6',
+        'tmux names the grouped session for the pane: the case this test is about');
+    const { spool } = team(t, { session: 'own-session6', workers: [{ name: 'alice', pane_id: alice.id }, { name: 'bob', pane_id: bobPane }] });
+    const r = await runApiSendMessage({ kind: 'notice', team_name: 'own-team', from_worker: 'alice', to_worker: 'bob', body: 'hi' }, { env });
+    assert.equal(r.warning, undefined, r.warning);
+    assert.equal(spool('bob'), 1);
+    assert.deepEqual(readFileSync(join(scratch, 'bob6.typed'), 'utf-8').split('\n').filter(Boolean), ['new-message:alice']);
+});
+
+test('a pane of another team\'s session group, with the recipient\'s name: nothing typed', async (t) => {
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'mt-owner-panes-')));
+    t.after(() => rmSync(scratch, { recursive: true, force: true }));
+    const mine = pane(t, scratch, 'own-session7', 'alice');
+    const theirs = pane(t, scratch, 'other-team-session7', 'bob');
+    tmuxExec(['new-session', '-d', '-t', 'other-team-session7', '-s', 'ct-other-team-session7'], { stdio: 'pipe' });
+    t.after(() => { try { tmuxExec(['kill-session', '-t', 'ct-other-team-session7'], { stdio: 'pipe' }); } catch { /* gone */ } });
+    const { spool } = team(t, { session: 'own-session7', workers: [{ name: 'alice', pane_id: mine.id }, { name: 'bob', pane_id: theirs.id }] });
+    const r = await runApiSendMessage({ kind: 'notice', team_name: 'own-team', from_worker: 'alice', to_worker: 'bob', body: 'x' }, { env });
+    assert.deepEqual(theirs.typed(), [], 'the other team\'s pane got nothing');
+    assert.equal(spool('bob'), 1);
+    assert.match(r.warning ?? '', /not typed/);
+});

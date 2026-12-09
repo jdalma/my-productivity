@@ -365,7 +365,9 @@ function absorbLocked(dir, canonicalPath, workerName) {
  * Whether `paneId` is, right now, `owner.worker`'s pane in `owner.session` (T63e1, R70 R1): the same
  * (session, @worker_name) test as team liveness. Pane ids are server-wide and reused, so a stale manifest
  * (a stopped team, a restarted tmux) can name another team's pane; in a split-pane team the session is the
- * user's, and @worker_name tells the team's panes apart. `reason` says why not, or why it could not tell.
+ * user's, and @worker_name tells the team's panes apart. A pane the team's session shares with a grouped session
+ * (control-tower's ct-<session>) names the grouped one as its session_name, so the session group counts too.
+ * `reason` says why not, or why it could not tell.
  */
 async function paneOwnedBy(paneId, owner) {
     const session = owner?.session?.split(':')[0];
@@ -373,14 +375,15 @@ async function paneOwnedBy(paneId, owner) {
     let stdout;
     try {
         // worker first and '|' between: a worker name has no '|', and tmux may print a tab as '_' (no UTF-8 locale)
-        ({ stdout } = await tmuxExecAsync(['display-message', '-p', '-t', paneId, '#{@worker_name}|#{session_name}']));
+        ({ stdout } = await tmuxExecAsync(['display-message', '-p', '-t', paneId, '#{@worker_name}|#{session_group}|#{session_name}']));
     } catch {
         return { ok: false, reason: `pane ${paneId} is gone or tmux cannot say` };
     }
     const line = stdout.replace(/\n$/, '');
-    const cut = line.indexOf('|');
-    const paneWorker = line.slice(0, cut), paneSession = line.slice(cut + 1);
-    if (paneSession !== session || paneWorker.trim() !== owner.worker) {
+    const a = line.indexOf('|');
+    const b = line.indexOf('|', a + 1);
+    const paneWorker = line.slice(0, a), paneGroup = line.slice(a + 1, b), paneSession = line.slice(b + 1);
+    if ((paneSession !== session && paneGroup !== session) || paneWorker.trim() !== owner.worker) {
         return { ok: false, reason: `pane ${paneId} is not ${owner.worker}'s in ${session} now` };
     }
     return { ok: true };

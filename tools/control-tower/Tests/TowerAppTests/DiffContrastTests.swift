@@ -189,3 +189,14 @@ func secondaryTextReadsOnASelectedRow(_ name: NSAppearance.Name) {
     #expect(c >= 4.5, "\(name.rawValue): \(c)")
     #expect(SecondaryText.color(.standard) == TaskColor.secondaryText)
 }
+
+/// T127: each theme with a ground of its own, its text and ANSI colors 1-15 on its background.
+@Test(arguments: TerminalTheme.allCases.filter { $0.ground != nil })
+func everyTerminalThemeReadsAtFourPointFive(_ theme: TerminalTheme) {
+    func rgb(_ v: UInt32) -> RGBA { (Double(v >> 16 & 0xFF) / 255, Double(v >> 8 & 0xFF) / 255, Double(v & 0xFF) / 255, 1) }
+    let ground = theme.ground!
+    #expect(contrast(rgb(ground.text), rgb(ground.background)) >= 4.5, "\(theme) text")
+    for (i, c) in theme.palette(dark: true).enumerated().dropFirst() {
+        #expect(contrast(rgb(c), rgb(ground.background)) >= 4.5, "\(theme) ANSI \(i)")
+    }
+}

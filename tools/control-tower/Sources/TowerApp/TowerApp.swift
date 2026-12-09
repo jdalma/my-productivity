@@ -174,6 +174,10 @@ struct TowerCommands: Commands {
     @FocusedValue(\.boardMode) private var boardMode
     @AppStorage(FontScale.storageKey) private var storedScale = FontScale.standard.value
     @AppStorage(DiffLayout.storageKey) private var diffLayout = DiffLayout.unified.rawValue
+    @AppStorage(TerminalSettingsKey.size) private var terminalSize = TerminalFontSize.standard.value
+    @AppStorage(TerminalSettingsKey.theme) private var terminalTheme = TerminalTheme.bright.rawValue
+    @AppStorage(SettingsTab.storageKey) private var settingsTab = SettingsTab.general.rawValue
+    @Environment(\.openSettings) private var openSettings
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
@@ -223,6 +227,23 @@ struct TowerCommands: Commands {
         }
         // an editor or a pane terminal keeps its own keys (KeyRouting.swift); WebKit offers them to the page first,
         // and these items stand aside for one the page left
+        // the terminal's own size beside the board's ⌘+/⌘-/⌘0; its font and colors in Settings › 터미널
+        CommandMenu("터미널") {
+            let size = TerminalFontSize(stored: terminalSize)
+            Button("글자 크게") { terminalSize = size.bigger().value }.keyboardShortcut("+", modifiers: [.command, .option])
+            Button("글자 작게") { terminalSize = size.smaller().value }.keyboardShortcut("-", modifiers: [.command, .option])
+            Button("기본 크기") { terminalSize = TerminalFontSize.standard.value }.keyboardShortcut("0", modifiers: [.command, .option])
+            Divider()
+            Picker("테마", selection: $terminalTheme) {
+                ForEach(TerminalTheme.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+            }
+            Divider()
+            Button("터미널 설정…") {
+                settingsTab = SettingsTab.terminal.rawValue
+                openSettings()
+            }
+            .keyboardShortcut(",", modifiers: [.command, .option])
+        }
         CommandMenu("이동") {
             Button(nav?.escape?.label ?? "닫기") { if appTakes(.escape), !clearSearchForEscape(in: NSApp.keyWindow) { nav?.escape?.run() } }
                 .keyboardShortcut(.escape, modifiers: [])

@@ -18,8 +18,7 @@ final class AttachLink {
 struct AttachTerminal: View {
     let target: AttachTarget
     let link: AttachLink
-    @Environment(\.boardFontScale) private var scale
-    @AppStorage(terminalFontKey) private var fontName = terminalFontStandard
+    var stored = TerminalLook.Stored()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -30,7 +29,7 @@ struct AttachTerminal: View {
                     .scaledFont(.caption1, weight: link.typing ? .semibold : .regular)
                     .foregroundStyle(link.typing ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondaryText))
             }
-            .help("클릭하면 키가 이 터미널로 갑니다. Esc도 터미널로 갑니다. 나가려면 ⌘K를 누르거나 사이드바를 클릭합니다. 글자는 보드 글자 크기(⌘+/-)입니다.")
+            .help("클릭하면 키가 이 터미널로 갑니다. Esc도 터미널로 갑니다. 나가려면 ⌘K를 누르거나 사이드바를 클릭합니다. 글자 크기는 터미널 메뉴(⌥⌘+/-)에서, 폰트와 색은 터미널 설정(⌥⌘,)에서 바꿉니다.")
             if let gone = link.gone {
                 HStack(spacing: 8) {
                     Text(gone).foregroundStyle(.secondaryText)
@@ -38,7 +37,7 @@ struct AttachTerminal: View {
                 }
                 .padding(.vertical, 8)
             } else {
-                AttachRepresentable(target: target, font: terminalFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize * scale, named: fontName), link: link)
+                AttachRepresentable(target: target, look: stored.look, link: link)
                     .overlay {
                         RoundedRectangle(cornerRadius: 4)
                             .strokeBorder(link.typing ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator),
@@ -49,51 +48,23 @@ struct AttachTerminal: View {
     }
 }
 
-let terminalFontKey = "terminalFont"
-/// The font the user set in Ghostty, so the two terminals look alike.
-let terminalFontStandard = "D2Coding"
-
-/// The font the user picked; one this Mac does not have gives the system's monospaced font.
-func terminalFont(ofSize size: CGFloat, named name: String = terminalFontStandard) -> NSFont {
-    NSFont(name: name, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
-}
-
-/// ANSI colors 0-15 for each appearance. SwiftTerm's own, Terminal.app's, reads under 4.5:1 on black (blue 2.76:1),
-/// and the dark one's light colors would not read on the light background.
-enum TerminalPalette {
-    static func hex(dark: Bool) -> [UInt32] {
-        dark
-            ? [0x000000, 0xF0524F, 0x5FD35F, 0xE5C07B, 0x6CA0FF, 0xD77EF0, 0x56C8D8, 0xDCDCDC,
-               0x9A9A9A, 0xFF6E6B, 0x7CE07C, 0xF0D58C, 0x8AB4FF, 0xE59CFF, 0x7DE3EE, 0xFFFFFF]
-            : [0x24292F, 0xC4232E, 0x116329, 0x6F4A00, 0x0757B8, 0x7A3FCF, 0x1B6E75, 0x57606A,
-               0x636C76, 0xA40E26, 0x1A7F37, 0x633C01, 0x0550AE, 0x8A3FD0, 0x136670, 0x4D5560]
-    }
-
-    static func colors(dark: Bool) -> [SwiftTerm.Color] {
-        hex(dark: dark).map {
-            SwiftTerm.Color(red8: UInt16($0 >> 16 & 0xFF), green8: UInt16($0 >> 8 & 0xFF), blue8: UInt16($0 & 0xFF))
-        }
-    }
-}
-
 private struct AttachRepresentable: NSViewRepresentable {
     let target: AttachTarget
-    let font: NSFont
+    let look: TerminalLook
     let link: AttachLink
 
     func makeCoordinator() -> AttachSession { AttachSession(link: link) }
 
     func makeNSView(context: Context) -> AttachTerminalView {
         let view = AttachTerminalView(frame: .zero)
-        view.font = font
-        view.installPalette()
+        view.apply(look)
         view.link = link
         context.coordinator.start(in: view, target)
         return view
     }
 
     func updateNSView(_ view: AttachTerminalView, context: Context) {
-        if view.font != font { view.font = font }
+        if view.look != look { view.apply(look) }
         context.coordinator.update(in: view, target)
     }
 
@@ -226,13 +197,11 @@ final class AttachTerminalView: LocalProcessTerminalView {
 
     required init?(coder: NSCoder) { nil }
 
-    func installPalette() {
-        installColors(TerminalPalette.colors(dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))
-    }
+    var look: TerminalLook?
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        installPalette()
+        if let look { apply(look) }
     }
 
     private var keys: Any?
@@ -282,5 +251,20 @@ final class AttachTerminalView: LocalProcessTerminalView {
     /// SwiftTerm's own Copy writes the system clipboard; this one writes the app's, which a test instance keeps apart.
     override func copy(_ sender: Any) {
         if let text = getSelection() { appPasteboard().put(text) }
+    }
+}
+
+extension AttachTerminalView {
+    /// Installs the look's palette for the view's appearance, and its text and background colors.
+    func apply(_ look: TerminalLook) {
+        self.look = look
+        if font != look.font { font = look.font }
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        installColors(look.theme.palette(dark: dark).map {
+            SwiftTerm.Color(red8: UInt16($0 >> 16 & 0xFF), green8: UInt16($0 >> 8 & 0xFF), blue8: UInt16($0 & 0xFF))
+        })
+        let ground = look.theme.ground
+        nativeForegroundColor = (look.text ?? ground?.text).map { nsColor(rgb: $0) } ?? .textColor
+        nativeBackgroundColor = ground.map { nsColor(rgb: $0.background) } ?? .textBackgroundColor
     }
 }

@@ -154,3 +154,16 @@ func personTagsAndCalloutsReadAtFourPointFive(_ name: NSAppearance.Name) {
     let text = contrast(over(resolve(Color(nsColor: .labelColor), name), callout), callout)
     #expect(text >= 4.5, "text \(name.rawValue): \(text)")
 }
+
+/// T118: the terminal's ANSI colors 1-15 on its background in each appearance. Black (0) is the background itself.
+/// The dark one is checked on #000000, what a capture of the terminal shows (T117 report), and on the text background.
+@Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+func everyTerminalColorReadsAtFourPointFive(_ name: NSAppearance.Name) {
+    let dark = name == .darkAqua
+    let text = resolve(Color(nsColor: .textBackgroundColor), name)
+    let backgrounds = dark ? [(0.0, 0.0, 0.0, 1.0), text] : [text]
+    for (i, hex) in TerminalPalette.hex(dark: dark).enumerated().dropFirst() {
+        let c: RGBA = (Double(hex >> 16 & 0xFF) / 255, Double(hex >> 8 & 0xFF) / 255, Double(hex & 0xFF) / 255, 1)
+        for bg in backgrounds { #expect(contrast(c, bg) >= 4.5, "ANSI \(i) \(name.rawValue): \(contrast(c, bg))") }
+    }
+}

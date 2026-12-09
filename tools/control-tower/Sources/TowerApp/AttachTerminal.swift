@@ -53,6 +53,24 @@ func terminalFont(ofSize size: CGFloat, named name: String = "D2Coding") -> NSFo
     NSFont(name: name, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
 }
 
+/// ANSI colors 0-15 for each appearance. SwiftTerm's own, Terminal.app's, reads under 4.5:1 on black (blue 2.76:1),
+/// and the dark one's light colors would not read on the light background.
+enum TerminalPalette {
+    static func hex(dark: Bool) -> [UInt32] {
+        dark
+            ? [0x000000, 0xF0524F, 0x5FD35F, 0xE5C07B, 0x6CA0FF, 0xD77EF0, 0x56C8D8, 0xDCDCDC,
+               0x9A9A9A, 0xFF6E6B, 0x7CE07C, 0xF0D58C, 0x8AB4FF, 0xE59CFF, 0x7DE3EE, 0xFFFFFF]
+            : [0x24292F, 0xC4232E, 0x116329, 0x6F4A00, 0x0757B8, 0x7A3FCF, 0x1B6E75, 0x57606A,
+               0x636C76, 0xA40E26, 0x1A7F37, 0x633C01, 0x0550AE, 0x8A3FD0, 0x136670, 0x4D5560]
+    }
+
+    static func colors(dark: Bool) -> [SwiftTerm.Color] {
+        hex(dark: dark).map {
+            SwiftTerm.Color(red8: UInt16($0 >> 16 & 0xFF), green8: UInt16($0 >> 8 & 0xFF), blue8: UInt16($0 & 0xFF))
+        }
+    }
+}
+
 private struct AttachRepresentable: NSViewRepresentable {
     let target: AttachTarget
     let fontSize: CGFloat
@@ -63,6 +81,7 @@ private struct AttachRepresentable: NSViewRepresentable {
     func makeNSView(context: Context) -> AttachTerminalView {
         let view = AttachTerminalView(frame: .zero)
         view.font = terminalFont(ofSize: fontSize)
+        view.installPalette()
         view.link = link
         context.coordinator.start(in: view, target)
         return view
@@ -201,6 +220,15 @@ final class AttachTerminalView: LocalProcessTerminalView {
     }
 
     required init?(coder: NSCoder) { nil }
+
+    func installPalette() {
+        installColors(TerminalPalette.colors(dark: effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua))
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        installPalette()
+    }
 
     private var keys: Any?
     private var responder: NSKeyValueObservation?

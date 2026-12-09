@@ -19,6 +19,7 @@ struct AttachTerminal: View {
     let target: AttachTarget
     let link: AttachLink
     @Environment(\.boardFontScale) private var scale
+    @AppStorage(terminalFontKey) private var fontName = terminalFontStandard
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -37,7 +38,7 @@ struct AttachTerminal: View {
                 }
                 .padding(.vertical, 8)
             } else {
-                AttachRepresentable(target: target, fontSize: NSFont.preferredFont(forTextStyle: .body).pointSize * scale, link: link)
+                AttachRepresentable(target: target, font: terminalFont(ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize * scale, named: fontName), link: link)
                     .overlay {
                         RoundedRectangle(cornerRadius: 4)
                             .strokeBorder(link.typing ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator),
@@ -48,8 +49,12 @@ struct AttachTerminal: View {
     }
 }
 
-/// The font the user set in Ghostty, so the two terminals look alike; a Mac without it gets the system's.
-func terminalFont(ofSize size: CGFloat, named name: String = "D2Coding") -> NSFont {
+let terminalFontKey = "terminalFont"
+/// The font the user set in Ghostty, so the two terminals look alike.
+let terminalFontStandard = "D2Coding"
+
+/// The font the user picked; one this Mac does not have gives the system's monospaced font.
+func terminalFont(ofSize size: CGFloat, named name: String = terminalFontStandard) -> NSFont {
     NSFont(name: name, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
 }
 
@@ -73,14 +78,14 @@ enum TerminalPalette {
 
 private struct AttachRepresentable: NSViewRepresentable {
     let target: AttachTarget
-    let fontSize: CGFloat
+    let font: NSFont
     let link: AttachLink
 
     func makeCoordinator() -> AttachSession { AttachSession(link: link) }
 
     func makeNSView(context: Context) -> AttachTerminalView {
         let view = AttachTerminalView(frame: .zero)
-        view.font = terminalFont(ofSize: fontSize)
+        view.font = font
         view.installPalette()
         view.link = link
         context.coordinator.start(in: view, target)
@@ -88,7 +93,7 @@ private struct AttachRepresentable: NSViewRepresentable {
     }
 
     func updateNSView(_ view: AttachTerminalView, context: Context) {
-        if view.font.pointSize != fontSize { view.font = terminalFont(ofSize: fontSize) }
+        if view.font != font { view.font = font }
         context.coordinator.update(in: view, target)
     }
 

@@ -64,3 +64,14 @@ test('detached together with new_window: detached wins, no window is added to th
         assert.deepEqual(windows(caller), ['0']);
     });
 });
+
+test('a split-pane team started from a pane a grouped session shows (control-tower\'s ct-<session>) records the caller session, not the grouped one', async () => {
+    await fromCallerPane(async ({ caller, cwd }) => {
+        tmuxExec(['new-session', '-d', '-t', caller, '-s', `ct-${caller}`], { stdio: 'pipe' });
+        assert.equal(tmuxExec(['display-message', '-p', '-t', process.env.TMUX_PANE, '#S'], { stdio: 'pipe' }).trim(), `ct-${caller}`,
+            'tmux names the grouped session for the pane: the case this test is about');
+        const s = await createTeamSession('mode-grouped', [{ name: 'a', cwd }], {});
+        assert.equal(s.sessionMode, 'split-pane');
+        assert.equal(s.sessionName.split(':')[0], caller);
+    });
+});

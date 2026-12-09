@@ -18,6 +18,7 @@ import { join, basename, isAbsolute, win32 } from 'path';
 import { validateTeamName, sanitizeName } from './team-name.js';
 import { tmuxExec, tmuxExecAsync, tmuxShell, tmuxCmdAsync } from './tmux-utils.js';
 import { SHIM_DIR } from './tmux-guard.js';
+import { listPanes } from './team-liveness.js';
 
 export { sanitizeName };
 
@@ -181,6 +182,24 @@ export function sessionName(teamName, workerName) {
 }
 
 /**
+ * A pane control-tower's grouped ct-<session> shows names ct-<session> as its #S, and that session goes when the
+ * app detaches. A grouped `session:window` becomes its group's session (the one the others were grouped to), while
+ * that session still holds `paneId`; grouped sessions share their windows and window indexes.
+ */
+async function groupSessionOf(sessionAndWindow, paneId) {
+    const [session, window] = sessionAndWindow.split(':');
+    let group;
+    try {
+        group = (await tmuxExecAsync(['display-message', '-p', '-t', paneId, '#{session_group}'])).stdout.trim();
+    } catch {
+        return sessionAndWindow;
+    }
+    if (!group || group === session) return sessionAndWindow;
+    const panes = await listPanes();
+    return panes.some((p) => p.paneId === paneId && p.session === group) ? `${group}:${window}` : sessionAndWindow;
+}
+
+/**
  * Create a tmux topology of a host pane + N worker panes.
  *
  * The host pane (kept in `leaderPaneId` for OMC manifest compatibility) is
@@ -252,6 +271,8 @@ export async function createTeamSession(teamName, workers, options = {}) {
         sessionAndWindow = contextMatch[1];
         leaderPaneId = contextMatch[2];
     }
+
+    if (inTmux) sessionAndWindow = await groupSessionOf(sessionAndWindow, leaderPaneId);
 
     if (useDedicatedWindow) {
         const targetSession = sessionAndWindow.split(':')[0] ?? sessionAndWindow;

@@ -58,17 +58,10 @@ public func selectPaneCommand(_ pane: String, tmux: [String] = towerTmux) -> [St
     tmux + ["select-pane", "-t", pane]
 }
 
-/// A worker screen's "터미널에서 보기": the team screen to open, and what runs before it. The team's terminal attaches
-/// without choosing a pane, so the pane made active here is the one it shows.
-public struct TerminalJump: Equatable, Sendable {
-    public var team: String
-    public var commands: [[String]]
-}
-
-/// nil: the worker is in no tmux pane, so the team's terminal has nothing of it to show.
-public func terminalJump(worker session: Session, team: Team, tmux: [String] = towerTmux) -> TerminalJump? {
-    guard let pane = session.tmux?.pane, !pane.isEmpty else { return nil }
-    return TerminalJump(team: team.name, commands: [selectPaneCommand(pane, tmux: tmux)])
+/// The team screen's terminal; opened for a worker in tmux ("터미널에서 보기"), that worker's window with its pane active,
+/// which may be another window than the team's first.
+public func teamAttachTarget(team: Team, showing worker: Session?) -> AttachTarget? {
+    worker.flatMap { attachTarget(worker: $0, team: team) } ?? attachTarget(team: team)
 }
 
 /// What moves an attached client from `old` to `new` without a new client: nil when `new` is another group's.

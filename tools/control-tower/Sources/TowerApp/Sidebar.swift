@@ -781,8 +781,13 @@ func decisionsToNotify(seen: inout SeenDecisions, next: [String: TaskBoardStatus
 /// One place the board shows: a sidebar row. Task boards are windows of their own (T86), never a screen here.
 struct Screen: Hashable {
     var row: RowID
+    /// A team screen opened from a worker's "터미널에서 보기": the worker its terminal shows.
+    var worker: RowID?
 
-    init(_ row: RowID) { self.row = row }
+    init(_ row: RowID, worker: RowID? = nil) {
+        self.row = row
+        self.worker = worker
+    }
 }
 
 /// What the action log notes for a move from `current` to `screen`; nil for the screen already shown, so a list

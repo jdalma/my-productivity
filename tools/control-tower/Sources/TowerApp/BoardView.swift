@@ -183,9 +183,10 @@ struct BoardView: View {
             }
             .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 520)
         } detail: {
-            DetailView(board: board, model: model, history: tower.history, selection: selection, home: home,
+            DetailView(board: board, model: model, history: tower.history, selection: selection,
+                       shownWorker: nav.current.worker, home: home,
                        taskBoards: tower.taskBoards, ide: ide, openTask: { openTaskBoard($0.team, task: $0.task) },
-                       openBoard: { openTaskBoard($0) }, openTeam: { go(Screen(.team($0))) },
+                       openBoard: { openTaskBoard($0) }, openTeam: { go(Screen(.team($0), worker: $1)) },
                        dashboard: DashboardView(
                            usage: tower.usage,
                            advisor: tower.advisor,
@@ -715,6 +716,7 @@ private struct DetailView: View {
     /// Every history entry: a selected row paged out of `model.history` keeps its detail.
     let history: [HistorySession]
     let selection: RowID
+    let shownWorker: RowID?
     let home: String
     let taskBoards: [String: TaskBoardState]
     let ide: IdeState
@@ -722,8 +724,8 @@ private struct DetailView: View {
     let openTask: (TaskRef) -> Void
     /// Opens the team's task board window.
     let openBoard: (String) -> Void
-    /// Shows the team's screen.
-    let openTeam: (String) -> Void
+    /// Shows the team's screen, its terminal on the worker's pane.
+    let openTeam: (String, RowID) -> Void
     let dashboard: DashboardView
     @Environment(\.openWindow) private var openWindow
 
@@ -766,7 +768,8 @@ private struct DetailView: View {
                     Button("작업판 열기", systemImage: "checklist") { openBoard(team.name) }
                 }
             }
-            if let target = attachTarget(team: team) {
+            let worker = shownWorker.flatMap { id in model.liveRows.first { $0.id == id }?.session }
+            if let target = teamAttachTarget(team: team, showing: worker) {
                 TerminalArea(target: target) { EmptyView() }
             } else {
                 Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondary).padding(.vertical, 8)
@@ -805,7 +808,7 @@ private struct DetailView: View {
             ide: s.tmux != nil,
             // a worker's terminal is its team's: the worker screen is the editor, and its button goes there
             attach: team == nil ? attachTarget(loose: s) : nil,
-            jump: team.flatMap { terminalJump(worker: s, team: $0) },
+            jump: team.flatMap { attachTarget(worker: s, team: $0) == nil ? nil : ($0.name, row.id) },
             tasks: workerTaskLine(row, team: team), worker: row.worker?.workerName)
     }
 
@@ -839,7 +842,7 @@ private struct DetailView: View {
     /// `jump`: the head's button to the team's terminal with this pane active.
     private func detailBody(title: String, @ViewBuilder badges: () -> some View,
                             facts: [(String, String)], workspace: String, conversation: [(String, String)],
-                            ide: Bool, attach: AttachTarget?, jump: TerminalJump?, tasks: WorkerTaskLine?,
+                            ide: Bool, attach: AttachTarget?, jump: (team: String, worker: RowID)?, tasks: WorkerTaskLine?,
                             worker: String? = nil) -> some View {
         let head = VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -848,10 +851,7 @@ private struct DetailView: View {
                 Spacer(minLength: 8)
                 if let jump {
                     Button("터미널에서 보기", systemImage: "terminal") {
-                        Task {
-                            try? await FocusRunner.run(jump.commands, dryRun: attachDryRun())
-                            openTeam(jump.team)
-                        }
+                        openTeam(jump.team, jump.worker)
                     }
                     .help("팀 화면의 터미널에서 이 워커의 pane을 고릅니다")
                 }

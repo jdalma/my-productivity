@@ -134,15 +134,17 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     #expect(panes.map(\.session) == ["0", "ct-mine"])
 }
 
-@Test func viewingAWorkerInTheTerminalMakesItsPaneActiveThenOpensItsTeam() throws {
-    let w = session("%7")
-    let jump = try #require(terminalJump(worker: w, team: team([session("%6"), w]), tmux: tmux))
-    #expect(jump == TerminalJump(team: "x", commands: [tmux + ["select-pane", "-t", "%7"]]))
+@Test func theTeamScreenOpenedForAWorkerShowsThatWorkersWindowAndPane() {
+    let first = session("%6", window: "@0"), other = session("%7", window: "@1")
+    let t = team([first, other])
+    #expect(teamAttachTarget(team: t, showing: other)
+        == AttachTarget(session: "my-team-x", window: "@1", pane: "%7", othersAttached: true))
+    #expect(teamAttachTarget(team: t, showing: nil) == attachTarget(team: t))
 }
 
-@Test func aWorkerOutsideTmuxHasNoTerminalToView() {
-    var w = session("%7")
+@Test func aWorkerOutsideTmuxLeavesTheTeamScreenAsItIs() {
+    var w = session("%7", window: "@1")
     w.tmux = nil
-    #expect(terminalJump(worker: w, team: team([w]), tmux: tmux) == nil)
-    #expect(terminalJump(worker: session(""), team: team([session("")]), tmux: tmux) == nil)
+    let t = team([session("%6", window: "@0"), w])
+    #expect(teamAttachTarget(team: t, showing: w) == attachTarget(team: t))
 }

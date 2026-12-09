@@ -181,9 +181,14 @@ private func until(_ done: () -> Bool) async throws {
         state.show(root: work)
         await state.changes.load(workspace: work)
         #expect(state.changes.diff(for: work)?.toplevel == work)
-        state.changes.treeMode = .all
+        #expect(state.changes.treeMode == .all, "a folder without changes starts on its files")
         await state.changes.loadFullTree()
         #expect(state.changes.fullTree?.nodes.map(\.path) == ["a.swift"])
+        // a file made later shows at the next refresh
+        try "y\n".write(toFile: work + "/b.swift", atomically: true, encoding: .utf8)
+        await state.changes.load(workspace: work)
+        await state.changes.loadFullTree()
+        #expect(state.changes.fullTree?.nodes.map(\.path) == ["a.swift", "b.swift"])
         state.areaGone()
     }
 }

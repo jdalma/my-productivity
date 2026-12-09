@@ -12,6 +12,8 @@ struct Loaded: Equatable {
     var workspace: String
     var result: WorkspaceDiffResult
     var candidates: [String]
+    /// A folder outside git, read by the IDE area: its files, read again at each refresh, which git does not list.
+    var folder: [String]? = nil
 }
 
 private struct LoadKey: Hashable {
@@ -41,11 +43,11 @@ struct DiffReads: Sendable {
         diff: { workspace, pins in
             let loaded = git.diff(workspace, pins)
             guard loaded.result == .notARepo else { return loaded }
-            return Loaded(workspace: workspace, result: .diff(plainFolderDiff(at: workspace)), candidates: [])
+            // ponytail: the whole folder walked every refresh, at most folderFiles' limit; a watch if it shows
+            return Loaded(workspace: workspace, result: .diff(plainFolderDiff(at: workspace)), candidates: [],
+                          folder: folderFiles(at: workspace))
         },
-        files: { top, scope in
-            repoToplevel(at: top) == nil ? folderFiles(at: top) : workspaceFiles(toplevel: top, scope: scope)
-        })
+        files: workspaceFiles)
 }
 
 /// The full folder tree of one diff, built off the main actor.
@@ -151,6 +153,8 @@ final class ChangesState {
     /// A refresh's result: shown at once in one color when it differs from the last one.
     func accept(_ next: Loaded) {
         guard next != fetched else { return }
+        // a folder outside git has no changes to show: it starts on its files
+        if next.folder != nil, next.workspace != fetched?.workspace { treeMode = .all }
         fetched = next
         loaded = next
     }
@@ -207,18 +211,21 @@ final class ChangesState {
     private(set) var fullTree: FullTree?
     /// Why the full tree could not be read.
     private(set) var fullTreeFailed = false
+    /// The load the full tree was built from: a folder outside git has the same diff after a file is made.
+    private var fullTreeFrom: Loaded?
 
     /// The full tree of the diff last collected; nothing unless the full view shows.
     func loadFullTree() async {
-        guard treeMode == .all, let f = fetched, case .diff(let d) = f.result, fullTree?.diff != d else { return }
+        guard treeMode == .all, let f = fetched, case .diff(let d) = f.result, fullTreeFrom != f else { return }
         let list = reads.files
         let built = await Task.detached { () -> FullTree? in
-            guard let files = list(d.toplevel, d.scope) else { return nil }
+            guard let files = f.folder ?? list(d.toplevel, d.scope) else { return nil }
             return FullTree(diff: d, nodes: folderTree(files: files, diff: d), changed: changedFolders(d))
         }.value
         guard !Task.isCancelled, fetched == f else { return }
         if let built { fullTree = built }
         fullTreeFailed = built == nil
+        fullTreeFrom = f
     }
 
     /// A file picked in the tree: a changed one shows in the diff, another one in the file view. A folder shows nothing.
@@ -257,6 +264,7 @@ final class ChangesState {
             history = CodeHistory()
             tree.reset()
             fullTree = nil
+            fullTreeFrom = nil
         }
         self.workspace = workspace
     }

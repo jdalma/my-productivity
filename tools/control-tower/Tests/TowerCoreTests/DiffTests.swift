@@ -596,3 +596,11 @@ private func sections(_ dir: String) throws -> DiffTotal {
     let d = plainFolderDiff(at: dir)
     #expect(d.toplevel == dir && d.committed == nil && d.uncommitted.files.isEmpty)
 }
+
+@Test func aFolderReachedThroughALinkListsItsFilesFromItself() throws {
+    let dir = try fixture(repo: false)
+    try write(dir, "a.txt", "1\n")
+    let link = FileManager.default.temporaryDirectory.appending(path: "link-\(UUID().uuidString)").path
+    try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: dir)
+    #expect(folderFiles(at: link) == ["a.txt"])
+}

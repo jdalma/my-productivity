@@ -222,14 +222,16 @@ public func plainFolderDiff(at path: String) -> WorkspaceDiff {
 /// The files under `path`, relative to it, for a folder outside git: hidden files and folders are left out, as a
 /// `.gitignore` leaves most of them. At most `limit`, so a session started in a home folder does not stall the tree.
 public func folderFiles(at path: String, limit: Int = 5000) -> [String] {
-    let top = URL(fileURLWithPath: path)
+    // the walk does not enter a link to a folder: from the folder itself
+    let top = URL(fileURLWithPath: realPath(path) ?? path)
     guard let walk = FileManager.default.enumerator(at: top, includingPropertiesForKeys: [.isRegularFileKey],
                                                     options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
     let depth = top.pathComponents.count
     var files: [String] = []
-    for case let url as URL in walk where files.count < limit {
+    for case let url as URL in walk {
         guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
         files.append(url.pathComponents.dropFirst(depth).joined(separator: "/"))
+        if files.count == limit { break }
     }
     return files
 }

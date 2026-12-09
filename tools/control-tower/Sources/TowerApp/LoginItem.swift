@@ -33,6 +33,7 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .frame(width: 360)
+            .fixedSize(horizontal: false, vertical: true)
             .tabItem { Label("일반", systemImage: "gearshape") }
             .tag(SettingsTab.general.rawValue)
             Form {
@@ -44,6 +45,7 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .frame(width: 360)
+            .fixedSize(horizontal: false, vertical: true)
             .tabItem { Label("대시보드", systemImage: "chart.bar") }
             .tag(SettingsTab.dashboard.rawValue)
             TerminalSettingsView()

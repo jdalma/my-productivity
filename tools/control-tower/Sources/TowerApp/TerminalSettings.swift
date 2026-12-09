@@ -174,8 +174,8 @@ struct TerminalSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        // the Form scrolls and has no height of its own: tall enough that the preview shows without scrolling
-        .frame(width: 460, height: 640)
+        .frame(width: 460)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func rgb(of color: Color) -> UInt32 {

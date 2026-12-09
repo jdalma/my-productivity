@@ -11,8 +11,13 @@ import TowerCore
 @MainActor @Observable
 final class IdeState {
     private(set) var session: IdeSession?
-    /// The tree's diff and file list, read as the diff window reads them.
-    let changes = ChangesState()
+    /// The tree's diff and file list, read as the diff window reads them. Its tree starts on every folder, where the
+    /// diff window's starts on the changed files.
+    let changes: ChangesState = {
+        let c = ChangesState()
+        c.treeMode = .all
+        return c
+    }()
     /// The editor for a root: the built page's, nil when editor-web was not built. Tests give their own.
     @ObservationIgnored private let makeEditor: @MainActor (String) -> EditorController?
 

@@ -171,3 +171,9 @@ private func until(_ done: () -> Bool) async throws {
     state.search(.files)
     #expect(state.searching == .text)  // the area left the window: no panel to open
 }
+
+/// T122: the IDE area's tree starts on every folder; the diff window's still starts on the changed files.
+@MainActor @Test func theIdeTreeStartsOnEveryFolderAndTheDiffWindowsOnTheChangedFiles() {
+    #expect(IdeState(makeEditor: { _ in nil }).changes.treeMode == .all)
+    #expect(ChangesState().treeMode == .changed)
+}

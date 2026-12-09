@@ -45,12 +45,12 @@ public func attachTarget(loose session: Session) -> AttachTarget? {
 /// asks for that session exactly: tmux would otherwise take another whose name starts with it. `has-session` goes
 /// first because `new-session -t` with no such session makes a new group of that name and attaches to an empty shell.
 /// With `othersAttached` the app's client keeps out of the window's size, so the other client's layout stays.
-/// `set-option` without `-t` sets the session just made: the mouse is on for the app's session alone, and the user's
-/// session and global options stay as they are.
+/// `set-option` without `-t` sets the session just made: the mouse is on and the status bar off for the app's session
+/// alone, and the user's session and global options stay as they are.
 public func attachCommand(_ t: AttachTarget, tmux: [String] = towerTmux) -> [String] {
     tmux + ["-u", "has-session", "-t", "=" + t.session, ";", "new-session", "-A"] + (t.othersAttached ? ["-f", "ignore-size"] : [])
         + ["-t", "=" + t.session, "-s", t.groupName, ";", "set-option", "destroy-unattached", "on",
-           ";", "set-option", "mouse", "on", ";", "select-window", "-t", "\(t.groupName):\(t.window)"]
+           ";", "set-option", "mouse", "on", ";", "set-option", "status", "off", ";", "select-window", "-t", "\(t.groupName):\(t.window)"]
         + (t.pane.map { [";", "select-pane", "-t", $0] } ?? [])
 }
 

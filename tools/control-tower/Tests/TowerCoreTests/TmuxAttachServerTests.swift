@@ -184,7 +184,7 @@ func anAppClientThatDoesNotIgnoreSizeSetsTheWindowSize() throws {
         let app = try Pty(attachCommand(team, tmux: server.tmux), cols: 150, rows: 45)
         defer { app.end() }
         try eventually("the window takes the app's size") {
-            try server.run(["display-message", "-p", "-t", "team:@0", "#{window_width}x#{window_height}"]) == "150x44"
+            try server.run(["display-message", "-p", "-t", "team:@0", "#{window_width}x#{window_height}"]) == "150x45"
         }
     }
 }
@@ -239,5 +239,19 @@ func onlyTheAppsSessionTakesTheMouse() throws {
         #expect(try server.run(["show-options", "-v", "-t", "ct-team", "mouse"]) == "on")
         #expect(try server.run(["show-options", "-t", "team", "mouse"]).isEmpty, "team keeps the global value")
         #expect(try server.run(["show-options", "-gv", "mouse"]) == "off")
+    }
+}
+
+@Test(.enabled(if: realTmux != nil))
+func onlyTheAppsSessionHidesTheStatusBar() throws {
+    try withServer { server in
+        let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        #expect(try server.run(["show-options", "-v", "-t", "ct-team", "status"]) == "off")
+        #expect(try server.run(["show-options", "-t", "team", "status"]).isEmpty, "team keeps the global value")
+        #expect(try server.run(["show-options", "-gv", "status"]) == "on")
+        // the line the status bar took goes to the window
+        #expect(try server.run(["display-message", "-p", "-t", "team:@0", "#{window_height}"]) == "40")
     }
 }

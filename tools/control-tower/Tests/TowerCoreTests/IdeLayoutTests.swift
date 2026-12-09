@@ -24,3 +24,13 @@ import Testing
 @Test func aLayoutStoredWithTheTerminalsRatiosStillReads() {
     #expect(IdeLayout(stored: #"{"ratios":{"/w/a":0.3},"treeWidth":320,"treeShown":false}"#).treeWidth == 320)
 }
+
+@Test func aScreenWithATerminalShowsItUntilAFileOpensThereAndKeepsItsOwnChoice() {
+    var screens = IdeScreens()
+    #expect(!screens.showsEditor("team:x"))
+    screens.show(editor: true, on: "team:x")
+    #expect(screens.showsEditor("team:x"))
+    #expect(!screens.showsEditor("team:y"), "another screen keeps the terminal")
+    screens.show(editor: false, on: "team:x")
+    #expect(!screens.showsEditor("team:x"))
+}

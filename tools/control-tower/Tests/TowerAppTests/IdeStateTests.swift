@@ -171,3 +171,37 @@ private func until(_ done: () -> Bool) async throws {
     state.search(.files)
     #expect(state.searching == .text)  // the area left the window: no panel to open
 }
+
+/// T121: a session's folder outside git still has a tree, and its file opens in the editor.
+@MainActor @Test func aFolderOutsideGitHasATreeOfItsFiles() async throws {
+    try await withGCDWorkersFree {
+        let work = try folder()
+        try "x\n".write(toFile: work + "/a.swift", atomically: true, encoding: .utf8)
+        let state = IdeState(page: try page())
+        state.show(root: work)
+        await state.changes.load(workspace: work)
+        #expect(state.changes.diff(for: work)?.toplevel == work)
+        state.changes.treeMode = .all
+        await state.changes.loadFullTree()
+        #expect(state.changes.fullTree?.nodes.map(\.path) == ["a.swift"])
+        state.areaGone()
+    }
+}
+
+/// T121: a file opened on a screen with a terminal turns that screen to the editor; a worker's screen has none.
+@MainActor @Test func aFileOpenedOnATerminalsScreenShowsTheEditorThere() async throws {
+    try await withGCDWorkersFree {
+        let work = try folder()
+        try "x\n".write(toFile: work + "/a.swift", atomically: true, encoding: .utf8)
+        let state = IdeState(page: try page())
+        state.show(root: work)
+        await state.changes.load(workspace: work)
+        state.screen = "team:x"
+        state.pick(TreeLine(ChangeTreeNode(name: "a.swift", path: "a.swift", kind: .file(.unchanged)), part: nil))
+        #expect(state.screens.showsEditor("team:x"))
+        state.screen = nil
+        state.pick(TreeLine(ChangeTreeNode(name: "a.swift", path: "a.swift", kind: .file(.unchanged)), part: nil))
+        #expect(state.screens == { var s = IdeScreens(); s.show(editor: true, on: "team:x"); return s }())
+        state.areaGone()
+    }
+}

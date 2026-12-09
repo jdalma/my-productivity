@@ -34,6 +34,18 @@ struct DiffReads: Sendable {
             return Loaded(workspace: workspace, result: result, candidates: top.map { baseCandidates(toplevel: $0) } ?? [])
         },
         files: workspaceFiles)
+
+    /// The IDE area's tree: a folder outside git lists its files too, with no changes, so a session started outside
+    /// a repo still has files to open.
+    static let ide = DiffReads(
+        diff: { workspace, pins in
+            let loaded = git.diff(workspace, pins)
+            guard loaded.result == .notARepo else { return loaded }
+            return Loaded(workspace: workspace, result: .diff(plainFolderDiff(at: workspace)), candidates: [])
+        },
+        files: { top, scope in
+            repoToplevel(at: top) == nil ? folderFiles(at: top) : workspaceFiles(toplevel: top, scope: scope)
+        })
 }
 
 /// The full folder tree of one diff, built off the main actor.

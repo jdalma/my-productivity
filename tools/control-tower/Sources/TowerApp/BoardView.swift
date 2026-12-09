@@ -756,21 +756,26 @@ private struct DetailView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// A team's line: its head, and its whole tmux window under it.
+    /// A team's line: its head, and its whole tmux window under it with the folder tree of its orchestrator's folder
+    /// on the right; a file picked there opens the editor in the terminal's place.
     private func teamDetail(_ team: Team) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let screen = "team:" + team.name
+        let worker = shownWorker.flatMap { id in model.liveRows.first { $0.id == id }?.session }
+        let target = teamAttachTarget(team: team, showing: worker)
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text(team.name).scaledFont(.title2, weight: .bold).lineLimit(1)
                 Pill(text: "my-team")
                 Text("워커 \(team.workers.count)").scaledFont(.caption1).foregroundStyle(.secondary)
                 Spacer(minLength: 8)
+                if target != nil { TerminalEditorSwitch(state: ide, screen: screen) }
                 if team.hasTaskBoard {
                     Button("작업판 열기", systemImage: "checklist") { openBoard(team.name) }
                 }
             }
-            let worker = shownWorker.flatMap { id in model.liveRows.first { $0.id == id }?.session }
-            if let target = teamAttachTarget(team: team, showing: worker) {
-                TerminalArea(target: target) { EmptyView() }
+            if let target, let lead = team.workers.first(where: { $0.role == "orchestrator" }) ?? team.workers.first {
+                IdeArea(root: lead.session.cwd, at: board.at, state: ide, screen: screen,
+                        terminal: AnyView(TerminalArea(target: target)))
             } else {
                 Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondary).padding(.vertical, 8)
                 Spacer(minLength: 0)
@@ -837,9 +842,12 @@ private struct DetailView: View {
         return WorkerTaskLine(team: team.name, tasks: workerTasks(name, in: status))
     }
 
-    /// `ide`: a session in a tmux pane has its head over the rest, which its `attach` terminal fills, or the IDE
-    /// area without one or while the terminal is gone; another scrolls, its recent conversation under the head.
+    /// `ide`: a session in a tmux pane has its head over the IDE area, its `attach` terminal in the editor's place
+    /// until a file opens; another scrolls, its recent conversation under the head.
     /// `jump`: the head's button to the team's terminal with this pane active.
+    /// The IDE area's screen of a single session's terminal: its own tmux window.
+    private func sessionScreen(_ attach: AttachTarget) -> String { "tmux:\(attach.session):\(attach.window)" }
+
     private func detailBody(title: String, @ViewBuilder badges: () -> some View,
                             facts: [(String, String)], workspace: String, conversation: [(String, String)],
                             ide: Bool, attach: AttachTarget?, jump: (team: String, worker: RowID)?, tasks: WorkerTaskLine?,
@@ -849,6 +857,7 @@ private struct DetailView: View {
                 Text(title).scaledFont(.title2, weight: .bold).lineLimit(1)
                 badges()
                 Spacer(minLength: 8)
+                if let attach { TerminalEditorSwitch(state: self.ide, screen: sessionScreen(attach)) }
                 if let jump {
                     Button("터미널에서 보기", systemImage: "terminal") {
                         openTeam(jump.team, jump.worker)
@@ -873,12 +882,10 @@ private struct DetailView: View {
             if ide {
                 VStack(alignment: .leading, spacing: 12) {
                     head
-                    let editor = IdeArea(root: workspace, worker: worker, at: board.at, state: self.ide)
-                    if let attach {
-                        TerminalArea(target: attach) { editor.frame(maxHeight: .infinity) }
-                    } else {
-                        editor.frame(maxHeight: .infinity)
-                    }
+                    IdeArea(root: workspace, worker: worker, at: board.at, state: self.ide,
+                            screen: attach.map(sessionScreen),
+                            terminal: attach.map { AnyView(TerminalArea(target: $0)) })
+                        .frame(maxHeight: .infinity)
                 }
                 .padding(16)
             } else {
@@ -905,22 +912,17 @@ private struct DetailView: View {
     }
 }
 
-/// A tmux window under a detail's head, with `fallback` below the reason once the terminal is gone. Its terminal stays
-/// while the selection moves within one group, so another worker of the same team keeps the client.
-private struct TerminalArea<Fallback: View>: View {
+/// A tmux window under a detail's head. Its terminal stays while the selection moves within one group.
+private struct TerminalArea: View {
     let target: AttachTarget
-    @ViewBuilder let fallback: () -> Fallback
     @State private var link = AttachLink()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // a new group is a new client in a new view: ending one client and starting the next in the same
-            // SwiftTerm view let the old one's exit report for the new
-            AttachTerminal(target: target, link: link).id(target.groupName)
-            if link.gone != nil { fallback() }
-        }
-        // picking a row again after the client ended attaches anew, in the same group too
-        .onChange(of: target) { link.gone = nil }
+        // a new group is a new client in a new view: ending one client and starting the next in the same
+        // SwiftTerm view let the old one's exit report for the new
+        AttachTerminal(target: target, link: link).id(target.groupName)
+            // picking a row again after the client ended attaches anew, in the same group too
+            .onChange(of: target) { link.gone = nil }
     }
 }
 

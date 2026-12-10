@@ -91,7 +91,16 @@ struct BoardView: View {
             openDiff: model.flatMap { workspace(of: nav.current.row, $0) }.map { w in
                 { openWindow(id: "diff", value: DiffTarget(workspace: w)) }
             },
-            openTaskBoard: model.flatMap { taskBoardTeam(of: nav.current.row, $0) }.map { team in { openTaskBoard(team) } }))
+            openTaskBoard: model.flatMap { taskBoardTeam(of: nav.current.row, $0) }.map { team in { openTaskBoard(team) } },
+            showTerminal: viewSwitchHere.map { s in
+                switch s {
+                case .screen(let key): { ide.screens.show(editor: false, on: key) }
+                case .worker(let team, let worker): { go(Screen(.team(team), worker: worker)) }
+                }
+            },
+            showEditor: viewSwitchHere.flatMap { s in
+                if case .screen(let key) = s { { ide.screens.show(editor: true, on: key) } } else { nil }
+            }))
         .environment(\.boardFontScale, scale.value)
         .background(BoardWindowBehavior())
         .alert(tower.failure?.title ?? "", isPresented: Binding { tower.failure != nil } set: { if !$0 { tower.failure = nil } },
@@ -140,6 +149,13 @@ struct BoardView: View {
     }
 
     /// The folder a session row's diff is of; nil for the dashboard and task boards.
+    /// What 터미널 and 편집기 act on in the screen shown.
+    private var viewSwitchHere: ViewSwitch? {
+        guard let board = tower.board else { return nil }
+        let rows = sidebarModel(board: board, history: [], query: "", filter: .claude, historyLimit: 0, home: home).liveRows
+        return viewSwitch(for: nav.current, board: board, liveRows: rows)
+    }
+
     private func workspace(of id: RowID, _ model: SidebarModel) -> String? {
         switch id {
         case .live: model.liveRows.first { $0.id == id }?.session.cwd
@@ -759,7 +775,7 @@ private struct DetailView: View {
     /// A team's line: its head, and its whole tmux window under it with the folder tree of its orchestrator's folder
     /// on the right; a file picked there opens the editor in the terminal's place.
     private func teamDetail(_ team: Team) -> some View {
-        let screen = "team:" + team.name
+        let screen = ViewSwitch.team(team.name)
         let worker = shownWorker.flatMap { id in model.liveRows.first { $0.id == id }?.session }
         let target = teamAttachTarget(team: team, showing: worker)
         return VStack(alignment: .leading, spacing: 12) {
@@ -845,9 +861,6 @@ private struct DetailView: View {
     /// `ide`: a session in a tmux pane has its head over the IDE area, its `attach` terminal in the editor's place
     /// until a file opens; another scrolls, its recent conversation under the head.
     /// `jump`: the head's button to the team's terminal with this pane active.
-    /// The IDE area's screen of a single session's terminal: its own tmux window.
-    private func sessionScreen(_ attach: AttachTarget) -> String { "tmux:\(attach.session):\(attach.window)" }
-
     private func detailBody(title: String, @ViewBuilder badges: () -> some View,
                             facts: [(String, String)], workspace: String, conversation: [(String, String)],
                             ide: Bool, attach: AttachTarget?, jump: (team: String, worker: RowID)?, tasks: WorkerTaskLine?,
@@ -857,7 +870,7 @@ private struct DetailView: View {
                 Text(title).scaledFont(.title2, weight: .bold).lineLimit(1)
                 badges()
                 Spacer(minLength: 8)
-                if let attach { TerminalEditorSwitch(state: self.ide, screen: sessionScreen(attach)) }
+                if let attach { TerminalEditorSwitch(state: self.ide, screen: ViewSwitch.session(attach)) }
                 if let jump {
                     Button("터미널에서 보기", systemImage: "terminal") {
                         openTeam(jump.team, jump.worker)
@@ -883,7 +896,7 @@ private struct DetailView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     head
                     IdeArea(root: workspace, worker: worker, at: board.at, state: self.ide,
-                            screen: attach.map(sessionScreen),
+                            screen: attach.map(ViewSwitch.session),
                             terminal: attach.map { AnyView(TerminalArea(target: $0)) })
                         .frame(maxHeight: .infinity)
                 }

@@ -155,6 +155,9 @@ struct WindowNavigation {
     var openDiff: (() -> Void)?
     /// The task board window of the selected worker's team.
     var openTaskBoard: (() -> Void)?
+    /// The screen's terminal, or its editor: a team's or a single session's switch; a worker's terminal is its team's.
+    var showTerminal: (() -> Void)?
+    var showEditor: (() -> Void)?
 
     /// A back or forward that is there only when the history has somewhere to go, so its menu item is off when the
     /// window's toolbar button is (R3 L1).
@@ -194,6 +197,9 @@ struct TowerCommands: Commands {
             Button("변경 보기") { if appTakes(.openDiff) { nav?.openDiff?() } }.keyboardShortcut("d").disabled(nav?.openDiff == nil)
             Button("작업판 보기") { nav?.openTaskBoard?() }.keyboardShortcut("t", modifiers: [.command, .shift])
                 .disabled(nav?.openTaskBoard == nil)
+            Button("터미널") { nav?.showTerminal?() }.disabled(nav?.showTerminal == nil)
+            Button("편집기") { nav?.showEditor?() }.keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(nav?.showEditor == nil)
             // T214 (goal-order-view §1): the task board window in front's view; off for other windows, gone for an
             // older my-team that has no goal-order
             if boardMode?.supported != false {

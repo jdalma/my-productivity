@@ -303,20 +303,28 @@ struct IdeArea: View {
     }
 }
 
-/// '터미널 | 편집기' in the head of a screen whose IDE area has a terminal.
+/// '터미널' and '편집기' in the head of a screen whose IDE area has a terminal; the one shown stands out.
 struct TerminalEditorSwitch: View {
     @Bindable var state: IdeState
     let screen: String
 
     var body: some View {
-        Picker("보기", selection: Binding { state.screens.showsEditor(screen) } set: { state.screens.show(editor: $0, on: screen) }) {
-            Text("터미널").tag(false)
-            Text("편집기").tag(true)
+        let editor = state.screens.showsEditor(screen)
+        HStack(spacing: 4) {
+            choice("터미널", "terminal", shown: !editor, help: "터미널을 봅니다") { state.screens.show(editor: false, on: screen) }
+            choice("편집기", "doc.text", shown: editor, help: "편집기를 봅니다 (⌘⇧E). 오른쪽 트리에서 파일을 누르면 열립니다") {
+                state.screens.show(editor: true, on: screen)
+            }
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .help("터미널과 편집기 사이를 바꿉니다. 오른쪽 트리에서 파일을 누르면 편집기가 열립니다")
+    }
+
+    @ViewBuilder private func choice(_ title: String, _ symbol: String, shown: Bool, help: String,
+                                     action: @escaping () -> Void) -> some View {
+        if shown {
+            Button(title, systemImage: symbol, action: action).buttonStyle(.borderedProminent).help(help)
+        } else {
+            Button(title, systemImage: symbol, action: action).buttonStyle(.bordered).help(help)
+        }
     }
 }
 

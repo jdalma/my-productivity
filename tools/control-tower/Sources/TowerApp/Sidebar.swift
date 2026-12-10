@@ -790,6 +790,36 @@ struct Screen: Hashable {
     }
 }
 
+/// What 터미널 and 편집기 (the head's buttons, the 보기 menu) act on.
+enum ViewSwitch: Equatable {
+    /// A team's screen or a single session's in tmux: its terminal in the editor's place, shown or not as `IdeScreens`
+    /// keeps it under this name.
+    case screen(String)
+    /// A worker's screen, the editor: its terminal is its team's screen on its pane.
+    case worker(team: String, worker: RowID)
+
+    static func team(_ name: String) -> String { "team:" + name }
+    static func session(_ attach: AttachTarget) -> String { "tmux:\(attach.session):\(attach.window)" }
+}
+
+/// nil on a screen without a terminal: the dashboard, history, a session or a team not in tmux.
+func viewSwitch(for screen: Screen, board: Board, liveRows: [LiveRow]) -> ViewSwitch? {
+    switch screen.row {
+    case .team(let name):
+        guard let team = board.teams.first(where: { $0.name == name }) else { return nil }
+        let worker = screen.worker.flatMap { id in liveRows.first { $0.id == id }?.session }
+        return teamAttachTarget(team: team, showing: worker).map { _ in .screen(ViewSwitch.team(name)) }
+    case .live:
+        guard let row = liveRows.first(where: { $0.id == screen.row }) else { return nil }
+        if let team = row.teamName.flatMap({ n in board.teams.first { $0.name == n } }) {
+            return attachTarget(worker: row.session, team: team).map { _ in .worker(team: team.name, worker: row.id) }
+        }
+        return attachTarget(loose: row.session).map { .screen(ViewSwitch.session($0)) }
+    case .dashboard, .history:
+        return nil
+    }
+}
+
 /// What the action log notes for a move from `current` to `screen`; nil for the screen already shown, so a list
 /// that sets its selection again writes nothing.
 func pickEvent(from current: Screen, to screen: Screen, liveRows: [LiveRow]) -> ActionEvent? {

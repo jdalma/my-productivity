@@ -553,9 +553,8 @@ struct TeamLineParts: Equatable {
 }
 
 /// A team line's parts, of the rows it lists (so a search's matches). Status counts run permission request, done,
-/// working; a zero count, the idle state and waiting for an answer are left out (the user's choice: each waiting
-/// worker's own line shows its ✋). `myTurn` keeps the first two, and `myTurnTotal` adds up every my-turn state,
-/// waiting for an answer included.
+/// working; a zero count, the idle state and waiting for an answer are left out (each waiting worker's own line shows
+/// its ✋). `myTurn` keeps the first two, and `myTurnTotal` adds up every my-turn state, waiting for an answer included.
 func teamLine(_ team: TeamGroup, _ density: TeamLineDensity) -> TeamLineParts {
     func count(_ badge: RowBadge) -> Int { team.rows.filter { $0.badge.icon == badge.icon }.count }
     let myTurn: [RowBadge] = [.permission(minutes: nil), .waitingForUser(minutes: nil), .done(minutesAgo: nil)]

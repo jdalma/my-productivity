@@ -3,7 +3,7 @@ import Foundation
 // Read-only tmux access. Nothing here may select, send keys to, or kill anything.
 
 let paneFormat = [
-    "#{session_name}", "#{window_id}", "#{pane_id}", "#{pane_pid}", "#{pane_dead}",
+    "#{session_name}", "#{window_id}", "#{pane_id}", "#{pane_pid}", "#{pane_dead}", "#{window_index}", "#{window_layout}",
     "#{@worker_name}", "#{pane_title}", "#{pane_current_path}",
 ].joined(separator: "\t")
 
@@ -15,6 +15,9 @@ struct Pane: Decodable, Hashable {
     var pane: String
     var pid: Int
     var dead: Bool
+    /// Where the pane is drawn, for the sidebar's order: its window's place in the session and the window's layout.
+    var windowIndex: Int?
+    var layout: String?
     var workerName: String?
     var title: String
     var cwd: String
@@ -42,9 +45,9 @@ func parsePanes(_ text: String) -> [Pane] {
         let at = { (i: Int) in i < f.count ? f[i] : "" }
         return Pane(
             session: at(0), window: at(1), pane: at(2), pid: Int(at(3)) ?? 0, dead: at(4) == "1",
-            workerName: at(5).nonEmpty,
+            windowIndex: Int(at(5)), layout: at(6).nonEmpty, workerName: at(7).nonEmpty,
             // title is the only free-text field; rejoin in case it contains a tab
-            title: f.count > 7 ? f[6..<(f.count - 1)].joined(separator: "\t") : "",
+            title: f.count > 9 ? f[8..<(f.count - 1)].joined(separator: "\t") : "",
             cwd: f.last ?? ""
         )
     }

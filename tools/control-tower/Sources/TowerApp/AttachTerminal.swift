@@ -18,7 +18,7 @@ final class AttachLink {
 struct AttachTerminal: View {
     let target: AttachTarget
     let link: AttachLink
-    @Environment(\.boardFontScale) private var scale
+    var stored = TerminalLook.Stored()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -27,17 +27,17 @@ struct AttachTerminal: View {
                 // the tint is the border's: as text it reads under 4.5:1 on the window background
                 Text(link.typing ? "입력 중 · 나가기 ⌘K" : "클릭해서 입력")
                     .scaledFont(.caption1, weight: link.typing ? .semibold : .regular)
-                    .foregroundStyle(link.typing ? .primary : .secondary)
+                    .foregroundStyle(link.typing ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondaryText))
             }
-            .help("클릭하면 키가 이 터미널로 갑니다. Esc도 터미널로 갑니다. 나가려면 ⌘K를 누르거나 사이드바를 클릭합니다. 글자는 보드 글자 크기(⌘+/-)입니다.")
+            .help("클릭하면 키가 이 터미널로 갑니다. Esc도 터미널로 갑니다. 나가려면 ⌘K를 누르거나 사이드바를 클릭합니다. 글자 크기는 터미널 메뉴(⌥⌘+/-)에서, 폰트와 색은 터미널 설정(⌥⌘,)에서 바꿉니다.")
             if let gone = link.gone {
                 HStack(spacing: 8) {
-                    Text(gone).foregroundStyle(.secondary)
+                    Text(gone).foregroundStyle(.secondaryText)
                     Button("다시 붙기") { link.gone = nil }
                 }
                 .padding(.vertical, 8)
             } else {
-                AttachRepresentable(target: target, fontSize: NSFont.preferredFont(forTextStyle: .body).pointSize * scale, link: link)
+                AttachRepresentable(target: target, look: stored.look, link: link)
                     .overlay {
                         RoundedRectangle(cornerRadius: 4)
                             .strokeBorder(link.typing ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator),
@@ -48,28 +48,23 @@ struct AttachTerminal: View {
     }
 }
 
-/// The font the user set in Ghostty, so the two terminals look alike; a Mac without it gets the system's.
-func terminalFont(ofSize size: CGFloat, named name: String = "D2Coding") -> NSFont {
-    NSFont(name: name, size: size) ?? .monospacedSystemFont(ofSize: size, weight: .regular)
-}
-
 private struct AttachRepresentable: NSViewRepresentable {
     let target: AttachTarget
-    let fontSize: CGFloat
+    let look: TerminalLook
     let link: AttachLink
 
     func makeCoordinator() -> AttachSession { AttachSession(link: link) }
 
     func makeNSView(context: Context) -> AttachTerminalView {
         let view = AttachTerminalView(frame: .zero)
-        view.font = terminalFont(ofSize: fontSize)
+        view.apply(look)
         view.link = link
         context.coordinator.start(in: view, target)
         return view
     }
 
     func updateNSView(_ view: AttachTerminalView, context: Context) {
-        if view.font.pointSize != fontSize { view.font = terminalFont(ofSize: fontSize) }
+        if view.look != look { view.apply(look) }
         context.coordinator.update(in: view, target)
     }
 
@@ -107,6 +102,7 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         }
         link.gone = nil
         view.processDelegate = self
+        view.zoomPane = { [weak self] n in self?.zoomPane(number: n) }
         running = true
         view.startProcess(executable: argv[0], args: Array(argv.dropFirst()), environment: Self.environment())
     }
@@ -123,6 +119,17 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
                 guard let tty = appClientTTY(group: group) else { return }
                 try? await FocusRunner.run([sizeCommand(clientTTY: tty, ignore: ignore)], dryRun: attachDryRun())
             }
+        }
+    }
+
+    /// F1 is the window's first worker pane (`numberedPanes`); a number past its last pane does nothing.
+    func zoomPane(number n: Int) {
+        guard running, let t = target else { return }
+        let window = "\(t.groupName):\(t.window)"
+        Task.detached {
+            let panes = readNumberedPanes(window: window)
+            guard n < panes.count else { return }
+            try? await FocusRunner.run([zoomPaneCommand(panes[n])], dryRun: attachDryRun())
         }
     }
 
@@ -151,9 +158,19 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
 }
 
+/// F1 to F12 with no modifier, as 0 to 11. A Mac sends them only with fn held, or with the system setting that makes
+/// them standard function keys.
+func paneNumber(of event: NSEvent) -> Int? {
+    guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+          let u = event.charactersIgnoringModifiers?.unicodeScalars.first?.value,
+          (UInt32(NSF1FunctionKey)...UInt32(NSF12FunctionKey)).contains(u) else { return nil }
+    return Int(u) - NSF1FunctionKey
+}
+
 /// SwiftTerm's local-process terminal, with the board's keys and the composing-text fix.
 final class AttachTerminalView: LocalProcessTerminalView {
     weak var link: AttachLink?
+    var zoomPane: ((Int) -> Void)?
 
     /// The terminal that has the keyboard, for the key routing.
     static func focused() -> AttachTerminalView? { NSApp.keyWindow?.firstResponder as? AttachTerminalView }
@@ -202,6 +219,13 @@ final class AttachTerminalView: LocalProcessTerminalView {
 
     required init?(coder: NSCoder) { nil }
 
+    var look: TerminalLook?
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if let look { apply(look) }
+    }
+
     private var keys: Any?
     private var responder: NSKeyValueObservation?
     private var keyWindow: [NSObjectProtocol] = []
@@ -216,7 +240,7 @@ final class AttachTerminalView: LocalProcessTerminalView {
         keyWindow = []
     }
 
-    // Esc, ⌘V and ⌘C for a focused terminal, taken before AppKit offers them to anything else. Esc: the 이동 menu's
+    // Esc, ⌘V, ⌘C and F1 to F12 for a focused terminal, taken before AppKit offers them to anything else. Esc: the 이동 menu's
     // Esc must not take it from tmux. ⌘K is not taken: the board's search gets it, and the keyboard leaves the terminal.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -233,11 +257,12 @@ final class AttachTerminalView: LocalProcessTerminalView {
             }
         }
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let window = event.window, code = event.keyCode, key = event.charactersIgnoringModifiers
+            let window = event.window, code = event.keyCode, key = event.charactersIgnoringModifiers, number = paneNumber(of: event)
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
             let taken = MainActor.assumeIsolated { () -> Bool in
                 guard let self, window === self.window, self.window?.firstResponder === self else { return false }
                 if mods.isEmpty, code == 53 { self.send(data: [0x1b][...]); return true }
+                if let number { self.zoomPane?(number); return true }
                 if mods == .command, key == "v" { self.paste(self); return true }
                 if mods == .command, key == "c", self.selectionActive { self.copy(self); return true }
                 return false
@@ -249,5 +274,20 @@ final class AttachTerminalView: LocalProcessTerminalView {
     /// SwiftTerm's own Copy writes the system clipboard; this one writes the app's, which a test instance keeps apart.
     override func copy(_ sender: Any) {
         if let text = getSelection() { appPasteboard().put(text) }
+    }
+}
+
+extension AttachTerminalView {
+    /// Installs the look's palette for the view's appearance, and its text and background colors.
+    func apply(_ look: TerminalLook) {
+        self.look = look
+        if font != look.font { font = look.font }
+        let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        installColors(look.theme.palette(dark: dark).map {
+            SwiftTerm.Color(red8: UInt16($0 >> 16 & 0xFF), green8: UInt16($0 >> 8 & 0xFF), blue8: UInt16($0 & 0xFF))
+        })
+        let ground = look.theme.ground
+        nativeForegroundColor = (look.text ?? ground?.text).map { nsColor(rgb: $0) } ?? .textColor
+        nativeBackgroundColor = ground.map { nsColor(rgb: $0.background) } ?? .textBackgroundColor
     }
 }

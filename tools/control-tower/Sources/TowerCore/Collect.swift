@@ -115,7 +115,17 @@ func join(teams: [TeamSeed], panes: [Pane], claude: [ClaudeRecord], codex: [Code
                                    termProgram: tmux == nil ? x.termProgram : nil))
     }
 
+    // a team's panes as drawn: its windows in order, each window's panes as its layout reads
+    func screenOrder(session: String) -> [String: Int] {
+        let windows = Dictionary(panes.filter { $0.session == session }.compactMap { p in
+            p.windowIndex.flatMap { i in p.layout.map { (i, $0) } }
+        }, uniquingKeysWith: { a, _ in a })
+        let order = windows.keys.sorted().flatMap { panesInReadingOrder(layout: windows[$0]!) }
+        return Dictionary(order.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
+    }
+
     return Board(at: at, teams: teams.map { team in
+        let placed = screenOrder(session: team.sessionName)
         var t = Team(name: team.name, sessionName: team.sessionName, startedAt: team.startedAt, attached: team.attached,
              workers: team.workers.map { w in
                  let m = matched[workerKey(team.sessionName, w.paneId)]
@@ -127,9 +137,11 @@ func join(teams: [TeamSeed], panes: [Pane], claude: [ClaudeRecord], codex: [Code
                  )
                  if !w.alive { s.myTurn = false }
                  s.cwd = m?.proc.cwd.nonEmpty ?? w.cwd.nonEmpty ?? ""
-                 return Worker(session: s, workerName: w.workerName, role: w.role, description: w.description,
-                               paneId: w.paneId, alive: w.alive, spool: w.spool, inbox: w.inbox,
-                               sentPending: w.sentPending, oldestPendingAt: w.oldestPendingAt, stateFile: w.stateFile)
+                 var worker = Worker(session: s, workerName: w.workerName, role: w.role, description: w.description,
+                                     paneId: w.paneId, alive: w.alive, spool: w.spool, inbox: w.inbox,
+                                     sentPending: w.sentPending, oldestPendingAt: w.oldestPendingAt, stateFile: w.stateFile)
+                 worker.screenOrder = w.alive ? placed[w.paneId] : nil
+                 return worker
              })
         t.hasTaskBoard = team.hasTaskBoard
         t.group = team.group

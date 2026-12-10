@@ -334,7 +334,7 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
     var all: [LiveRow] = []
     var teams: [TeamGroup] = []
     for team in sortTeams(board.teams) {
-        let rows = sortCards(team.workers).compactMap { w -> LiveRow? in
+        let rows = screenOrdered(team.workers).compactMap { w -> LiveRow? in
             guard let badge = badge(displayState(w), at: board.at) else { return nil }
             return LiveRow(id: .live(w.session.rowID), session: w.session, worker: w, teamName: team.name,
                            title: w.cardName, folder: basename(w.session.cwd), path: abbreviate(w.session.cwd, home: home),
@@ -386,6 +386,12 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
     return SidebarModel(teams: teams, agents: agents,
                         history: Array(past.prefix(historyLimit)), historyRemaining: max(0, past.count - historyLimit),
                         queue: queue)
+}
+
+/// The lines the number keys go to, as the sidebar shows them: each team's own line, then each single terminal.
+/// A team's workers are not among them.
+func topLevelLines(_ model: SidebarModel) -> [RowID] {
+    model.teams.map { .team($0.name) } + model.agents.flatMap { $0.rows.map(\.id) }
 }
 
 /// Maps Core's display state to a row badge; nil for a stopped worker (counted in the team summary, not listed).
@@ -781,8 +787,43 @@ func decisionsToNotify(seen: inout SeenDecisions, next: [String: TaskBoardStatus
 /// One place the board shows: a sidebar row. Task boards are windows of their own (T86), never a screen here.
 struct Screen: Hashable {
     var row: RowID
+    /// A team screen opened from a worker's "터미널에서 보기": the worker its terminal shows.
+    var worker: RowID?
 
-    init(_ row: RowID) { self.row = row }
+    init(_ row: RowID, worker: RowID? = nil) {
+        self.row = row
+        self.worker = worker
+    }
+}
+
+/// What 터미널 and 편집기 (the head's buttons, the 보기 menu) act on.
+enum ViewSwitch: Equatable {
+    /// A team's screen or a single session's in tmux: its terminal in the editor's place, shown or not as `IdeScreens`
+    /// keeps it under this name.
+    case screen(String)
+    /// A worker's screen, the editor: its terminal is its team's screen on its pane.
+    case worker(team: String, worker: RowID)
+
+    static func team(_ name: String) -> String { "team:" + name }
+    static func session(_ attach: AttachTarget) -> String { "tmux:\(attach.session):\(attach.window)" }
+}
+
+/// nil on a screen without a terminal: the dashboard, history, a session or a team not in tmux.
+func viewSwitch(for screen: Screen, board: Board, liveRows: [LiveRow]) -> ViewSwitch? {
+    switch screen.row {
+    case .team(let name):
+        guard let team = board.teams.first(where: { $0.name == name }) else { return nil }
+        let worker = screen.worker.flatMap { id in liveRows.first { $0.id == id }?.session }
+        return teamAttachTarget(team: team, showing: worker).map { _ in .screen(ViewSwitch.team(name)) }
+    case .live:
+        guard let row = liveRows.first(where: { $0.id == screen.row }) else { return nil }
+        if let team = row.teamName.flatMap({ n in board.teams.first { $0.name == n } }) {
+            return attachTarget(worker: row.session, team: team).map { _ in .worker(team: team.name, worker: row.id) }
+        }
+        return attachTarget(loose: row.session).map { .screen(ViewSwitch.session($0)) }
+    case .dashboard, .history:
+        return nil
+    }
 }
 
 /// What the action log notes for a move from `current` to `screen`; nil for the screen already shown, so a list

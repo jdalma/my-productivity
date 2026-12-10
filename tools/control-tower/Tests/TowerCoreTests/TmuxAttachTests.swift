@@ -23,7 +23,9 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     let t = AttachTarget(session: "my-team-x", window: "@5", pane: nil, othersAttached: false)
     #expect(attachCommand(t, tmux: tmux) == tmux + [
         "-u", "has-session", "-t", "=my-team-x", ";", "new-session", "-A", "-t", "=my-team-x", "-s", "ct-my-team-x", ";",
-        "set-option", "destroy-unattached", "on", ";", "select-window", "-t", "ct-my-team-x:@5",
+        "set-option", "destroy-unattached", "on", ";", "set-option", "mouse", "on", ";", "set-option", "status", "off", ";",
+        "set-hook", "after-select-pane", "if-shell -F '#{?mouse_pane,#{?window_zoomed_flag,0,1},0}' 'resize-pane -Z'", ";",
+        "select-window", "-t", "ct-my-team-x:@5",
     ])
 }
 
@@ -53,7 +55,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     let argv = attachCommand(t, tmux: tmux)
     #expect(argv.filter { $0 == "=a.b:c 한글" }.count == 2, "the session to check and group with is named as it is")
     #expect(argv.contains("ct-a_b_c 한글") && argv.contains("ct-a_b_c 한글:@1"))
-    #expect(argv.filter { $0 == ";" }.count == 4)
+    #expect(argv.filter { $0 == ";" }.count == 7)
 }
 
 @Test func theCommandsAfterAttachingAreArgvToo() {
@@ -131,4 +133,63 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
                 "ct-mine\t@1\t%1\t12\t0\t\tzsh\t/tmp"].joined(separator: "\n")
     let panes = withoutAppGroups(parsePanes(text))
     #expect(panes.map(\.session) == ["0", "ct-mine"])
+}
+
+// A my-team window as `list-panes -F numberedPanesFormat` gives it: a monitor pane %0 with no worker name on the
+// left, then three rows of workers. Every line carries the same window layout.
+private let teamLayout = "fad3,294x70,0,0[294x48,0,0{26x48,0,0,0,127x48,27,0,1,139x48,155,0,33},294x4,0,49{97x4,0,49,32,"
+    + "31x4,98,49,31,164x4,130,49,2},294x16,0,54{97x16,0,54,3,196x16,98,54,4}]"
+
+private func listPanes(_ names: [(String, String)], layout: String = teamLayout) -> String {
+    names.map { "\($0.0)\t\($0.1)\t\(layout)" }.joined(separator: "\n")
+}
+
+@Test func workerPanesAreNumberedTopToBottomThenLeftToRightWithoutTheMonitor() {
+    let out = listPanes([("%0", ""), ("%1", "pm"), ("%33", "dev-tmux"), ("%32", "dev-myteam"), ("%31", "dev-ui"),
+                         ("%2", "analyst"), ("%3", "reviewer"), ("%4", "dev-tower")])
+    #expect(numberedPanes(out) == ["%1", "%33", "%32", "%31", "%2", "%3", "%4"])
+}
+
+@Test func theNumbersComeFromTheLayoutBeforeZoomNotFromWhereAZoomedPaneIsDrawn() {
+    // zoomed, tmux lists the zoomed pane at 0,0; window_layout keeps the layout it goes back to
+    let out = listPanes([("%4", "dev-tower"), ("%1", "pm"), ("%3", "reviewer")])
+    #expect(numberedPanes(out) == ["%1", "%3", "%4"])
+}
+
+@Test func onlyTwelvePanesGetANumber() {
+    let leaves = (0..<14).map { "1x1,\($0 * 2),0,\($0)" }.joined(separator: ",")
+    let out = listPanes((0..<14).map { ("%\($0)", "w\($0)") }, layout: "abcd,28x1,0,0{\(leaves)}")
+    #expect(numberedPanes(out) == (0..<12).map { "%\($0)" })
+    #expect(numberedPanes("").isEmpty)
+}
+
+@Test func aNumberedPaneIsSelectedAndZoomedUnlessTheWindowIsAlreadyZoomed() {
+    #expect(zoomPaneCommand("%4", tmux: tmux) == tmux + [
+        "select-pane", "-t", "%4", ";", "if-shell", "-F", "-t", "%4", "#{window_zoomed_flag}", "", "resize-pane -Z -t %4",
+    ])
+}
+
+@Test func theTeamScreenOpenedForAWorkerShowsThatWorkersWindowAndPane() {
+    let first = session("%6", window: "@0"), other = session("%7", window: "@1")
+    let t = team([first, other])
+    #expect(teamAttachTarget(team: t, showing: other)
+        == AttachTarget(session: "my-team-x", window: "@1", pane: "%7", othersAttached: true))
+    #expect(teamAttachTarget(team: t, showing: nil) == attachTarget(team: t))
+}
+
+@Test func aWorkerOutsideTmuxLeavesTheTeamScreenAsItIs() {
+    var w = session("%7", window: "@1")
+    w.tmux = nil
+    let t = team([session("%6", window: "@0"), w])
+    #expect(teamAttachTarget(team: t, showing: w) == attachTarget(team: t))
+}
+
+@Test func tmux38sLayoutIsJSONAndReadsInTheSameOrder() {
+    // tmux 3.8's window_layout, zoomed on %0: the layout the window goes back to, as the older text form keeps it
+    let json = #"{"V":2,"L":{"t":"h","w":120,"h":40,"x":0,"y":0,"c":[{"t":"p","w":60,"h":40,"x":0,"y":0,"a":true,"i":0,"I":"%0"},"#
+        + #"{"t":"v","w":59,"h":40,"x":61,"y":0,"c":[{"t":"p","w":59,"h":20,"x":61,"y":0,"l":1,"i":1,"I":"%1"},"#
+        + #"{"t":"p","w":59,"h":19,"x":61,"y":21,"l":0,"i":2,"I":"%2"}]}]}}"#
+    #expect(panesInReadingOrder(layout: json) == ["%0", "%1", "%2"])
+    #expect(numberedPanes(["%0\t\t\(json)", "%1\tw1\t\(json)", "%2\tw2\t\(json)"].joined(separator: "\n")) == ["%1", "%2"])
+    #expect(panesInReadingOrder(layout: "{not json").isEmpty)
 }

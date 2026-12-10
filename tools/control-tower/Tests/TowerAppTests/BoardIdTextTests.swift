@@ -15,7 +15,7 @@ private let ids = BoardIds(titles: ["T61": "메일함 읽기 오류", "D#34": St
     let links = text.runs.compactMap { run in run.link.map { (String(text[run.range].characters), boardIdOpened($0)) } }
     #expect(links.map(\.0) == ["T61", "D#34"] && links.map(\.1) == ["T61", "D#34"])
     let title = try #require(text.runs.first { String(text[$0.range].characters) == " 메일함 읽기 오류" })
-    #expect(title.foregroundColor == .secondary)
+    #expect(title.foregroundColor == TaskColor.secondaryText)
 }
 
 @Test func aGoalIsTitledWithoutALinkAndCodeAndOtherWindowsAreLeftAlone() {

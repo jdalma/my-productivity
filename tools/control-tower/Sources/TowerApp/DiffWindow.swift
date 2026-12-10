@@ -101,7 +101,7 @@ struct FontScaleAlias: View {
 
     var body: some View {
         Button("글자 크게") { stored = FontScale(stored: stored).bigger().value }
-            .keyboardShortcut("=")
+            .keyboardShortcut(Shortcut.fontBiggerAlias)
             .opacity(0)
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
@@ -145,6 +145,10 @@ struct DiffTreeSidebar: View {
                 case .all:
                     if let full = state.fullTree {
                         ForEach(full.nodes, id: \.path) { TreeNodeRow(node: $0, part: nil, openByDefault: full.changed.contains, tree: state.tree) }
+                        if full.truncated {
+                            Text("파일이 많아 일부만 표시합니다").scaledFont(.caption1).foregroundStyle(.secondary)
+                                .help("git 저장소가 아닌 폴더는 파일을 \(folderFileLimit)개까지 읽습니다. node_modules, build 같은 폴더는 읽지 않습니다.")
+                        }
                     } else if state.fullTreeFailed {
                         Text("파일 목록을 읽지 못함").scaledFont(.caption1).foregroundStyle(.secondary)
                     } else {

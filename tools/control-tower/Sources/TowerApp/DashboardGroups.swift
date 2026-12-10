@@ -48,7 +48,7 @@ struct UsageGroup: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Group {
                     if report.totals.responses == 0 {
-                        Text("이 기간에 기록 없음").scaledFont(.body).foregroundStyle(.secondary)
+                        Text("이 기간에 기록 없음").scaledFont(.body).foregroundStyle(.secondaryText)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     } else {
                         // redaction covers text only: bars of a half-read period would read as its values
@@ -56,8 +56,8 @@ struct UsageGroup: View {
                     }
                 }
                 .frame(height: 150 * (0.6 + 0.4 * scale))
-                Text(usageLegendText(report)).scaledFont(.caption1).foregroundStyle(.secondary)
-                Text(usageNumbersText(report)).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondary)
+                Text(usageLegendText(report)).scaledFont(.caption1).foregroundStyle(.secondaryText)
+                Text(usageNumbersText(report)).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondaryText)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(4)
@@ -269,7 +269,7 @@ private struct RankLine: View {
                 Text(row.label).scaledFont(.callout).lineLimit(1).truncationMode(.middle).help(rankTooltip(row))
                 Spacer(minLength: 8)
                 Text(usageTokenText(row.output)).scaledFont(.callout).monospacedDigit()
-                Text(sharePercentText(row.share)).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondary)
+                Text(sharePercentText(row.share)).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondaryText)
                     .frame(minWidth: 34 * scale, alignment: .trailing)
             }
             ShareBar(fraction: largest > 0 ? Double(row.output) / Double(largest) : 0,
@@ -344,7 +344,7 @@ struct LeaksGroup: View {
                 .dashboardList(rows: 5, scale: scale)
                 .accessibilityLabel("새는 세션")
                 .overlay {
-                    if sessions.isEmpty { Text("이 기간에 해당 세션 없음").scaledFont(.body).foregroundStyle(.secondary) }
+                    if sessions.isEmpty { Text("이 기간에 해당 세션 없음").scaledFont(.body).foregroundStyle(.secondaryText) }
                 }
                 .contextMenu(forSelectionType: String.self) { paths in
                     if let open = paths.first.flatMap(openSession) { Button("세션 열기", action: open) }
@@ -373,11 +373,11 @@ struct LeaksGroup: View {
                     + Text(" 이어 쓴 것 \(usageTokenText(pieces.continued))   ")
                     + Text(Image(systemName: "square.fill")).foregroundStyle(TaskColor.orange)
                     + Text(" \(rewrittenLegendText) \(usageTokenText(pieces.rewritten))"))
-                    .scaledFont(.caption1).foregroundStyle(.secondary)
+                    .scaledFont(.caption1).foregroundStyle(.secondaryText)
             }
             .opacity(summary == nil ? 0 : 1)
             .overlay(alignment: .leading) {
-                if summary == nil { Text("이 기간에 cache 생성 없음").scaledFont(.callout).foregroundStyle(.secondary) }
+                if summary == nil { Text("이 기간에 cache 생성 없음").scaledFont(.callout).foregroundStyle(.secondaryText) }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -424,14 +424,14 @@ private struct LeakLine: View {
         let facts = leakSessionFacts(session)
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             // the numbers go first; the title keeps enough to be recognized, the project gives way entirely
-            Text(title).scaledFont(.callout).foregroundStyle(openable ? .primary : .secondary).lineLimit(1)
+            Text(title).scaledFont(.callout).foregroundStyle(openable ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondaryText)).lineLimit(1)
                 .frame(minWidth: 60 * scale, alignment: .leading)
             if title != project {
-                Text(project).scaledFont(.callout).foregroundStyle(.secondary).lineLimit(1).layoutPriority(-1)
+                Text(project).scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1).layoutPriority(-1)
             }
             Spacer(minLength: 8)
             Text(facts.joined(separator: " · ")).scaledFont(.callout).monospacedDigit()
-                .foregroundStyle(openable ? .primary : .secondary).lineLimit(1).layoutPriority(1)
+                .foregroundStyle(openable ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondaryText)).lineLimit(1).layoutPriority(1)
         }
         .help(([title, session.project] + facts).joined(separator: "\n"))
         .accessibilityElement(children: .ignore)
@@ -451,9 +451,9 @@ struct WorkersCacheGroup: View {
     var body: some View {
         DashboardGroup(title: "실행 중인 워커") {
             VStack(alignment: .leading, spacing: 8) {
-                Text("기간 선택과 상관없이 각 워커의 지금 세션 전체를 셉니다.").scaledFont(.caption1).foregroundStyle(.secondary)
+                Text("기간 선택과 상관없이 각 워커의 지금 세션 전체를 셉니다.").scaledFont(.caption1).foregroundStyle(.secondaryText)
                 if teams.isEmpty {
-                    Text("실행 중인 my-team 워커가 없습니다").scaledFont(.callout).foregroundStyle(.secondary)
+                    Text("실행 중인 my-team 워커가 없습니다").scaledFont(.callout).foregroundStyle(.secondaryText)
                 } else {
                     ViewThatFits(in: .horizontal) {
                         grid(wide: true)
@@ -495,7 +495,7 @@ struct WorkersCacheGroup: View {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             rate(c.rate, low: c.rateLow, few: c.rateFew)
                             Text("· cache 읽기 \(c.cacheRead) · sub-agent \(c.subagent)").scaledFont(.callout).monospacedDigit()
-                                .foregroundStyle(.secondary).accessibilityHidden(true)
+                                .foregroundStyle(.secondaryText).accessibilityHidden(true)
                         }
                     }
                     .help(workerCacheTooltip(line))
@@ -508,7 +508,7 @@ struct WorkersCacheGroup: View {
         GridRow {
             ForEach(wide ? ["워커", "히트율", "", "cache 읽기", "cache 생성", "입력", "응답", "sub-agent"]
                          : ["워커", "히트율", "", "cache 읽기", "sub-agent"], id: \.self) { title in
-                Text(title).scaledFont(.caption1).foregroundStyle(.secondary)
+                Text(title).scaledFont(.caption1).foregroundStyle(.secondaryText)
                     .gridColumnAlignment(["워커", "", "sub-agent"].contains(title) ? .leading : .trailing)
             }
         }
@@ -547,7 +547,7 @@ struct WorkersCacheGroup: View {
 
     private func rate(_ text: String, low: Bool, few: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(text).scaledFont(.callout).monospacedDigit().foregroundStyle(few ? .secondary : .primary)
+            Text(text).scaledFont(.callout).monospacedDigit().foregroundStyle(few ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.primary))
             lowMark(low)
         }
         // a number never breaks: the name gives up its width first

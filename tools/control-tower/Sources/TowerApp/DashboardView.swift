@@ -87,14 +87,14 @@ struct DashboardView: View {
                         Text(insight.text).scaledFont(.body).foregroundStyle(.primary)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
-                        Text(sectionLink(insight.section)).scaledFont(.body).foregroundStyle(.secondary).fixedSize()
+                        Text(sectionLink(insight.section)).scaledFont(.body).foregroundStyle(.secondaryText).fixedSize()
                     }
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
             }
             if let note = usageInsightNote(report, sentences: lines.count) {
-                Text(note).scaledFont(.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Text(note).scaledFont(.body).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -165,13 +165,13 @@ private struct DashboardHeader: View {
             case .reading(let progress) where progress.filesTotal > 0:
                 ProgressView(value: Double(min(progress.filesRead, progress.filesTotal)), total: Double(progress.filesTotal))
                     .progressViewStyle(.linear).frame(width: 120 * scale).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] }
-                Text("집계 중… 기록 \(progress.filesTotal)개 중 \(progress.filesRead)개").scaledFont(.callout).foregroundStyle(.secondary)
+                Text("집계 중… 기록 \(progress.filesTotal)개 중 \(progress.filesRead)개").scaledFont(.callout).foregroundStyle(.secondaryText)
             case .reading:
                 ProgressView().controlSize(.small)
-                Text("집계 중…").scaledFont(.callout).foregroundStyle(.secondary)
+                Text("집계 중…").scaledFont(.callout).foregroundStyle(.secondaryText)
             case .noRecords, .shown:
                 if let at = usage.report.computedAt {
-                    Text("\(dashboardTimeText(at)) 집계").scaledFont(.callout).foregroundStyle(.secondary)
+                    Text("\(dashboardTimeText(at)) 집계").scaledFont(.callout).foregroundStyle(.secondaryText)
                 }
                 if usage.refreshing {
                     ProgressView().controlSize(.small).accessibilityLabel("다시 집계 중")

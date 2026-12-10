@@ -18,6 +18,7 @@ import { join, basename, isAbsolute, win32 } from 'path';
 import { validateTeamName, sanitizeName } from './team-name.js';
 import { tmuxExec, tmuxExecAsync, tmuxShell, tmuxCmdAsync } from './tmux-utils.js';
 import { SHIM_DIR } from './tmux-guard.js';
+import { listPanes } from './team-liveness.js';
 
 export { sanitizeName };
 
@@ -181,6 +182,24 @@ export function sessionName(teamName, workerName) {
 }
 
 /**
+ * A pane control-tower's grouped ct-<session> shows names ct-<session> as its #S, and that session goes when the
+ * app detaches. A grouped `session:window` becomes its group's session (the one the others were grouped to), while
+ * that session still holds `paneId`; grouped sessions share their windows and window indexes.
+ */
+async function groupSessionOf(sessionAndWindow, paneId) {
+    const [session, window] = sessionAndWindow.split(':');
+    let group;
+    try {
+        group = (await tmuxExecAsync(['display-message', '-p', '-t', paneId, '#{session_group}'])).stdout.trim();
+    } catch {
+        return sessionAndWindow;
+    }
+    if (!group || group === session) return sessionAndWindow;
+    const panes = await listPanes();
+    return panes.some((p) => p.paneId === paneId && p.session === group) ? `${group}:${window}` : sessionAndWindow;
+}
+
+/**
  * Create a tmux topology of a host pane + N worker panes.
  *
  * The host pane (kept in `leaderPaneId` for OMC manifest compatibility) is
@@ -252,6 +271,8 @@ export async function createTeamSession(teamName, workers, options = {}) {
         sessionAndWindow = contextMatch[1];
         leaderPaneId = contextMatch[2];
     }
+
+    if (inTmux) sessionAndWindow = await groupSessionOf(sessionAndWindow, leaderPaneId);
 
     if (useDedicatedWindow) {
         const targetSession = sessionAndWindow.split(':')[0] ?? sessionAndWindow;
@@ -753,8 +774,9 @@ export async function killTeamSession(sessionName, workerPaneIds, leaderPaneId, 
     const sessionTarget = sessionName.split(':')[0] ?? sessionName;
     if (process.env.MY_TEAM_ALLOW_KILL_CURRENT_SESSION !== '1' && process.env.TMUX) {
         try {
-            const current = await tmuxCmdAsync(['display-message', '-p', '#S']);
-            if (current.stdout.trim() === sessionTarget) return;
+            // from a pane a grouped session (control-tower's ct-<session>) shares, #S is the grouped one
+            const current = await tmuxCmdAsync(['display-message', '-p', '#{session_group}|#S']);
+            if (current.stdout.trim().split('|').includes(sessionTarget)) return;
         } catch { /* best effort */ }
     }
     try { await tmuxExecAsync(['kill-session', '-t', sessionTarget]); } catch { /* gone */ }

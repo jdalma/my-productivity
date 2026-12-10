@@ -150,6 +150,9 @@ public struct Worker: Codable, Hashable, Sendable {
     public var sentPending: Int
     public var oldestPendingAt: String?
     public var stateFile: StateFile?
+    /// Where its pane is drawn among the team's, window by window, top to bottom then left to right; nil without a
+    /// live pane. Collect sets it from tmux; it is not part of the board's JSON.
+    public var screenOrder: Int?
 
     public init(
         session: Session, workerName: String, role: String?, description: String, paneId: String,

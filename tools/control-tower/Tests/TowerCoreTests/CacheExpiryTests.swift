@@ -59,3 +59,12 @@ private let user = Data(#"{"type":"user","timestamp":"2026-12-10T08:59:00.000Z",
     #expect(lastMessages(path, agent: .claude).cache == CacheSnapshot(at: parseISO("2026-12-10T09:00:00.000Z")! / 1000, lifetime: 3600, tokens: 120))
     #expect(lastMessages(path, agent: .codex).cache == nil)
 }
+
+@Test func aSyntheticReplyIsNoRequestAndIsPassedOver() throws {
+    var synthetic = try JSONSerialization.jsonObject(with: line("2026-12-10T09:10:00.000Z", read: 0, made: 0)) as! [String: Any]
+    synthetic["message"] = ["model": "<synthetic>", "usage": ["input_tokens": 0, "output_tokens": 0,
+                                                              "cache_read_input_tokens": 0, "cache_creation_input_tokens": 0]]
+    let s = try #require(cacheSnapshot(lines: [line("2026-12-10T09:00:00.000Z", read: 400, made: 20, oneHour: 20),
+                                              try JSONSerialization.data(withJSONObject: synthetic)]))
+    #expect(s == CacheSnapshot(at: parseISO("2026-12-10T09:00:00.000Z")! / 1000, lifetime: 3600, tokens: 420))
+}

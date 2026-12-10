@@ -18,7 +18,8 @@ public struct CacheSnapshot: Hashable, Sendable {
     }
 }
 
-/// From a Claude transcript's last lines, oldest first: the last response of this conversation (not a subagent's).
+/// From a Claude transcript's last lines, oldest first: the last response of this conversation (not a subagent's,
+/// not a `<synthetic>` one).
 /// A response that only read the cache says nothing of its lifetime, so the lifetime is the last write's: 1 hour if it
 /// wrote to the 1-hour cache, else 5 minutes, also when no write is in `lines`.
 func cacheSnapshot(lines: [Data]) -> CacheSnapshot? {
@@ -26,7 +27,10 @@ func cacheSnapshot(lines: [Data]) -> CacheSnapshot? {
     for line in lines.reversed() {
         guard !line.isEmpty, let record = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               record["type"] as? String == "assistant", record["isSidechain"] as? Bool != true,
-              let usage = (record["message"] as? [String: Any])?["usage"] as? [String: Any] else { continue }
+              let message = record["message"] as? [String: Any],
+              // Claude Code's own `<synthetic>` reply sent no request: zero usage, and the cache's clock did not restart
+              message["model"] as? String != "<synthetic>",
+              let usage = message["usage"] as? [String: Any] else { continue }
         if last == nil {
             guard let at = parseISO(record["timestamp"] as? String) else { continue }
             let tokens = (usage["cache_read_input_tokens"] as? Int ?? 0) + (usage["cache_creation_input_tokens"] as? Int ?? 0)

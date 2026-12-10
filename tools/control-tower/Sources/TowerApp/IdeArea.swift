@@ -318,13 +318,13 @@ struct TerminalEditorSwitch: View {
         }
     }
 
-    @ViewBuilder private func choice(_ title: String, _ symbol: String, shown: Bool, help: String,
-                                     action: @escaping () -> Void) -> some View {
-        if shown {
-            Button(title, systemImage: symbol, action: action).buttonStyle(.borderedProminent).help(help)
-        } else {
-            Button(title, systemImage: symbol, action: action).buttonStyle(.bordered).help(help)
-        }
+    // an outline, not .borderedProminent: that one turns as gray as the other while the window is not key
+    private func choice(_ title: String, _ symbol: String, shown: Bool, help: String,
+                        action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: symbol, action: action)
+            .buttonStyle(.bordered)
+            .overlay { if shown { RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: 2) } }
+            .help(help)
     }
 }
 

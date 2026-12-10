@@ -168,3 +168,18 @@ private func listPanes(_ names: [(String, String)], layout: String = teamLayout)
         "select-pane", "-t", "%4", ";", "if-shell", "-F", "-t", "%4", "#{window_zoomed_flag}", "", "resize-pane -Z -t %4",
     ])
 }
+
+@Test func theTeamScreenOpenedForAWorkerShowsThatWorkersWindowAndPane() {
+    let first = session("%6", window: "@0"), other = session("%7", window: "@1")
+    let t = team([first, other])
+    #expect(teamAttachTarget(team: t, showing: other)
+        == AttachTarget(session: "my-team-x", window: "@1", pane: "%7", othersAttached: true))
+    #expect(teamAttachTarget(team: t, showing: nil) == attachTarget(team: t))
+}
+
+@Test func aWorkerOutsideTmuxLeavesTheTeamScreenAsItIs() {
+    var w = session("%7", window: "@1")
+    w.tmux = nil
+    let t = team([session("%6", window: "@0"), w])
+    #expect(teamAttachTarget(team: t, showing: w) == attachTarget(team: t))
+}

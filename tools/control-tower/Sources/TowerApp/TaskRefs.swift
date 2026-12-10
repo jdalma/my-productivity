@@ -138,7 +138,7 @@ struct RefLinks: View {
         let places = openTarget == nil ? [] : fileRefSpans(in: text).compactMap { s in resolve(s.ref).map { (s.ref, $0) } }
         if !places.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text("열기").scaledFont(.caption1).foregroundStyle(.secondary)
+                Text("열기").scaledFont(.caption1).foregroundStyle(.secondaryText)
                 ForEach(Array(places.enumerated()), id: \.offset) { _, place in
                     Button { openTarget?(place.1) } label: {
                         Text("\((place.0.path as NSString).lastPathComponent):\(place.0.lineStart)").underline().foregroundStyle(.link)

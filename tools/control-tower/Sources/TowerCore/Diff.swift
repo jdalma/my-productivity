@@ -214,6 +214,48 @@ public func workspaceFiles(toplevel: String, scope: String) -> [String]? {
     return z.split(separator: "\0").filter { seen.insert($0).inserted }.map(String.init)
 }
 
+/// A folder outside any git repository, as the IDE area's tree reads it: its own top, no base and no changes.
+public func plainFolderDiff(at path: String) -> WorkspaceDiff {
+    WorkspaceDiff(toplevel: path, base: .none, committed: nil, uncommitted: DiffSection(files: [], untracked: []))
+}
+
+/// A folder's files outside git, and whether the walk stopped at its limit before seeing them all.
+public struct FolderFiles: Equatable, Sendable {
+    public var paths: [String]
+    public var truncated: Bool
+}
+
+/// Folders of dependencies and build output, which a `.gitignore` would leave out and whose files can outnumber the
+/// limit and push the sources out of the tree.
+public let folderSkippedNames: Set<String> = ["node_modules", "build", "dist", "target", "DerivedData", "Pods", "venv", "__pycache__"]
+
+/// The files under `path`, relative to it, for a folder outside git: hidden files and folders and `folderSkippedNames`
+/// are left out, as a `.gitignore` leaves most of them. At most `limit`, so a session started in a home folder does not
+/// stall the tree.
+public let folderFileLimit = 5000
+
+public func folderFiles(at path: String, limit: Int = folderFileLimit) -> FolderFiles {
+    // the walk does not enter a link to a folder: from the folder itself
+    let top = URL(fileURLWithPath: realPath(path) ?? path)
+    guard let walk = FileManager.default.enumerator(at: top, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey],
+                                                    options: [.skipsHiddenFiles, .skipsPackageDescendants]) else {
+        return FolderFiles(paths: [], truncated: false)
+    }
+    let depth = top.pathComponents.count
+    var files: [String] = []
+    for case let url as URL in walk {
+        let kind = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+        if kind?.isDirectory == true, folderSkippedNames.contains(url.lastPathComponent) {
+            walk.skipDescendants()
+            continue
+        }
+        guard kind?.isRegularFile == true else { continue }
+        if files.count == limit { return FolderFiles(paths: files, truncated: true) }
+        files.append(url.pathComponents.dropFirst(depth).joined(separator: "/"))
+    }
+    return FolderFiles(paths: files, truncated: false)
+}
+
 private extension String {
     func stripPrefix(_ p: String) -> String? { hasPrefix(p) ? String(dropFirst(p.count)) : nil }
 }

@@ -183,9 +183,10 @@ struct BoardView: View {
             }
             .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 520)
         } detail: {
-            DetailView(board: board, model: model, history: tower.history, selection: selection, home: home,
+            DetailView(board: board, model: model, history: tower.history, selection: selection,
+                       shownWorker: nav.current.worker, home: home,
                        taskBoards: tower.taskBoards, ide: ide, openTask: { openTaskBoard($0.team, task: $0.task) },
-                       openBoard: { openTaskBoard($0) },
+                       openBoard: { openTaskBoard($0) }, openTeam: { go(Screen(.team($0), worker: $1)) },
                        dashboard: DashboardView(
                            usage: tower.usage,
                            advisor: tower.advisor,
@@ -207,7 +208,7 @@ struct BoardView: View {
         List(selection: paneSelection(.live)) {
             DashboardRow().tag(RowID.dashboard)
             if model.teams.isEmpty && model.agents.isEmpty {
-                Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "실행 중인 세션 없음" : "검색과 맞는 실행 중 세션 없음").foregroundStyle(.secondary)
+                Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "실행 중인 세션 없음" : "검색과 맞는 실행 중 세션 없음").foregroundStyle(.secondaryText)
             }
             if model.liveAreas.contains(.team) || !tower.launches.teams.isEmpty {
                 // the area's head only: no rows, so nothing in it can be selected or double-clicked
@@ -461,7 +462,7 @@ private struct GroupHeader: View {
         HStack(spacing: 6) {
             KindTag(kind: tag, style: .headline)
             Spacer(minLength: 8)
-            if let count { Text(count).scaledFont(.callout).foregroundStyle(.secondary) }
+            if let count { Text(count).scaledFont(.callout).foregroundStyle(.secondaryText) }
         }
         .textCase(nil)
         .help(tooltip)
@@ -550,7 +551,7 @@ struct TeamHeader: View {
                 .contentShape(.rect)
                 .onTapGesture(perform: toggle)
                 .accessibilityHidden(true)
-            Text(team.name).scaledFont(.headline, weight: .semibold).foregroundStyle(shuttingDown ? .secondary : .primary).lineLimit(1)
+            Text(team.name).scaledFont(.headline, weight: .semibold).foregroundStyle(shuttingDown ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.primary)).lineLimit(1)
                 .frame(idealWidth: shortName ? Self.nameShortWidth(team.name, scale: scale) : whole, maxWidth: whole, alignment: .leading)
                 .accessibilityLabel(shuttingDown ? "\(team.name), 팀을 종료하는 중"
                                                  : teamLineLabel(team) + (team.hasTaskBoard ? ", " + board.spoken : ""))
@@ -653,7 +654,7 @@ struct LiveRowView: View {
             StatusIconView(badge: row.badge, style: .body)
             Text(row.title).scaledFont(.body).foregroundStyle(.primary).lineLimit(1).layoutPriority(1)
             if let folder = row.shownFolder {
-                Text(folder).scaledFont(.callout).foregroundStyle(.secondary).lineLimit(1)
+                Text(folder).scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1)
             }
             Spacer(minLength: 8)
             if let change {
@@ -662,10 +663,10 @@ struct LiveRowView: View {
                     Text(change.added).foregroundStyle(.green)
                     Text(change.removed).foregroundStyle(.red)
                 }
-                .scaledFont(.caption1).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                .scaledFont(.caption1).monospacedDigit().foregroundStyle(.secondaryText).fixedSize()
                 .accessibilityHidden(true)
             }
-            Text(row.badge.elapsed).scaledFont(.caption1).foregroundStyle(.secondary).fixedSize()
+            Text(row.badge.elapsed).scaledFont(.caption1).foregroundStyle(.secondaryText).fixedSize()
         }
     }
 }
@@ -681,11 +682,11 @@ private struct HistoryRowView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(historyTitle(h)).scaledFont(.callout).foregroundStyle(.primary).lineLimit(1)
-                Text(historySubtitle(h)).scaledFont(.caption1).foregroundStyle(.secondary).lineLimit(1)
+                Text(historySubtitle(h)).scaledFont(.caption1).foregroundStyle(.secondaryText).lineLimit(1)
             }
             .layoutPriority(1)
             Spacer(minLength: 8)
-            Text(relativeTime(h.updatedAt, now: now)).scaledFont(.caption1).foregroundStyle(.secondary).fixedSize()
+            Text(relativeTime(h.updatedAt, now: now)).scaledFont(.caption1).foregroundStyle(.secondaryText).fixedSize()
             if let run {
                 RunButton(label: "세션 실행", action: run)
                     .help("실행: 새 Ghostty 창에서 이 세션을 resume합니다(더블 클릭과 같음)")
@@ -715,6 +716,7 @@ private struct DetailView: View {
     /// Every history entry: a selected row paged out of `model.history` keeps its detail.
     let history: [HistorySession]
     let selection: RowID
+    let shownWorker: RowID?
     let home: String
     let taskBoards: [String: TaskBoardState]
     let ide: IdeState
@@ -722,6 +724,8 @@ private struct DetailView: View {
     let openTask: (TaskRef) -> Void
     /// Opens the team's task board window.
     let openBoard: (String) -> Void
+    /// Shows the team's screen, its terminal on the worker's pane.
+    let openTeam: (String, RowID) -> Void
     let dashboard: DashboardView
     @Environment(\.openWindow) private var openWindow
 
@@ -744,30 +748,36 @@ private struct DetailView: View {
     }
 
     private var empty: some View {
-        Text("세션을 선택하세요").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+        Text("세션을 선택하세요").foregroundStyle(.secondaryText).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var gone: some View {
-        Text(goneReason(selection) ?? "세션을 선택하세요").foregroundStyle(.secondary)
+        Text(goneReason(selection) ?? "세션을 선택하세요").foregroundStyle(.secondaryText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// A team's line: its head, and its whole tmux window under it.
+    /// A team's line: its head, and its whole tmux window under it with the folder tree of its orchestrator's folder
+    /// on the right; a file picked there opens the editor in the terminal's place.
     private func teamDetail(_ team: Team) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let screen = "team:" + team.name
+        let worker = shownWorker.flatMap { id in model.liveRows.first { $0.id == id }?.session }
+        let target = teamAttachTarget(team: team, showing: worker)
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text(team.name).scaledFont(.title2, weight: .bold).lineLimit(1)
                 Pill(text: "my-team")
-                Text("워커 \(team.workers.count)").scaledFont(.caption1).foregroundStyle(.secondary)
+                Text("워커 \(team.workers.count)").scaledFont(.caption1).foregroundStyle(.secondaryText)
                 Spacer(minLength: 8)
+                if target != nil { TerminalEditorSwitch(state: ide, screen: screen) }
                 if team.hasTaskBoard {
                     Button("작업판 열기", systemImage: "checklist") { openBoard(team.name) }
                 }
             }
-            if let target = attachTarget(team: team) {
-                TerminalArea(target: target) { EmptyView() }
+            if let target, let lead = team.workers.first(where: { $0.role == "orchestrator" }) ?? team.workers.first {
+                IdeArea(root: lead.session.cwd, at: board.at, state: ide, screen: screen,
+                        terminal: AnyView(TerminalArea(target: target)))
             } else {
-                Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondary).padding(.vertical, 8)
+                Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondaryText).padding(.vertical, 8)
                 Spacer(minLength: 0)
             }
         }
@@ -785,7 +795,7 @@ private struct DetailView: View {
                 else if let team { Pill(text: team.name) }
                 HStack(spacing: 4) {
                     StatusIconView(badge: row.badge, style: .callout)
-                    Text(badgeLabel(row.badge)).scaledFont(.caption1).foregroundStyle(.secondary)
+                    Text(badgeLabel(row.badge)).scaledFont(.caption1).foregroundStyle(.secondaryText)
                 }
             },
             facts: [
@@ -801,14 +811,16 @@ private struct DetailView: View {
             workspace: s.cwd,
             conversation: [("나", s.lastUser), ("에이전트", s.lastAssistant)],
             ide: s.tmux != nil,
-            attach: team.flatMap { attachTarget(worker: s, team: $0) } ?? attachTarget(loose: s),
+            // a worker's terminal is its team's: the worker screen is the editor, and its button goes there
+            attach: team == nil ? attachTarget(loose: s) : nil,
+            jump: team.flatMap { attachTarget(worker: s, team: $0) == nil ? nil : ($0.name, row.id) },
             tasks: workerTaskLine(row, team: team), worker: row.worker?.workerName)
     }
 
     private func past(_ h: HistorySession) -> some View {
         detailBody(
             title: historyTitle(h),
-            badges: { Text(h.live ? "실행 중" : "종료됨").scaledFont(.caption1).foregroundStyle(.secondary) },
+            badges: { Text(h.live ? "실행 중" : "종료됨").scaledFont(.caption1).foregroundStyle(.secondaryText) },
             facts: [
                 ("에이전트", agentName(h.agent)),
                 ("워크스페이스", abbreviate(h.workspace, home: home)),
@@ -819,6 +831,7 @@ private struct DetailView: View {
             conversation: [("최근 프롬프트", h.lastPrompt ?? "")],
             ide: false,
             attach: nil,
+            jump: nil,
             tasks: nil)
     }
 
@@ -829,16 +842,28 @@ private struct DetailView: View {
         return WorkerTaskLine(team: team.name, tasks: workerTasks(name, in: status))
     }
 
-    /// `ide`: a session in a tmux pane has its head over the rest, which its `attach` terminal fills, or the IDE
-    /// area while the terminal is gone; another scrolls, its recent conversation under the head.
+    /// `ide`: a session in a tmux pane has its head over the IDE area, its `attach` terminal in the editor's place
+    /// until a file opens; another scrolls, its recent conversation under the head.
+    /// `jump`: the head's button to the team's terminal with this pane active.
+    /// The IDE area's screen of a single session's terminal: its own tmux window.
+    private func sessionScreen(_ attach: AttachTarget) -> String { "tmux:\(attach.session):\(attach.window)" }
+
     private func detailBody(title: String, @ViewBuilder badges: () -> some View,
                             facts: [(String, String)], workspace: String, conversation: [(String, String)],
-                            ide: Bool, attach: AttachTarget?, tasks: WorkerTaskLine?, worker: String? = nil) -> some View {
+                            ide: Bool, attach: AttachTarget?, jump: (team: String, worker: RowID)?, tasks: WorkerTaskLine?,
+                            worker: String? = nil) -> some View {
         let head = VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(title).scaledFont(.title2, weight: .bold).lineLimit(1)
                 badges()
                 Spacer(minLength: 8)
+                if let attach { TerminalEditorSwitch(state: self.ide, screen: sessionScreen(attach)) }
+                if let jump {
+                    Button("터미널에서 보기", systemImage: "terminal") {
+                        openTeam(jump.team, jump.worker)
+                    }
+                    .help("팀 화면의 터미널에서 이 워커의 pane을 고릅니다")
+                }
                 // the diff is read in its own window, never on a selection (T72)
                 Button("변경 보기 (⌘D)", systemImage: "plus.forwardslash.minus") {
                     openWindow(id: "diff", value: DiffTarget(workspace: workspace))
@@ -847,7 +872,7 @@ private struct DetailView: View {
             }
             if let tasks {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text("작업").foregroundStyle(.secondary)
+                    Text("작업").foregroundStyle(.secondaryText)
                     WorkerTasksView(line: tasks) { openTask(TaskRef(team: tasks.team, task: $0)) }
                 }
             }
@@ -857,12 +882,10 @@ private struct DetailView: View {
             if ide {
                 VStack(alignment: .leading, spacing: 12) {
                     head
-                    let editor = IdeArea(root: workspace, worker: worker, at: board.at, state: self.ide)
-                    if let attach {
-                        TerminalArea(target: attach) { editor.frame(maxHeight: .infinity) }
-                    } else {
-                        editor.frame(maxHeight: .infinity)
-                    }
+                    IdeArea(root: workspace, worker: worker, at: board.at, state: self.ide,
+                            screen: attach.map(sessionScreen),
+                            terminal: attach.map { AnyView(TerminalArea(target: $0)) })
+                        .frame(maxHeight: .infinity)
                 }
                 .padding(16)
             } else {
@@ -875,7 +898,7 @@ private struct DetailView: View {
                             Text("최근 대화").scaledFont(.headline, weight: .semibold)
                             ForEach(talk, id: \.0) { who, text in
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(who).scaledFont(.caption1).foregroundStyle(.secondary)
+                                    Text(who).scaledFont(.caption1).foregroundStyle(.secondaryText)
                                     Text(text).textSelection(.enabled)
                                 }
                             }
@@ -889,22 +912,17 @@ private struct DetailView: View {
     }
 }
 
-/// A tmux window under a detail's head, with `fallback` below the reason once the terminal is gone. Its terminal stays
-/// while the selection moves within one group, so another worker of the same team keeps the client.
-private struct TerminalArea<Fallback: View>: View {
+/// A tmux window under a detail's head. Its terminal stays while the selection moves within one group.
+private struct TerminalArea: View {
     let target: AttachTarget
-    @ViewBuilder let fallback: () -> Fallback
     @State private var link = AttachLink()
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            // a new group is a new client in a new view: ending one client and starting the next in the same
-            // SwiftTerm view let the old one's exit report for the new
-            AttachTerminal(target: target, link: link).id(target.groupName)
-            if link.gone != nil { fallback() }
-        }
-        // picking a row again after the client ended attaches anew, in the same group too
-        .onChange(of: target) { link.gone = nil }
+        // a new group is a new client in a new view: ending one client and starting the next in the same
+        // SwiftTerm view let the old one's exit report for the new
+        AttachTerminal(target: target, link: link).id(target.groupName)
+            // picking a row again after the client ended attaches anew, in the same group too
+            .onChange(of: target) { link.gone = nil }
     }
 }
 
@@ -919,7 +937,7 @@ struct DetailInfoView: View {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
                 ForEach(facts, id: \.0) { k, v in
                     GridRow {
-                        Text(k).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                        Text(k).foregroundStyle(.secondaryText).lineLimit(1).fixedSize()
                         // a line cap: unbounded, a value asked for its least size grows a line every few characters,
                         // and that height became the board window's least height (T80)
                         Text(v).textSelection(.enabled).lineLimit(2).truncationMode(.middle).help(v)
@@ -932,7 +950,7 @@ struct DetailInfoView: View {
             HStack(spacing: 8) {
                 Text("정보")
                 if let summary = DetailInfo.summary(facts, expanded: expanded) {
-                    Text(summary).scaledFont(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(summary).scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
                 }
             }
         }
@@ -1115,7 +1133,7 @@ private struct LaunchingTeamLine: View {
             ProgressView().controlSize(.mini).frame(width: 26 * scale, alignment: .leading)
             Text(team).scaledFont(.headline, weight: .semibold).foregroundStyle(.primary).lineLimit(1)
             Spacer(minLength: 8)
-            Text("띄우는 중").scaledFont(.callout).foregroundStyle(.secondary)
+            Text("띄우는 중").scaledFont(.callout).foregroundStyle(.secondaryText)
         }
         .padding(.horizontal, 6).padding(.vertical, 3).padding(.leading, 6)
         .textCase(nil)

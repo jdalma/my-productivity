@@ -28,3 +28,17 @@ public struct IdeLayout: Codable, Equatable, Sendable {
         max(0, min(min(max(width, minTreeWidth), maxTreeWidth), total - minEditorWidth))
     }
 }
+
+/// Which of its terminal and the editor a screen with both shows (a team's, a single session's in tmux): the terminal
+/// until a file opens there. Kept while the app runs, not across launches: the editor's files are not either.
+public struct IdeScreens: Equatable, Sendable {
+    private var editing: Set<String> = []
+
+    public init() {}
+
+    public func showsEditor(_ screen: String) -> Bool { editing.contains(screen) }
+
+    public mutating func show(editor: Bool, on screen: String) {
+        if editor { editing.insert(screen) } else { editing.remove(screen) }
+    }
+}

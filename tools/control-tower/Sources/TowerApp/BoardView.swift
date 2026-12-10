@@ -95,7 +95,7 @@ struct BoardView: View {
             showTerminal: viewSwitchHere.map { s in
                 switch s {
                 case .screen(let key): { ide.screens.show(editor: false, on: key) }
-                case .worker(let team, let worker): { go(Screen(.team(team), worker: worker)) }
+                case .worker(let team, let worker): { showTerminal(of: team, on: worker) }
                 }
             },
             showEditor: viewSwitchHere.flatMap { s in
@@ -148,7 +148,6 @@ struct BoardView: View {
         nav.go(screen)
     }
 
-    /// The folder a session row's diff is of; nil for the dashboard and task boards.
     /// What 터미널 and 편집기 act on in the screen shown.
     private var viewSwitchHere: ViewSwitch? {
         guard let board = tower.board else { return nil }
@@ -156,6 +155,13 @@ struct BoardView: View {
         return viewSwitch(for: nav.current, board: board, liveRows: rows)
     }
 
+    /// A worker's terminal: its team's screen on its pane, the terminal shown even where the editor was left there.
+    private func showTerminal(of team: String, on worker: RowID) {
+        ide.screens.show(editor: false, on: ViewSwitch.team(team))
+        go(Screen(.team(team), worker: worker))
+    }
+
+    /// The folder a session row's diff is of; nil for the dashboard and task boards.
     private func workspace(of id: RowID, _ model: SidebarModel) -> String? {
         switch id {
         case .live: model.liveRows.first { $0.id == id }?.session.cwd
@@ -202,7 +208,7 @@ struct BoardView: View {
             DetailView(board: board, model: model, history: tower.history, selection: selection,
                        shownWorker: nav.current.worker, home: home,
                        taskBoards: tower.taskBoards, ide: ide, openTask: { openTaskBoard($0.team, task: $0.task) },
-                       openBoard: { openTaskBoard($0) }, openTeam: { go(Screen(.team($0), worker: $1)) },
+                       openBoard: { openTaskBoard($0) }, openTeam: { showTerminal(of: $0, on: $1) },
                        dashboard: DashboardView(
                            usage: tower.usage,
                            advisor: tower.advisor,

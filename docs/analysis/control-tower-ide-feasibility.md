@@ -243,7 +243,7 @@
 ### 단축키 충돌 (R9 S1, R11 L2 반영)
 
 현재 키 소비자는 다섯입니다 [T9 §5.2, R9 S1 반영본].
-1. board 창 앱 메뉴: ⌘R, ⌘+/-/0, ⌘D, ⌘⇧T, ⌘1/2, ⌘⌥방향키, Esc, ⌘[, ⌘], ⌘F (`TowerApp.swift:176-229`) [확인].
+1. board 창 앱 메뉴: ⌘R, ⌘+/-/0, ⌘D, ⌘⇧B, ⌘⇧T, ⌘⇧E, ⌘1/2, ⌘⌥방향키, Esc, ⌘[, ⌘], ⌘F (`TowerApp.swift:176-229`) [확인].
 2. 숨은 버튼: board의 ⌘K(검색 포커스, `BoardView.swift:64-69`)와 ⌘=(글자 크게의 다른 키, `FontScaleAlias`, `DiffWindow.swift:100-104`) [확인].
 3. MenuBarExtra 메뉴: ⌘B, ⌘,, ⌘Q (`TowerApp.swift:88-91`).
 4. SwiftUI 기본 메뉴: 대체한 것은 `.newItem`뿐입니다(`TowerApp.swift:176`) [확인]. 편집(⌘Z/⌘X/⌘C/⌘V/⌘A)과 창(⌘W, ⌘M) 메뉴가 남는 것으로 봅니다 [추론: 실행 중 앱에서 확인하지 않음].

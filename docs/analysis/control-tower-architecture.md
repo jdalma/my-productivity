@@ -64,7 +64,7 @@ Scene 구성 (`ct/TowerApp/TowerApp.swift:9-38`):
 | `WindowGroup("작업판", for: TaskBoardTarget)` | `taskBoard` | `TaskBoardWindow`, team당 1창 | `TowerApp.swift:29-33`, `ct/TowerApp/TaskBoardWindow.swift:6,34` |
 | `Settings` | - | `SettingsView` (SMAppService login item, appearance) | `TowerApp.swift:35-37`, `ct/TowerApp/LoginItem.swift:8-9` |
 
-- `TowerCommands`가 메인 메뉴(새 팀 만들기, 다시 읽기 ⌘R, 변경 보기 ⌘D, 작업판 보기 ⇧⌘T, 이동 메뉴)를 정의한다 (`TowerApp.swift:167-231`).
+- `TowerCommands`가 메인 메뉴(새 팀 만들기, 다시 읽기 ⌘R, 변경 보기 ⌘D, 작업판 보기 ⇧⌘B, 터미널 ⇧⌘T, 편집기 ⇧⌘E, 이동 메뉴)를 정의한다 (`TowerApp.swift:167-231`).
 - 열린 창이 하나라도 있으면 `.regular`, 없으면 `.accessory`(메뉴바 아이콘만) activation policy로 전환한다 (`ct/TowerApp/Tower.swift:301-323`). Info.plist의 `LSUIElement=true`로 시작한다 (`tools/control-tower/scripts/bundle-app.sh:53`).
 
 TowerApp 주요 파일 역할:

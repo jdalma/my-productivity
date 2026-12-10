@@ -255,3 +255,39 @@ func onlyTheAppsSessionHidesTheStatusBar() throws {
         #expect(try server.run(["display-message", "-p", "-t", "team:@0", "#{window_height}"]) == "40")
     }
 }
+
+private func zoomed(_ server: Server) throws -> String {
+    try server.run(["display-message", "-p", "-t", "team:@0", "#{window_zoomed_flag} #{pane_id}"])
+}
+
+@Test(.enabled(if: realTmux != nil))
+func aClickOnAPaneInTheAppSelectsAndZoomsItAndAnotherClickZoomsTheNext() throws {
+    try withServer { server in
+        let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        #expect(try zoomed(server) == "0 %2")
+        pty.type("\u{1b}[<0;5;2M\u{1b}[<0;5;2m")   // a left click on the top pane, %0
+        try eventually("%0 is zoomed") { try zoomed(server) == "1 %0" }
+        #expect(try server.run(["show-hooks", "-t", "team"]).isEmpty, "team keeps its hooks")
+        #expect(!(try server.run(["show-hooks", "-g"]).contains("after-select-pane[")), "and the global ones")
+        try server.run(zoomPaneCommand("%1", tmux: []))
+        #expect(try zoomed(server) == "1 %1")
+    }
+}
+
+@Test(.enabled(if: realTmux != nil))
+func aNumberedPaneIsZoomedFromOutsideTheClient() throws {
+    try withServer { server in
+        let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        for p in ["%1", "%2"] { try server.run(["set-option", "-p", "-t", p, "@worker_name", "w" + p]) }
+        let panes = numberedPanes(try server.run(["list-panes", "-t", "ct-team:@0", "-F", numberedPanesFormat]))
+        #expect(panes == ["%1", "%2"], "the panes are stacked and %0 has no worker name")
+        try server.run(zoomPaneCommand(panes[1], tmux: []))
+        #expect(try zoomed(server) == "1 %2")
+        try server.run(zoomPaneCommand(panes[0], tmux: []))
+        #expect(try zoomed(server) == "1 %1")
+    }
+}

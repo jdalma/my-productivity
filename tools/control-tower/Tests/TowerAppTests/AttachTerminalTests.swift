@@ -18,3 +18,17 @@ func theTerminalDrawsInD2CodingAtTheSizeItIsGiven() {
 @Test func withoutTheFontTheTerminalDrawsInTheSystemMonospacedFont() {
     #expect(terminalFont(ofSize: 17, named: "No Such Font") == .monospacedSystemFont(ofSize: 17, weight: .regular))
 }
+
+@Test func f1ToF12AreThePaneNumbersAndOtherKeysAreNot() throws {
+    func number(_ key: String, _ mods: NSEvent.ModifierFlags = []) throws -> Int? {
+        let event = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods.union(.function),
+                                                  timestamp: 0, windowNumber: 0, context: nil, characters: key,
+                                                  charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0))
+        return paneNumber(of: event)
+    }
+    #expect(try number("\u{F704}") == 0)
+    #expect(try number("\u{F70F}") == 11)
+    #expect(try number("\u{F710}") == nil, "F13 goes to the terminal")
+    #expect(try number("\u{F704}", .shift) == nil)
+    #expect(try number("a") == nil)
+}

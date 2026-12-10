@@ -102,6 +102,7 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         }
         link.gone = nil
         view.processDelegate = self
+        view.zoomPane = { [weak self] n in self?.zoomPane(number: n) }
         running = true
         view.startProcess(executable: argv[0], args: Array(argv.dropFirst()), environment: Self.environment())
     }
@@ -118,6 +119,17 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
                 guard let tty = appClientTTY(group: group) else { return }
                 try? await FocusRunner.run([sizeCommand(clientTTY: tty, ignore: ignore)], dryRun: attachDryRun())
             }
+        }
+    }
+
+    /// F1 is the window's first worker pane (`numberedPanes`); a number past its last pane does nothing.
+    func zoomPane(number n: Int) {
+        guard running, let t = target else { return }
+        let window = "\(t.groupName):\(t.window)"
+        Task.detached {
+            let panes = readNumberedPanes(window: window)
+            guard n < panes.count else { return }
+            try? await FocusRunner.run([zoomPaneCommand(panes[n])], dryRun: attachDryRun())
         }
     }
 
@@ -146,9 +158,19 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
     func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
 }
 
+/// F1 to F12 with no modifier, as 0 to 11. A Mac sends them only with fn held, or with the system setting that makes
+/// them standard function keys.
+func paneNumber(of event: NSEvent) -> Int? {
+    guard event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty,
+          let u = event.charactersIgnoringModifiers?.unicodeScalars.first?.value,
+          (UInt32(NSF1FunctionKey)...UInt32(NSF12FunctionKey)).contains(u) else { return nil }
+    return Int(u) - NSF1FunctionKey
+}
+
 /// SwiftTerm's local-process terminal, with the board's keys and the composing-text fix.
 final class AttachTerminalView: LocalProcessTerminalView {
     weak var link: AttachLink?
+    var zoomPane: ((Int) -> Void)?
 
     /// The terminal that has the keyboard, for the key routing.
     static func focused() -> AttachTerminalView? { NSApp.keyWindow?.firstResponder as? AttachTerminalView }
@@ -218,7 +240,7 @@ final class AttachTerminalView: LocalProcessTerminalView {
         keyWindow = []
     }
 
-    // Esc, ⌘V and ⌘C for a focused terminal, taken before AppKit offers them to anything else. Esc: the 이동 menu's
+    // Esc, ⌘V, ⌘C and F1 to F12 for a focused terminal, taken before AppKit offers them to anything else. Esc: the 이동 menu's
     // Esc must not take it from tmux. ⌘K is not taken: the board's search gets it, and the keyboard leaves the terminal.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -235,11 +257,12 @@ final class AttachTerminalView: LocalProcessTerminalView {
             }
         }
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let window = event.window, code = event.keyCode, key = event.charactersIgnoringModifiers
+            let window = event.window, code = event.keyCode, key = event.charactersIgnoringModifiers, number = paneNumber(of: event)
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
             let taken = MainActor.assumeIsolated { () -> Bool in
                 guard let self, window === self.window, self.window?.firstResponder === self else { return false }
                 if mods.isEmpty, code == 53 { self.send(data: [0x1b][...]); return true }
+                if let number { self.zoomPane?(number); return true }
                 if mods == .command, key == "v" { self.paste(self); return true }
                 if mods == .command, key == "c", self.selectionActive { self.copy(self); return true }
                 return false

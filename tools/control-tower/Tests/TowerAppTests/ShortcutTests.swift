@@ -13,7 +13,7 @@ import Testing
     #expect(Shortcut.lines.label == "⌥⌘1–9")
     #expect(Shortcut.escape.label == "⎋")
     #expect(Shortcut.groupUp.label == "⌥⌘↑")
-    #expect(Shortcut.shortcutList.label == "⌘/")
+    #expect(Shortcut.shortcutList.label == "⌥⌘/", "⌘/ is the editor's comment toggle, and the page gets it first")
 }
 
 @Test func noTwoKeysOfTheAppAreTheSame() {
@@ -27,7 +27,7 @@ import Testing
     }
     #expect(Shortcut.listed(in: .terminal).contains(.terminal))
     #expect(Shortcut.listed(in: .editor).contains(.editor))
-    #expect(!Shortcut.outsideMenus.isEmpty)
+    #expect(Set(Shortcut.outsideMenus.map(\.key)).isSuperset(of: ["F1–F12", "클릭", "⌘클릭", "⇧⌘P", "⌘S"]))
 }
 
 /// The list cannot drift from the menus: every key the app's views give is one of the table's.

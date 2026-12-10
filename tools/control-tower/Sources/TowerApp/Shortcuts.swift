@@ -94,7 +94,8 @@ enum Shortcut: CaseIterable {
         case .groupRight: KeyboardShortcut(.rightArrow, modifiers: [.command, .option])
         case .openBoard: KeyboardShortcut("b")
         case .settings: KeyboardShortcut(",")
-        case .shortcutList: KeyboardShortcut("/")
+        // ⌘/ is Monaco's comment toggle, which the editor page gets before the menu; ⌥⌘/ is free there
+        case .shortcutList: KeyboardShortcut("/", modifiers: [.command, .option])
         case .quit: KeyboardShortcut("q")
         }
     }
@@ -120,6 +121,8 @@ enum Shortcut: CaseIterable {
     static let outsideMenus: [(key: String, title: String)] = [
         ("F1–F12", "터미널: N번째 워커 pane을 고르고 확대 (터미널에 키보드가 있을 때)"),
         ("클릭", "터미널: 누른 pane을 고르고 확대"),
+        ("⌘클릭", "변경 창·파일 보기: 누른 이름의 정의로 이동"),
+        ("⇧⌘P", "편집기: 명령 팔레트"),
         ("⌘S", "편집기: 저장 (잠금을 푼 파일)"),
     ]
 }

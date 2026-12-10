@@ -183,3 +183,13 @@ private func listPanes(_ names: [(String, String)], layout: String = teamLayout)
     let t = team([session("%6", window: "@0"), w])
     #expect(teamAttachTarget(team: t, showing: w) == attachTarget(team: t))
 }
+
+@Test func tmux38sLayoutIsJSONAndReadsInTheSameOrder() {
+    // tmux 3.8's window_layout, zoomed on %0: the layout the window goes back to, as the older text form keeps it
+    let json = #"{"V":2,"L":{"t":"h","w":120,"h":40,"x":0,"y":0,"c":[{"t":"p","w":60,"h":40,"x":0,"y":0,"a":true,"i":0,"I":"%0"},"#
+        + #"{"t":"v","w":59,"h":40,"x":61,"y":0,"c":[{"t":"p","w":59,"h":20,"x":61,"y":0,"l":1,"i":1,"I":"%1"},"#
+        + #"{"t":"p","w":59,"h":19,"x":61,"y":21,"l":0,"i":2,"I":"%2"}]}]}}"#
+    #expect(panesInReadingOrder(layout: json) == ["%0", "%1", "%2"])
+    #expect(numberedPanes(["%0\t\t\(json)", "%1\tw1\t\(json)", "%2\tw2\t\(json)"].joined(separator: "\n")) == ["%1", "%2"])
+    #expect(panesInReadingOrder(layout: "{not json").isEmpty)
+}

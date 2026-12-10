@@ -95,12 +95,32 @@ public func numberedPanes(_ output: String) -> [String] {
     return Array(panesInReadingOrder(layout: layout).filter(workers.contains).prefix(12))
 }
 
-/// The panes of a `window_layout` (`%N`), top to bottom then left to right.
+/// The panes of a `window_layout` (`%N`), top to bottom then left to right. tmux 3.8 writes the layout as JSON
+/// (`{"V":2,"L":…}`, a pane a node with `"t":"p"`); older ones as text.
 public func panesInReadingOrder(layout: String) -> [String] {
+    let places = layout.hasPrefix("{") ? jsonLayoutPanes(layout) : textLayoutPanes(layout)
+    return places.sorted { ($0.top, $0.left) < ($1.top, $1.left) }.map(\.pane)
+}
+
+private typealias PanePlace = (top: Int, left: Int, pane: String)
+
+private func textLayoutPanes(_ layout: String) -> [PanePlace] {
     // a pane is WIDTHxHEIGHT,LEFT,TOP,ID; a cell that splits further has no ID and is followed by { or [
     layout.matches(of: #/\d+x\d+,(\d+),(\d+),(\d+)(?![\dx])/#)
         .map { m in (top: Int(m.2)!, left: Int(m.1)!, pane: "%" + m.3) }
-        .sorted { ($0.top, $0.left) < ($1.top, $1.left) }.map(\.pane)
+}
+
+private func jsonLayoutPanes(_ layout: String) -> [PanePlace] {
+    guard let root = (try? JSONSerialization.jsonObject(with: Data(layout.utf8))) as? [String: Any],
+          let top = root["L"] as? [String: Any] else { return [] }
+    func panes(_ node: [String: Any]) -> [PanePlace] {
+        if node["t"] as? String == "p" {
+            guard let x = node["x"] as? Int, let y = node["y"] as? Int, let id = node["I"] as? String else { return [] }
+            return [(top: y, left: x, pane: id)]
+        }
+        return (node["c"] as? [[String: Any]] ?? []).flatMap(panes)
+    }
+    return panes(top)
 }
 
 public func sizeCommand(clientTTY: String, ignore: Bool, tmux: [String] = towerTmux) -> [String] {

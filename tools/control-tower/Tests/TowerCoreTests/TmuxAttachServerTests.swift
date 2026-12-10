@@ -8,7 +8,9 @@ import Testing
 // client as its stdin and stdout, which is all a tmux client needs, and the process is the client itself, so a test
 // can kill it the way a killed app would.
 
-private let realTmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"]
+// TOWER_TEST_TMUX: another tmux to run these against (a newer one in a temp folder), the user's left as it is
+private let realTmux = ([ProcessInfo.processInfo.environment["TOWER_TEST_TMUX"]].compactMap { $0 }
+    + ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"])
     .first { FileManager.default.isExecutableFile(atPath: $0) }
 
 private struct Server {
@@ -233,6 +235,8 @@ func aSessionThatIsGoneIsNotAttachedAndLeavesNoSessionOfItsOwn() throws {
 @Test(.enabled(if: realTmux != nil))
 func onlyTheAppsSessionTakesTheMouse() throws {
     try withServer { server in
+        // off first, as tmux 3.8 has it on by default and 3.6 off: the app turning it on beyond its session would show
+        try server.run(["set-option", "-g", "mouse", "off"])
         let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
         try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
@@ -284,7 +288,7 @@ func aNumberedPaneIsZoomedFromOutsideTheClient() throws {
         try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
         for p in ["%1", "%2"] { try server.run(["set-option", "-p", "-t", p, "@worker_name", "w" + p]) }
         let panes = numberedPanes(try server.run(["list-panes", "-t", "ct-team:@0", "-F", numberedPanesFormat]))
-        #expect(panes == ["%1", "%2"], "the panes are stacked and %0 has no worker name")
+        try #require(panes == ["%1", "%2"], "the panes are stacked and %0 has no worker name")
         try server.run(zoomPaneCommand(panes[1], tmux: []))
         #expect(try zoomed(server) == "1 %2")
         try server.run(zoomPaneCommand(panes[0], tmux: []))

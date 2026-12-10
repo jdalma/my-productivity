@@ -195,9 +195,10 @@ struct TowerCommands: Commands {
             }
             .pickerStyle(.inline)
             Button("변경 보기") { if appTakes(.openDiff) { nav?.openDiff?() } }.keyboardShortcut("d").disabled(nav?.openDiff == nil)
-            Button("작업판 보기") { nav?.openTaskBoard?() }.keyboardShortcut("t", modifiers: [.command, .shift])
+            Button("작업판 보기") { nav?.openTaskBoard?() }.keyboardShortcut("b", modifiers: [.command, .shift])
                 .disabled(nav?.openTaskBoard == nil)
-            Button("터미널") { nav?.showTerminal?() }.disabled(nav?.showTerminal == nil)
+            Button("터미널") { nav?.showTerminal?() }.keyboardShortcut("t", modifiers: [.command, .shift])
+                .disabled(nav?.showTerminal == nil)
             Button("편집기") { nav?.showEditor?() }.keyboardShortcut("e", modifiers: [.command, .shift])
                 .disabled(nav?.showEditor == nil)
             // T214 (goal-order-view §1): the task board window in front's view; off for other windows, gone for an

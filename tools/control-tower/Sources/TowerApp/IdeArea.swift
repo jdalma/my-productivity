@@ -311,7 +311,7 @@ struct TerminalEditorSwitch: View {
     var body: some View {
         let editor = state.screens.showsEditor(screen)
         HStack(spacing: 4) {
-            choice("터미널", "terminal", shown: !editor, help: "터미널을 봅니다") { state.screens.show(editor: false, on: screen) }
+            choice("터미널", "terminal", shown: !editor, help: "터미널을 봅니다 (⌘⇧T)") { state.screens.show(editor: false, on: screen) }
             choice("편집기", "doc.text", shown: editor, help: "편집기를 봅니다 (⌘⇧E). 오른쪽 트리에서 파일을 누르면 열립니다") {
                 state.screens.show(editor: true, on: screen)
             }

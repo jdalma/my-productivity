@@ -875,7 +875,7 @@ private struct DetailView: View {
                     Button("터미널에서 보기", systemImage: "terminal") {
                         openTeam(jump.team, jump.worker)
                     }
-                    .help("팀 화면의 터미널에서 이 워커의 pane을 고릅니다")
+                    .help("팀 화면의 터미널에서 이 워커의 pane을 고릅니다 (⌘⇧T)")
                 }
                 // the diff is read in its own window, never on a selection (T72)
                 Button("변경 보기 (⌘D)", systemImage: "plus.forwardslash.minus") {

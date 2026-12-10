@@ -35,6 +35,11 @@ struct TowerApp: App {
         Settings {
             SettingsView()
         }
+
+        Window("단축키 목록", id: "shortcuts") {
+            ShortcutListView()
+        }
+        .defaultSize(width: 520, height: 640)
     }
 }
 
@@ -85,10 +90,11 @@ struct MenuContent: View {
             }
             Divider()
         }
-        Button("보드 열기", action: openBoard).keyboardShortcut("b")
-        SettingsLink { Text("설정…") }.keyboardShortcut(",")
+        Button("보드 열기", action: openBoard).keyboardShortcut(Shortcut.openBoard)
+        SettingsLink { Text("설정…") }.keyboardShortcut(Shortcut.settings)
+        Button("단축키 목록") { OpenWindows.show { openWindow(id: "shortcuts") } }.keyboardShortcut(Shortcut.shortcutList)
         Divider()
-        Button("Control Tower 종료") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        Button("Control Tower 종료") { NSApp.terminate(nil) }.keyboardShortcut(Shortcut.quit)
     }
 
     private func go(_ target: MenuItemLine.Target) {
@@ -155,6 +161,11 @@ struct WindowNavigation {
     var openDiff: (() -> Void)?
     /// The task board window of the selected worker's team.
     var openTaskBoard: (() -> Void)?
+    /// The screen's terminal, or its editor: a team's or a single session's switch; a worker's terminal is its team's.
+    var showTerminal: (() -> Void)?
+    var showEditor: (() -> Void)?
+    /// The sidebar's teams and single terminals in order (`topLevelLines`): the number keys go to the Nth.
+    var lines: [() -> Void] = []
 
     /// A back or forward that is there only when the history has somewhere to go, so its menu item is off when the
     /// window's toolbar button is (R3 L1).
@@ -174,47 +185,59 @@ struct TowerCommands: Commands {
     @FocusedValue(\.boardMode) private var boardMode
     @AppStorage(FontScale.storageKey) private var storedScale = FontScale.standard.value
     @AppStorage(DiffLayout.storageKey) private var diffLayout = DiffLayout.unified.rawValue
+    @AppStorage(TerminalSettingsKey.size) private var terminalSize = TerminalFontSize.standard.value
+    @AppStorage(TerminalSettingsKey.theme) private var terminalTheme = TerminalTheme.bright.rawValue
+    @AppStorage(SettingsTab.storageKey) private var settingsTab = SettingsTab.general.rawValue
+    @Environment(\.openSettings) private var openSettings
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        CommandGroup(after: .help) {
+            Button("단축키 목록") { OpenWindows.show { openWindow(id: "shortcuts") } }.keyboardShortcut(Shortcut.shortcutList)
+        }
         CommandGroup(replacing: .newItem) {
             Button("새 팀 만들기…") { tower.newTeam() }
             Divider()
-            Button("다시 읽기") { nav?.reload?() }.keyboardShortcut("r").disabled(nav?.reload == nil)
+            Button("다시 읽기") { nav?.reload?() }.keyboardShortcut(Shortcut.reload).disabled(nav?.reload == nil)
         }
         CommandGroup(before: .toolbar) {
             let scale = FontScale(stored: storedScale)
-            Button("글자 크게") { storedScale = scale.bigger().value }.keyboardShortcut("+")
-            Button("글자 작게") { storedScale = scale.smaller().value }.keyboardShortcut("-")
-            Button("기본 크기") { storedScale = FontScale.standard.value }.keyboardShortcut("0")
+            Button("글자 크게") { storedScale = scale.bigger().value }.keyboardShortcut(Shortcut.fontBigger)
+            Button("글자 작게") { storedScale = scale.smaller().value }.keyboardShortcut(Shortcut.fontSmaller)
+            Button("기본 크기") { storedScale = FontScale.standard.value }.keyboardShortcut(Shortcut.fontReset)
             Divider()
             Picker("diff", selection: $diffLayout) {
                 ForEach(DiffLayout.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
             }
             .pickerStyle(.inline)
-            Button("변경 보기") { if appTakes(.openDiff) { nav?.openDiff?() } }.keyboardShortcut("d").disabled(nav?.openDiff == nil)
-            Button("작업판 보기") { nav?.openTaskBoard?() }.keyboardShortcut("t", modifiers: [.command, .shift])
+            Button("변경 보기") { if appTakes(.openDiff) { nav?.openDiff?() } }.keyboardShortcut(Shortcut.openDiff).disabled(nav?.openDiff == nil)
+            Button("작업판 보기") { nav?.openTaskBoard?() }.keyboardShortcut(Shortcut.openTaskBoard)
                 .disabled(nav?.openTaskBoard == nil)
+            Button("터미널") { nav?.showTerminal?() }.keyboardShortcut(Shortcut.terminal)
+                .disabled(nav?.showTerminal == nil)
+            Button("편집기") { nav?.showEditor?() }.keyboardShortcut(Shortcut.editor)
+                .disabled(nav?.showEditor == nil)
             // T214 (goal-order-view §1): the task board window in front's view; off for other windows, gone for an
             // older my-team that has no goal-order
             if boardMode?.supported != false {
                 Divider()
                 ForEach(TaskBoardMode.allCases, id: \.self) { m in
                     Toggle(m.menuTitle, isOn: Binding { boardMode?.mode == m } set: { if $0 { boardMode?.set(m) } })
-                        .keyboardShortcut(m == .panels ? "1" : "2")
+                        .keyboardShortcut(Shortcut.mode(m))
                         .disabled(boardMode == nil)
                 }
             }
             // a task board's layout (T153; hig §7.4, §8.4): the item names what moves
             Menu("묶음") {
                 Button(arrange?.subject.map { "\($0) 위로" } ?? "위로") { arrange?.up?() }
-                    .keyboardShortcut(.upArrow, modifiers: [.command, .option]).disabled(arrange?.up == nil)
+                    .keyboardShortcut(Shortcut.groupUp).disabled(arrange?.up == nil)
                 Button(arrange?.subject.map { "\($0) 아래로" } ?? "아래로") { arrange?.down?() }
-                    .keyboardShortcut(.downArrow, modifiers: [.command, .option]).disabled(arrange?.down == nil)
+                    .keyboardShortcut(Shortcut.groupDown).disabled(arrange?.down == nil)
                 // a panel to the next column (T154; hig §7.4): off for a task line, and where there is no column to go to
                 Button(arrange?.subject.map { "\($0) 왼쪽 단으로" } ?? "왼쪽 단으로") { arrange?.left?() }
-                    .keyboardShortcut(.leftArrow, modifiers: [.command, .option]).disabled(arrange?.left == nil)
+                    .keyboardShortcut(Shortcut.groupLeft).disabled(arrange?.left == nil)
                 Button(arrange?.subject.map { "\($0) 오른쪽 단으로" } ?? "오른쪽 단으로") { arrange?.right?() }
-                    .keyboardShortcut(.rightArrow, modifiers: [.command, .option]).disabled(arrange?.right == nil)
+                    .keyboardShortcut(Shortcut.groupRight).disabled(arrange?.right == nil)
                 Divider()
                 Button("기본 배치로 되돌리기") { arrange?.reset?() }.disabled(arrange?.reset == nil)
             }
@@ -223,16 +246,40 @@ struct TowerCommands: Commands {
         }
         // an editor or a pane terminal keeps its own keys (KeyRouting.swift); WebKit offers them to the page first,
         // and these items stand aside for one the page left
-        CommandMenu("이동") {
-            Button(nav?.escape?.label ?? "닫기") { if appTakes(.escape), !clearSearchForEscape(in: NSApp.keyWindow) { nav?.escape?.run() } }
-                .keyboardShortcut(.escape, modifiers: [])
-                .disabled(nav?.escape == nil)
-            Button("뒤로") { if appTakes(.back) { nav?.back?() } }.keyboardShortcut("[").disabled(nav?.back == nil)
-            Button("앞으로") { if appTakes(.forward) { nav?.forward?() } }.keyboardShortcut("]").disabled(nav?.forward == nil)
+        // the terminal's own size beside the board's ⌘+/⌘-/⌘0; its font and colors in Settings › 터미널
+        CommandMenu("터미널") {
+            let size = TerminalFontSize(stored: terminalSize)
+            Button("글자 크게") { terminalSize = size.bigger().value }.keyboardShortcut(Shortcut.terminalFontBigger)
+            Button("글자 작게") { terminalSize = size.smaller().value }.keyboardShortcut(Shortcut.terminalFontSmaller)
+            Button("기본 크기") { terminalSize = TerminalFontSize.standard.value }.keyboardShortcut(Shortcut.terminalFontReset)
             Divider()
-            Button("검색") { if appTakes(.find) { nav?.search?() } }.keyboardShortcut("f").disabled(nav?.search == nil)
-            Button("파일 이름으로 열기") { nav?.quickOpen?() }.keyboardShortcut("p").disabled(nav?.quickOpen == nil)
-            Button("파일 내용에서 찾기") { nav?.findInFiles?() }.keyboardShortcut("f", modifiers: [.command, .shift])
+            Picker("테마", selection: $terminalTheme) {
+                ForEach(TerminalTheme.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
+            }
+            Divider()
+            Button("터미널 설정…") {
+                settingsTab = SettingsTab.terminal.rawValue
+                openSettings()
+            }
+            .keyboardShortcut(Shortcut.terminalSettings)
+        }
+        CommandMenu("이동") {
+            // the sidebar's teams and single terminals, skipping a team's workers
+            ForEach(1...9, id: \.self) { n in
+                Button("\(n)번째 팀·터미널") { nav?.lines[n - 1]() }
+                    .keyboardShortcut(Shortcut.line(n))
+                    .disabled((nav?.lines.count ?? 0) < n)
+            }
+            Divider()
+            Button(nav?.escape?.label ?? "닫기") { if appTakes(.escape), !clearSearchForEscape(in: NSApp.keyWindow) { nav?.escape?.run() } }
+                .keyboardShortcut(Shortcut.escape)
+                .disabled(nav?.escape == nil)
+            Button("뒤로") { if appTakes(.back) { nav?.back?() } }.keyboardShortcut(Shortcut.back).disabled(nav?.back == nil)
+            Button("앞으로") { if appTakes(.forward) { nav?.forward?() } }.keyboardShortcut(Shortcut.forward).disabled(nav?.forward == nil)
+            Divider()
+            Button("검색") { if appTakes(.find) { nav?.search?() } }.keyboardShortcut(Shortcut.find).disabled(nav?.search == nil)
+            Button("파일 이름으로 열기") { nav?.quickOpen?() }.keyboardShortcut(Shortcut.quickOpen).disabled(nav?.quickOpen == nil)
+            Button("파일 내용에서 찾기") { nav?.findInFiles?() }.keyboardShortcut(Shortcut.findInFiles)
                 .disabled(nav?.findInFiles == nil)
         }
     }

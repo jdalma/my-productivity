@@ -11,8 +11,13 @@ import TowerCore
 @MainActor @Observable
 final class IdeState {
     private(set) var session: IdeSession?
-    /// The tree's diff and file list, read as the diff window reads them.
-    let changes = ChangesState()
+    /// The tree's diff and file list, read as the diff window reads them. Its tree starts on every folder, where the
+    /// diff window's starts on the changed files.
+    let changes: ChangesState = {
+        let c = ChangesState(reads: .ide)
+        c.treeMode = .all
+        return c
+    }()
     /// The editor for a root: the built page's, nil when editor-web was not built. Tests give their own.
     @ObservationIgnored private let makeEditor: @MainActor (String) -> EditorController?
 
@@ -38,6 +43,16 @@ final class IdeState {
     /// The open findings of the task a link came from, beside their lines in whichever file the editor shows (G4 W5).
     private(set) var findingMarks: [FindingMark] = []
     var status: String { session?.status ?? "" }
+
+    /// Which of the terminal and the editor each screen with a terminal shows.
+    var screens = IdeScreens()
+    /// The screen the area is on when it has a terminal in the editor's place; nil on a worker's screen.
+    var screen: String?
+
+    /// A file opened on a screen with a terminal shows the editor there.
+    private func opened() {
+        if let screen { screens.show(editor: true, on: screen) }
+    }
 
     /// The worker of the code shown, named in the warning of a file it just wrote (W3).
     var worker: String? { didSet { session?.worker = worker } }
@@ -73,6 +88,7 @@ final class IdeState {
         guard let session, session.root == request.root else { return pending = request }
         pending = nil
         log(.editorLinkOpened)
+        opened()
         // the markers' places run git: off the main actor, with the file's read
         let (found, command) = await Task.detached {
             (marks(of: request.findings, workerCwd: request.root), targetOpen(request.target))
@@ -113,6 +129,7 @@ final class IdeState {
     func pick(_ line: TreeLine) {
         guard !line.isFolder, let session, let top = changes.diff(for: session.root)?.toplevel else { return }
         log(.editorFileOpened)
+        opened()
         Task {
             await session.open(top + "/" + line.path)
             await sendMarkers()
@@ -141,6 +158,7 @@ final class IdeState {
     func openFound(_ path: String, line: Int?) async {
         guard let session else { return }
         log(.searchResultPicked)
+        opened()
         if line == nil { searching = nil }
         await session.open(session.root + "/" + path, line: line)
         await sendMarkers()
@@ -156,12 +174,16 @@ final class IdeState {
 }
 
 /// The editor with its folder tree; `at` is the board's refresh, which reads the tree's diff again.
+/// With a `terminal` (a team's screen, a single session's in tmux), the terminal is in the editor's place until a file
+/// opens on `screen`. It stays in the window under the editor, so its tmux client keeps its size and its connection.
 struct IdeArea: View {
     let root: String
     /// The worker whose code this is, for the warning of a file it just wrote.
     var worker: String?
     let at: String
     @Bindable var state: IdeState
+    var screen: String?
+    var terminal: AnyView?
     /// The warning asked before unlocking a file a worker just wrote.
     @State private var unlockAsked: String?
     @AppStorage(IdeLayout.storageKey) private var stored = ""
@@ -170,7 +192,7 @@ struct IdeArea: View {
         let layout = IdeLayout(stored: stored)
         GeometryReader { geo in
             HStack(spacing: 0) {
-                editorColumn.frame(maxWidth: .infinity)
+                mainColumn.frame(maxWidth: .infinity)
                 if layout.treeShown || state.searching != nil {
                     let width = IdeLayout.treeWidth(layout.treeWidth, total: geo.size.width)
                     DragLine(at: width) { change($0) { $0.treeWidth = $1 } }
@@ -196,6 +218,7 @@ struct IdeArea: View {
         }
         .onDisappear { state.areaGone() }
         .onChange(of: worker, initial: true) { state.worker = $1 }
+        .onChange(of: screen, initial: true) { state.screen = $1 }
         .sheet(isPresented: Binding { state.session?.comparing != nil } set: { if !$0 { state.session?.comparing = nil } }) {
             if let file = state.session?.comparing { IdeCompare(file: file) { state.session?.comparing = nil } }
         }
@@ -205,6 +228,21 @@ struct IdeArea: View {
         var layout = IdeLayout(stored: stored)
         apply(&layout, value)
         stored = layout.stored
+    }
+
+    @ViewBuilder private var mainColumn: some View {
+        if let terminal, let screen {
+            ZStack {
+                terminal
+                if state.screens.showsEditor(screen) { editorColumn.background(.background) }
+            }
+            // the terminal under the editor keeps no keyboard: what the user types next never reaches it unseen
+            .onChange(of: state.screens.showsEditor(screen)) { _, editor in
+                if editor, let window = NSApp.keyWindow, window.firstResponder is AttachTerminalView { window.makeFirstResponder(nil) }
+            }
+        } else {
+            editorColumn
+        }
     }
 
     private var editorColumn: some View {
@@ -224,13 +262,13 @@ struct IdeArea: View {
                 EditorSlot(editor: editor)
                     .overlay {
                         if state.shown == nil {
-                            Text("오른쪽 트리에서 파일을 고르세요").foregroundStyle(.secondary)
+                            Text("오른쪽 트리에서 파일을 고르세요").foregroundStyle(.secondaryText)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .background(.background)
                         }
                     }
             } else {
-                Text("편집기 페이지가 빌드되지 않았습니다 (editor-web에서 npm run build)").foregroundStyle(.secondary)
+                Text("편집기 페이지가 빌드되지 않았습니다 (editor-web에서 npm run build)").foregroundStyle(.secondaryText)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -245,7 +283,7 @@ struct IdeArea: View {
                 Text("편집기").scaledFont(.headline, weight: .semibold)
             }
             Spacer(minLength: 8)
-            Text(state.status).scaledFont(.caption1).foregroundStyle(.secondary).lineLimit(1)
+            Text(state.status).scaledFont(.caption1).foregroundStyle(.secondaryText).lineLimit(1)
             Button(state.readOnly ? "잠금 해제" : "잠그기", systemImage: state.readOnly ? "lock" : "lock.open") {
                 if let warning = state.unlockWarning { unlockAsked = warning } else { Task { await state.session?.toggleLock() } }
             }
@@ -267,6 +305,31 @@ struct IdeArea: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
+    }
+}
+
+/// '터미널' and '편집기' in the head of a screen whose IDE area has a terminal; the one shown stands out.
+struct TerminalEditorSwitch: View {
+    @Bindable var state: IdeState
+    let screen: String
+
+    var body: some View {
+        let editor = state.screens.showsEditor(screen)
+        HStack(spacing: 4) {
+            choice("터미널", "terminal", shown: !editor, help: "터미널을 봅니다 (⌘⇧T)") { state.screens.show(editor: false, on: screen) }
+            choice("편집기", "doc.text", shown: editor, help: "편집기를 봅니다 (⌘⇧E). 오른쪽 트리에서 파일을 누르면 열립니다") {
+                state.screens.show(editor: true, on: screen)
+            }
+        }
+    }
+
+    // an outline, not .borderedProminent: that one turns as gray as the other while the window is not key
+    private func choice(_ title: String, _ symbol: String, shown: Bool, help: String,
+                        action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: symbol, action: action)
+            .buttonStyle(.bordered)
+            .overlay { if shown { RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: 2) } }
+            .help(help)
     }
 }
 

@@ -49,7 +49,7 @@ import { existsSync, unlinkSync, rmSync, readFileSync, readdirSync, writeFileSyn
 import { join, dirname } from 'path';
 
 import { sendToWorker } from './tmux-session.js';
-import { tmuxExecAsync } from './tmux-utils.js';
+import { listPanes } from './team-liveness.js';
 import { TeamPaths, absPath } from './state-paths.js';
 import { atomicWriteJson, appendFileWithMode, ensureDirWithMode } from './fs-utils.js';
 import { appendEvent } from './events.js';
@@ -363,24 +363,23 @@ function absorbLocked(dir, canonicalPath, workerName) {
 
 /**
  * Whether `paneId` is, right now, `owner.worker`'s pane in `owner.session` (T63e1, R70 R1): the same
- * (session, @worker_name) test as team liveness. Pane ids are server-wide and reused, so a stale manifest
- * (a stopped team, a restarted tmux) can name another team's pane; in a split-pane team the session is the
- * user's, and @worker_name tells the team's panes apart. `reason` says why not, or why it could not tell.
+ * (session, @worker_name, pane id) test as team liveness, on the same `list-panes -a` rows. Pane ids are
+ * server-wide and reused, so a stale manifest (a stopped team, a restarted tmux) can name another team's pane;
+ * in a split-pane team the session is the user's, and @worker_name tells the team's panes apart. `list-panes -a`
+ * lists a pane once for every session that holds its window, so a pane control-tower's grouped ct-<session>
+ * shares still has its team session's row, while a pane left in ct-<session> after the team session was killed
+ * does not. `reason` says why not, or why it could not tell.
  */
 async function paneOwnedBy(paneId, owner) {
     const session = owner?.session?.split(':')[0];
     if (!paneId || !session || !owner?.worker) return { ok: false, reason: 'no pane id or session in the manifest to check against' };
-    let stdout;
+    let panes;
     try {
-        // worker first and '|' between: a worker name has no '|', and tmux may print a tab as '_' (no UTF-8 locale)
-        ({ stdout } = await tmuxExecAsync(['display-message', '-p', '-t', paneId, '#{@worker_name}|#{session_name}']));
+        panes = await listPanes();
     } catch {
         return { ok: false, reason: `pane ${paneId} is gone or tmux cannot say` };
     }
-    const line = stdout.replace(/\n$/, '');
-    const cut = line.indexOf('|');
-    const paneWorker = line.slice(0, cut), paneSession = line.slice(cut + 1);
-    if (paneSession !== session || paneWorker.trim() !== owner.worker) {
+    if (!panes.some((p) => p.paneId === paneId && p.session === session && p.worker === owner.worker)) {
         return { ok: false, reason: `pane ${paneId} is not ${owner.worker}'s in ${session} now` };
     }
     return { ok: true };

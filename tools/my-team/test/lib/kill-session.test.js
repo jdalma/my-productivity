@@ -47,3 +47,20 @@ test('killWorkerPanes ends the worker panes at once and leaves the leader pane',
         try { tmuxExec(['kill-session', '-t', name], { stdio: 'pipe' }); } catch { /* gone */ }
     }
 });
+
+test('killTeamSession leaves the session it runs in even when a grouped session (control-tower\'s ct-<session>) shares the pane', async (t) => {
+    const name = `my-team-kill-self-${process.pid}`;
+    tmuxExec(['new-session', '-d', '-s', name, 'sleep 60'], { stdio: 'pipe' });
+    tmuxExec(['new-session', '-d', '-t', name, '-s', `ct-${name}`], { stdio: 'pipe' });
+    const pane = tmuxExec(['display-message', '-p', '-t', name, '#{pane_id}'], { stdio: 'pipe' }).trim();
+    const saved = { TMUX: process.env.TMUX, TMUX_PANE: process.env.TMUX_PANE };
+    // as a shutdown run from the team's own pane: tmux finds the current session through TMUX_PANE
+    process.env.TMUX = 'set';
+    process.env.TMUX_PANE = pane;
+    t.after(() => {
+        for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        for (const s of [name, `ct-${name}`]) { try { tmuxExec(['kill-session', '-t', s], { stdio: 'pipe' }); } catch { /* gone */ } }
+    });
+    await killTeamSession(`${name}:0`, [pane], '%998', { sessionMode: 'detached-session' });
+    assert.equal(alive(name), true, 'the session the shutdown runs in is left alive');
+});

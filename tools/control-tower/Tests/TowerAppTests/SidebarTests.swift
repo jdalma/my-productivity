@@ -1057,3 +1057,14 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     #expect(goneReason(.live("pid:42#42")) == nil)
     #expect(goneReason(.dashboard) == nil)
 }
+
+/// T137: the lines the number keys go to, as the sidebar shows them: each team, then each single terminal, Claude
+/// Code's before Codex's; never a team's workers, and only what the search leaves.
+@Test func theNumberKeysGoToTheTeamsThenTheSingleTerminals() {
+    let board = Board(at: at, teams: [team("t1", [worker("a"), worker("b")]), team("t2", [worker("c")])], loose: [
+        session("pane:x:%9", agent: .codex, cwd: "/Users/me/codex-proj"),
+        session("pane:s:%8", cwd: "/Users/me/solo"),
+    ])
+    #expect(topLevelLines(model(board)) == [.team("t1"), .team("t2"), .live("pane:s:%8#1"), .live("pane:x:%9#1")])
+    #expect(topLevelLines(model(board, query: "solo")) == [.live("pane:s:%8#1")])
+}

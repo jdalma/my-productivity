@@ -122,7 +122,7 @@ private func team(_ name: String, board: Bool) -> Team {
     let findings = [FindingStatus.open, .fixedPending("T1#1"), .fixedApproved("T1#2"), .backlog, .acceptedLimit, .rejected].map(FindingStyle.of)
     #expect(Set(findings.map(\.label)).count == 6)
     #expect(findings.map(\.label) == ["열림", "고침 · 리뷰 대기", "수정됨", "나중에 하기로", "한계로 받아들임", "지적 아님"] && findings[5].struck)
-    #expect(findings.filter { $0.color != .secondary }.map(\.label) == ["열림", "고침 · 리뷰 대기", "수정됨"], "only what is open or fixed stands out")
+    #expect(findings.filter { $0.color != TaskColor.secondaryText }.map(\.label) == ["열림", "고침 · 리뷰 대기", "수정됨"], "only what is open or fixed stands out")
     for name in verdicts.map(\.symbol) + findings.map(\.symbol) + ["doc.on.doc"] {
         #expect(NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil, "\(name) on this macOS")
     }

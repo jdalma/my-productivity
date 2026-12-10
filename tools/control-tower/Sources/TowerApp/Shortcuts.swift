@@ -145,17 +145,19 @@ extension View {
 /// 도움말 › 단축키 목록: the table's rows by section, then the keys taken outside the menus.
 struct ShortcutListView: View {
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                ForEach(ShortcutSection.allCases, id: \.self) { section in
-                    group(section.rawValue, Shortcut.listed(in: section).map { ($0.label, $0.title) })
-                }
-                group("메뉴 밖의 키", Shortcut.outsideMenus)
+        ScrollView { ShortcutTable().padding(20).frame(maxWidth: .infinity, alignment: .leading) }
+            .frame(minWidth: 420, minHeight: 360)
+    }
+}
+
+struct ShortcutTable: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            ForEach(ShortcutSection.allCases, id: \.self) { section in
+                group(section.rawValue, Shortcut.listed(in: section).map { ($0.label, $0.title) })
             }
-            .padding(20)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            group("메뉴 밖의 키", Shortcut.outsideMenus)
         }
-        .frame(minWidth: 420, minHeight: 360)
     }
 
     private func group(_ title: String, _ rows: [(key: String, title: String)]) -> some View {

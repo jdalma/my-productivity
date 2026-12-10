@@ -291,3 +291,19 @@ func aNumberedPaneIsZoomedFromOutsideTheClient() throws {
         #expect(try zoomed(server) == "1 %1")
     }
 }
+
+@Test(.enabled(if: realTmux != nil))
+func aPaneChosenOutsideTheAppIsNotZoomed() throws {
+    try withServer { server in
+        var worker = team
+        worker.pane = "%1"
+        let pty = try Pty(attachCommand(worker, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        #expect(try zoomed(server) == "0 %1", "the worker row's own pane is chosen, not zoomed")
+        // tmux takes ct-team as the session of a pane named by its id, as my-team's select-pane does
+        try server.run(selectPaneCommand("%0", tmux: []))
+        Thread.sleep(forTimeInterval: 0.3)
+        #expect(try zoomed(server) == "0 %0")
+    }
+}

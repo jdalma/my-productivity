@@ -24,7 +24,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     #expect(attachCommand(t, tmux: tmux) == tmux + [
         "-u", "has-session", "-t", "=my-team-x", ";", "new-session", "-A", "-t", "=my-team-x", "-s", "ct-my-team-x", ";",
         "set-option", "destroy-unattached", "on", ";", "set-option", "mouse", "on", ";", "set-option", "status", "off", ";",
-        "set-hook", "after-select-pane", "if-shell -F '#{window_zoomed_flag}' '' 'resize-pane -Z'", ";",
+        "set-hook", "after-select-pane", "if-shell -F '#{?mouse_pane,#{?window_zoomed_flag,0,1},0}' 'resize-pane -Z'", ";",
         "select-window", "-t", "ct-my-team-x:@5",
     ])
 }

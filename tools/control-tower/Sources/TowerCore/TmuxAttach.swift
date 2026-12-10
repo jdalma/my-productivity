@@ -48,11 +48,13 @@ public func attachTarget(loose session: Session) -> AttachTarget? {
 /// `set-option` and `set-hook` without `-t` set the session just made: the mouse is on, the status bar off, and a pane
 /// the user clicks is zoomed (`zoomPaneCommand`) for the app's session alone; the user's session and global options
 /// and hooks stay as they are. The window is the same in both sessions, so the zoom shows in the user's terminal too.
+/// tmux runs the hook for a `select-pane -t %N` from outside as well (it takes the app's session as the pane's), so
+/// only a selection made with the mouse, which alone sets `mouse_pane`, zooms.
 public func attachCommand(_ t: AttachTarget, tmux: [String] = towerTmux) -> [String] {
     tmux + ["-u", "has-session", "-t", "=" + t.session, ";", "new-session", "-A"] + (t.othersAttached ? ["-f", "ignore-size"] : [])
         + ["-t", "=" + t.session, "-s", t.groupName, ";", "set-option", "destroy-unattached", "on",
            ";", "set-option", "mouse", "on", ";", "set-option", "status", "off",
-           ";", "set-hook", "after-select-pane", "if-shell -F '#{window_zoomed_flag}' '' 'resize-pane -Z'", ";", "select-window", "-t", "\(t.groupName):\(t.window)"]
+           ";", "set-hook", "after-select-pane", "if-shell -F '#{?mouse_pane,#{?window_zoomed_flag,0,1},0}' 'resize-pane -Z'", ";", "select-window", "-t", "\(t.groupName):\(t.window)"]
         + (t.pane.map { [";", "select-pane", "-t", $0] } ?? [])
 }
 

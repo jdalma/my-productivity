@@ -388,6 +388,12 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
                         queue: queue)
 }
 
+/// The lines the number keys go to, as the sidebar shows them: each team's own line, then each single terminal.
+/// A team's workers are not among them.
+func topLevelLines(_ model: SidebarModel) -> [RowID] {
+    model.teams.map { .team($0.name) } + model.agents.flatMap { $0.rows.map(\.id) }
+}
+
 /// Maps Core's display state to a row badge; nil for a stopped worker (counted in the team summary, not listed).
 private func badge(_ state: WorkerDisplayState, at: String) -> RowBadge? {
     switch state {

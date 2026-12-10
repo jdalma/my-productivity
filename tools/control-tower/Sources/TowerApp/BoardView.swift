@@ -91,7 +91,8 @@ struct BoardView: View {
             openDiff: model.flatMap { workspace(of: nav.current.row, $0) }.map { w in
                 { openWindow(id: "diff", value: DiffTarget(workspace: w)) }
             },
-            openTaskBoard: model.flatMap { taskBoardTeam(of: nav.current.row, $0) }.map { team in { openTaskBoard(team) } }))
+            openTaskBoard: model.flatMap { taskBoardTeam(of: nav.current.row, $0) }.map { team in { openTaskBoard(team) } },
+            lines: (model.map(topLevelLines) ?? []).map { row in { pick(Screen(row)) } }))
         .environment(\.boardFontScale, scale.value)
         .background(BoardWindowBehavior())
         .alert(tower.failure?.title ?? "", isPresented: Binding { tower.failure != nil } set: { if !$0 { tower.failure = nil } },

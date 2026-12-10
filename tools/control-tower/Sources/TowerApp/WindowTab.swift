@@ -41,7 +41,11 @@ struct WindowTab: NSViewRepresentable {
             window.tab.title = title
             WindowTabSelection.shared.tabs.add(window)
             // a hop later: the window is shown and in its group by then
-            DispatchQueue.main.async { [weak self] in self?.follow() }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                joinTabGroup(window, among: NSApp.orderedWindows)
+                self.follow()
+            }
         }
 
         /// Watches the group the window is in now: the tab it shows, and its windows, to follow the window into
@@ -60,6 +64,17 @@ struct WindowTab: NSViewRepresentable {
             ]
         }
     }
+}
+
+/// Puts `window` in the tab group of the first other visible window of its kind in `windows`, when it is alone.
+/// `.preferred` leaves the joining to AppKit, which was seen to leave a second task board a window of its own; this
+/// joins it whatever the main window or the Space is.
+@MainActor func joinTabGroup(_ window: NSWindow, among windows: [NSWindow]) {
+    let id = window.tabbingIdentifier
+    guard !id.isEmpty, (window.tabGroup?.windows.count ?? 1) == 1,
+          let host = windows.first(where: { $0 !== window && $0.isVisible && $0.tabbingIdentifier == id }) else { return }
+    host.addTabbedWindow(window, ordered: NSWindow.OrderingMode.above)
+    window.makeKeyAndOrderFront(nil)
 }
 
 /// The tab each tab group last showed (T148, R2 L1): the tab bar's + makes a blank tab and selects it, and the

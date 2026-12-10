@@ -51,6 +51,12 @@ public func sortCards<C: Card>(_ list: [C]) -> [C] {
     }.map(\.element)
 }
 
+/// A team's workers as their panes are drawn (`screenOrder`), then those without a pane in `sortCards`' order.
+public func screenOrdered(_ workers: [Worker]) -> [Worker] {
+    workers.compactMap { w in w.screenOrder.map { ($0, w) } }.sorted { $0.0 < $1.0 }.map(\.1)
+        + sortCards(workers.filter { $0.screenOrder == nil })
+}
+
 /// Pane titles carry a status glyph (`✳ `, spinner) before Claude's own task summary.
 public func cleanTitle(_ title: String) -> String {
     title.replacing(#/^[^\p{L}\p{N}]+/#, with: "").trimmed

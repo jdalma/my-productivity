@@ -90,11 +90,15 @@ public func numberedPanes(_ output: String) -> [String] {
     let lines = output.split(whereSeparator: \.isNewline).map { $0.split(separator: "\t", omittingEmptySubsequences: false) }
     let workers = Set(lines.filter { $0.count == 3 && !$0[1].isEmpty }.map { String($0[0]) })
     guard let layout = lines.first.flatMap({ $0.count == 3 ? String($0[2]) : nil }) else { return [] }
+    return Array(panesInReadingOrder(layout: layout).filter(workers.contains).prefix(12))
+}
+
+/// The panes of a `window_layout` (`%N`), top to bottom then left to right.
+public func panesInReadingOrder(layout: String) -> [String] {
     // a pane is WIDTHxHEIGHT,LEFT,TOP,ID; a cell that splits further has no ID and is followed by { or [
-    let cells = layout.matches(of: #/\d+x\d+,(\d+),(\d+),(\d+)(?![\dx])/#).map { m in
-        (top: Int(m.2)!, left: Int(m.1)!, pane: "%" + m.3)
-    }
-    return Array(cells.filter { workers.contains($0.pane) }.sorted { ($0.top, $0.left) < ($1.top, $1.left) }.map(\.pane).prefix(12))
+    layout.matches(of: #/\d+x\d+,(\d+),(\d+),(\d+)(?![\dx])/#)
+        .map { m in (top: Int(m.2)!, left: Int(m.1)!, pane: "%" + m.3) }
+        .sorted { ($0.top, $0.left) < ($1.top, $1.left) }.map(\.pane)
 }
 
 public func sizeCommand(clientTTY: String, ignore: Bool, tmux: [String] = towerTmux) -> [String] {

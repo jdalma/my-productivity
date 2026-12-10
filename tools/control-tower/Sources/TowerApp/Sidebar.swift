@@ -334,7 +334,7 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
     var all: [LiveRow] = []
     var teams: [TeamGroup] = []
     for team in sortTeams(board.teams) {
-        let rows = sortCards(team.workers).compactMap { w -> LiveRow? in
+        let rows = screenOrdered(team.workers).compactMap { w -> LiveRow? in
             guard let badge = badge(displayState(w), at: board.at) else { return nil }
             return LiveRow(id: .live(w.session.rowID), session: w.session, worker: w, teamName: team.name,
                            title: w.cardName, folder: basename(w.session.cwd), path: abbreviate(w.session.cwd, home: home),

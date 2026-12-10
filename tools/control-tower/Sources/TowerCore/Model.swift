@@ -77,6 +77,8 @@ public struct Session: Codable, Hashable, Sendable {
     /// Open in a terminal: its tmux session has a client, or outside tmux its process has a tty.
     /// Set for loose sessions only (a team's is `Team.attached`). Not in the JSON.
     public var inTerminal = true
+    /// The prompt cache its transcript's last response left. Not in the JSON.
+    public var cache: CacheSnapshot?
 
     public init(
         handle: String, agent: AgentKind, pid: Int, cwd: String, startedAt: String?,

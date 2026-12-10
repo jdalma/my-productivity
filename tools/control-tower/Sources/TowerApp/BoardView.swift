@@ -689,6 +689,7 @@ struct LiveRowView: View {
                 .scaledFont(.caption1).monospacedDigit().foregroundStyle(.secondaryText).fixedSize()
                 .accessibilityHidden(true)
             }
+            if let cache = row.session.cache { CacheExpiredMark(cache: cache) }
             Text(row.badge.elapsed).scaledFont(.caption1).foregroundStyle(.secondaryText).fixedSize()
         }
     }
@@ -820,6 +821,7 @@ private struct DetailView: View {
                     StatusIconView(badge: row.badge, style: .callout)
                     Text(badgeLabel(row.badge)).scaledFont(.caption1).foregroundStyle(.secondaryText)
                 }
+                if let cache = s.cache { CacheStateBadge(cache: cache) }
             },
             facts: [
                 ("에이전트", agentName(s.agent)),

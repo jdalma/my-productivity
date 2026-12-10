@@ -106,6 +106,8 @@ func clip(_ text: String) -> String {
 struct LastMessages: Equatable {
     var lastUser = ""
     var lastAssistant = ""
+    /// Claude only: a codex transcript has no prompt cache usage.
+    var cache: CacheSnapshot?
 }
 
 /// Lines of the last 200 KB, the first one dropped when it was cut.
@@ -123,6 +125,7 @@ private func tailLines(_ path: String) -> [Data]? {
 func lastMessages(_ transcriptPath: String?, agent: AgentKind) -> LastMessages {
     var out = LastMessages()
     guard let transcriptPath, let lines = tailLines(transcriptPath) else { return out }
+    if agent == .claude { out.cache = cacheSnapshot(lines: lines) }
     for line in lines.reversed() where out.lastUser.isEmpty || out.lastAssistant.isEmpty {
         guard !line.isEmpty,
               let record = try? JSONSerialization.jsonObject(with: line, options: .fragmentsAllowed) as? [String: Any],

@@ -45,7 +45,7 @@ private func model(_ board: Board, history: [HistorySession] = [], query: String
         worker("d", session: session("pane:t:%4"), alive: false),
     ])], loose: [])
     let g = model(board).teams[0]
-    #expect(teamLineTooltip(g) == "워커 3 · 내 차례 2 · 답 기다림 1 · 완료 1 · 작업 중 1 · 멈춤 1 숨김")
+    #expect(teamLineTooltip(g) == "워커 3 · 내 차례 2 · 완료 1 · 작업 중 1 · 멈춤 1 숨김")
     #expect(g.rows.map(\.title) == ["b", "a", "c"])
 }
 
@@ -399,7 +399,7 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     #expect(cards == 3)
     #expect(side.teams.map(\.myTurn) == [cards, 0])
     #expect(teamLine(side.teams[0], .full).workers == 5)
-    #expect(teamLineTooltip(side.teams[0]) == "워커 5 · 내 차례 3 · 권한 요청 1 · 답 기다림 1 · 완료 1 · 작업 중 1 · 멈춤 1 숨김")
+    #expect(teamLineTooltip(side.teams[0]) == "워커 5 · 내 차례 3 · 권한 요청 1 · 완료 1 · 작업 중 1 · 멈춤 1 숨김")
     #expect(teamLine(side.teams[1], .full).workers == 1)
     #expect(menuModel(board, history: [], home: "/Users/me").teams.map(\.myTurn) == [3, 0])
 }
@@ -669,19 +669,19 @@ private func liveRow(_ badge: RowBadge) -> LiveRow {
     func counts(_ g: TeamGroup) -> [[String]] { teamLine(g, .full).statuses.map { [badgeLabel($0.badge), "\($0.count)"] } }
     let all = model(board).teams[0]
     #expect(teamLine(all, .full).workers == 4)  // a stopped worker is not listed, so not counted
-    #expect(counts(all) == [["권한 요청", "1"], ["답 기다림", "1"], ["작업 중", "2"]])  // no 완료: zero is not shown
+    #expect(counts(all) == [["권한 요청", "1"], ["작업 중", "2"]])  // no 완료: zero is not shown; 답 기다림 never
     #expect(counts(model(board, query: "ac").teams[0]) == [["작업 중", "1"]])  // a search counts the rows it shows
     let done = line([liveRow(.done(minutesAgo: 5)), liveRow(.idle(minutes: 3)), liveRow(.done(minutesAgo: nil))])
     #expect(counts(done) == [["완료", "2"]], "idle is not shown")
     #expect(counts(line([liveRow(.working), liveRow(.done(minutesAgo: 1)), liveRow(.waitingForUser(minutes: 2)),
-                         liveRow(.permission(minutes: 3))])) == [["권한 요청", "1"], ["답 기다림", "1"], ["완료", "1"], ["작업 중", "1"]])
+                         liveRow(.permission(minutes: 3))])) == [["권한 요청", "1"], ["완료", "1"], ["작업 중", "1"]])
     #expect(teamLine(line([]), .full).statuses.isEmpty)
 }
 
 @Test func eachDensityShowsLessThanTheOneBeforeIt() {
     let rows = [liveRow(.working), liveRow(.permission(minutes: 1)), liveRow(.done(minutesAgo: 3)), liveRow(.waitingForUser(minutes: 2))]
     let boarded = line(rows, board: true, decisions: 2)
-    let all = [TeamStatusCount(badge: .permission(minutes: nil), count: 1), TeamStatusCount(badge: .waitingForUser(minutes: nil), count: 1),
+    let all = [TeamStatusCount(badge: .permission(minutes: nil), count: 1),
                TeamStatusCount(badge: .done(minutesAgo: nil), count: 1), TeamStatusCount(badge: .working, count: 1)]
     #expect(TeamLineDensity.allCases == [.full, .icons, .compact, .noWorkers, .myTurn, .myTurnTotal])
     #expect(teamLine(boarded, .full) == TeamLineParts(
@@ -692,10 +692,10 @@ private func liveRow(_ badge: RowBadge) -> LiveRow {
         board: .icon, workers: 4, workersForm: .icon, decisions: 2, decisionsForm: .icon, statuses: all))
     #expect(teamLine(boarded, .noWorkers) == TeamLineParts(
         board: .icon, workers: 4, workersForm: nil, decisions: 2, decisionsForm: .icon, statuses: all))
-    // what is my turn stays: the button, the decisions, permission requests, answers and done (T189, R11 S2)
+    // what is my turn stays: the button, the decisions, permission requests and done (T189, R11 S2)
     #expect(teamLine(boarded, .myTurn) == TeamLineParts(
-        board: .icon, workers: 4, workersForm: nil, decisions: 2, decisionsForm: .icon, statuses: Array(all.prefix(3))))
-    // the last step adds those three into one number; the decisions stay their own
+        board: .icon, workers: 4, workersForm: nil, decisions: 2, decisionsForm: .icon, statuses: Array(all.prefix(2))))
+    // the last step adds every my-turn state into one number, answers waited for included; the decisions stay their own
     #expect(teamLine(boarded, .myTurnTotal) == TeamLineParts(
         board: .icon, workers: 4, workersForm: nil, decisions: 2, decisionsForm: .icon, statuses: [], myTurnTotal: 3))
     #expect(teamLine(line(rows + [liveRow(.done(minutesAgo: 9)), liveRow(.idle(minutes: 1))]), .myTurnTotal).myTurnTotal == 4)
@@ -738,8 +738,8 @@ private func liveRow(_ badge: RowBadge) -> LiveRow {
     ])], loose: [])
     let g = model(board).teams[0]
     #expect(g.myTurn == 1 && teamLine(g, .myTurnTotal).myTurnTotal == 2)
-    #expect(teamLineTooltip(g) == "워커 3 · 내 차례 2 · 답 기다림 1 · 완료 1 · 작업 중 1 · 멈춤 1 숨김")
-    #expect(teamLineLabel(g) == "t, 워커 3, 내 차례 2, 답 기다림 1, 완료 1, 작업 중 1, 멈춤 1 숨김")
+    #expect(teamLineTooltip(g) == "워커 3 · 내 차례 2 · 완료 1 · 작업 중 1 · 멈춤 1 숨김")
+    #expect(teamLineLabel(g) == "t, 워커 3, 내 차례 2, 완료 1, 작업 중 1, 멈춤 1 숨김")
 }
 
 /// R11 L5: ← folds the selected worker's team and → unfolds it; with no folded team under the selection, → unfolds
@@ -1067,4 +1067,19 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     ])
     #expect(topLevelLines(model(board)) == [.team("t1"), .team("t2"), .live("pane:s:%8#1"), .live("pane:x:%9#1")])
     #expect(topLevelLines(model(board, query: "solo")) == [.live("pane:s:%8#1")])
+}
+
+/// The user's request: a team's line counts no worker waiting for an answer; each worker's line still shows ✋, and
+/// 내 차례 still counts it.
+@Test func aTeamLineLeavesOutTheWorkersWaitingForAnAnswer() {
+    let board = Board(at: at, teams: [team("t", [
+        worker("a", session: session("pane:t:%1", myTurn: true)),
+        worker("b", session: session("pane:t:%2"), state: StateFile(state: "done", reason: nil, updatedAt: ago10)),
+    ])], loose: [])
+    let g = model(board).teams[0]
+    #expect(g.rows.contains { $0.badge.icon == RowBadge.waitingForUser(minutes: nil).icon }, "the worker's own line keeps its ✋")
+    for density in TeamLineDensity.allCases {
+        #expect(!teamLine(g, density).statuses.contains { $0.badge.icon == RowBadge.waitingForUser(minutes: nil).icon }, "\(density)")
+    }
+    #expect(teamLine(g, .myTurnTotal).myTurnTotal == 2)
 }

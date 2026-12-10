@@ -157,6 +157,7 @@ func enrich(_ board: Board, deps: CollectDeps) -> Board {
             let m = deps.lastMessages(t, s.agent)
             out.lastUser = m.lastUser
             out.lastAssistant = m.lastAssistant
+            out.cache = m.cache
         }
         if s.tmux == nil, s.termProgram == nil, s.pid != 0 {
             out.termProgram = deps.envOf(s.pid, ["TERM_PROGRAM"])["TERM_PROGRAM"]

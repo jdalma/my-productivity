@@ -109,27 +109,34 @@ private func procArgsBuffer(exec: String, argv: [String], env: [String], apple: 
 
 // MARK: - tmux
 
-@Test func paneFormatHasThe8FieldsAndNoPaneCurrentCommand() {
-    #expect(paneFormat.split(separator: "\t").count == 8)
+@Test func paneFormatHasThe10FieldsAndNoPaneCurrentCommand() {
+    #expect(paneFormat.split(separator: "\t").count == 10)
     #expect(!paneFormat.contains("pane_current_command"))
+}
+
+/// T134: where a pane is drawn, for the sidebar's order: its window's index and the window's layout.
+@Test func parsePanesReadsTheWindowIndexAndLayout() {
+    let p = parsePanes("s\t@1\t%1\t1\t0\t2\tab12,80x24,0,0,1\tw\ttitle\t/x\n")[0]
+    #expect(p.windowIndex == 2 && p.layout == "ab12,80x24,0,0,1")
+    #expect(p.workerName == "w" && p.title == "title" && p.cwd == "/x")
 }
 
 @Test func parsePanesParsesHostAndWorkerPanes() {
     let text = [
-        "my-team-demo-mvtepzfv\t@5\t%40\t4101\t0\t\t✳ 워커 온보딩\t/Users/me/demo",
-        "my-team-demo-mvtepzfv\t@5\t%42\t4102\t0\tapi-dev\t⠂ build the api\t/Users/me/demo/api",
-        "scratch\t@9\t%77\t4200\t1\t\tzsh\t/tmp",
+        "my-team-demo-mvtepzfv\t@5\t%40\t4101\t0\t0\tL5\t\t✳ 워커 온보딩\t/Users/me/demo",
+        "my-team-demo-mvtepzfv\t@5\t%42\t4102\t0\t0\tL5\tapi-dev\t⠂ build the api\t/Users/me/demo/api",
+        "scratch\t@9\t%77\t4200\t1\t3\tL9\t\tzsh\t/tmp",
         "",
     ].joined(separator: "\n")
     #expect(parsePanes(text) == [
-        Pane(session: "my-team-demo-mvtepzfv", window: "@5", pane: "%40", pid: 4101, dead: false, workerName: nil, title: "✳ 워커 온보딩", cwd: "/Users/me/demo"),
-        Pane(session: "my-team-demo-mvtepzfv", window: "@5", pane: "%42", pid: 4102, dead: false, workerName: "api-dev", title: "⠂ build the api", cwd: "/Users/me/demo/api"),
-        Pane(session: "scratch", window: "@9", pane: "%77", pid: 4200, dead: true, workerName: nil, title: "zsh", cwd: "/tmp"),
+        Pane(session: "my-team-demo-mvtepzfv", window: "@5", pane: "%40", pid: 4101, dead: false, windowIndex: 0, layout: "L5", workerName: nil, title: "✳ 워커 온보딩", cwd: "/Users/me/demo"),
+        Pane(session: "my-team-demo-mvtepzfv", window: "@5", pane: "%42", pid: 4102, dead: false, windowIndex: 0, layout: "L5", workerName: "api-dev", title: "⠂ build the api", cwd: "/Users/me/demo/api"),
+        Pane(session: "scratch", window: "@9", pane: "%77", pid: 4200, dead: true, windowIndex: 3, layout: "L9", workerName: nil, title: "zsh", cwd: "/tmp"),
     ])
 }
 
 @Test func parsePanesKeepsATabInsideTheTitle() {
-    let p = parsePanes("s\t@1\t%1\t1\t0\tw\ta\tb\t/x\n")[0]
+    let p = parsePanes("s\t@1\t%1\t1\t0\t0\tL\tw\ta\tb\t/x\n")[0]
     #expect(p.title == "a\tb")
     #expect(p.cwd == "/x")
 }

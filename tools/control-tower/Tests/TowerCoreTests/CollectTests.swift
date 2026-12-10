@@ -290,3 +290,44 @@ private func deps(
     #expect(loose.handle == "pane:scratch:%9")
     #expect(loose.tmux == TmuxRef(session: "scratch", window: "@9", pane: "%9"))
 }
+
+// T134: the sidebar lists a team's workers as their panes are drawn, top to bottom then left to right, window by
+// window: epsilon and delta on the top row, beta and alpha below; gamma, stopped, has no place.
+private let twoRows = "abcd,100x40,0,0[100x20,0,0{50x20,0,0,5,49x20,51,0,4},100x19,0,21{50x19,0,21,2,49x19,51,21,1}]"
+
+private func placed(_ layouts: [String: (index: Int, layout: String)]) throws -> Board {
+    var i = try input()
+    for p in i.panes.indices {
+        if let l = layouts[i.panes[p].window] { (i.panes[p].windowIndex, i.panes[p].layout) = (l.index, l.layout) }
+    }
+    return board(i)
+}
+
+@Test func workersAreNumberedAsTheirPanesAreDrawn() throws {
+    let b = try placed(["@1": (0, twoRows)])
+    #expect(["epsilon", "delta", "beta", "alpha"].map { worker(b, $0).screenOrder } == [0, 1, 2, 3])
+    #expect(worker(b, "gamma").screenOrder == nil)
+    #expect(screenOrdered(b.teams[0].workers).map(\.workerName) == ["epsilon", "delta", "beta", "alpha", "gamma"])
+}
+
+@Test func aNewLayoutGivesANewOrderAtTheNextCollect() throws {
+    let swapped = "abcd,100x40,0,0[100x20,0,0{50x20,0,0,1,49x20,51,0,2},100x19,0,21{50x19,0,21,4,49x19,51,21,5}]"
+    let b = try placed(["@1": (0, swapped)])
+    #expect(screenOrdered(b.teams[0].workers).map(\.workerName) == ["alpha", "beta", "delta", "epsilon", "gamma"])
+}
+
+@Test func aLaterWindowsWorkersComeAfterTheFirstWindows() throws {
+    var i = try input()
+    for p in i.panes.indices where i.panes[p].pane == "%4" { i.panes[p].window = "@2" }
+    let first = "abcd,100x40,0,0[100x20,0,0,5,100x19,0,21{50x19,0,21,2,49x19,51,21,1}]"
+    for p in i.panes.indices {
+        (i.panes[p].windowIndex, i.panes[p].layout) = i.panes[p].window == "@2" ? (1, "ef01,100x40,0,0,4") : (0, first)
+    }
+    #expect(screenOrdered(board(i).teams[0].workers).map(\.workerName) == ["epsilon", "beta", "alpha", "delta", "gamma"])
+}
+
+@Test func withoutALayoutTheSidebarKeepsItsOldOrder() throws {
+    let b = try board()
+    #expect(b.teams[0].workers.allSatisfy { $0.screenOrder == nil })
+    #expect(screenOrdered(b.teams[0].workers).map(\.workerName) == sortCards(b.teams[0].workers).map(\.workerName))
+}

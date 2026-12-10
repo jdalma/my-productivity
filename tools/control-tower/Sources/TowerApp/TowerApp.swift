@@ -158,6 +158,8 @@ struct WindowNavigation {
     /// The screen's terminal, or its editor: a team's or a single session's switch; a worker's terminal is its team's.
     var showTerminal: (() -> Void)?
     var showEditor: (() -> Void)?
+    /// The sidebar's teams and single terminals in order (`topLevelLines`): the number keys go to the Nth.
+    var lines: [() -> Void] = []
 
     /// A back or forward that is there only when the history has somewhere to go, so its menu item is off when the
     /// window's toolbar button is (R3 L1).
@@ -167,6 +169,9 @@ struct WindowNavigation {
 extension FocusedValues {
     @Entry var windowNavigation: WindowNavigation?
 }
+
+/// The number keys' modifiers for the sidebar's teams and single terminals: ⌘⇧3, 4 and 5 are macOS's screenshots.
+let lineKeyModifiers: EventModifiers = [.command, .option]
 
 /// The main menu while a window is open (T73). Edit, Window and the full screen item are the system's; the
 /// shortcuts are the ones the windows had as hidden buttons.
@@ -252,6 +257,13 @@ struct TowerCommands: Commands {
             .keyboardShortcut(",", modifiers: [.command, .option])
         }
         CommandMenu("이동") {
+            // the sidebar's teams and single terminals, skipping a team's workers
+            ForEach(1...9, id: \.self) { n in
+                Button("\(n)번째 팀·터미널") { nav?.lines[n - 1]() }
+                    .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: lineKeyModifiers)
+                    .disabled((nav?.lines.count ?? 0) < n)
+            }
+            Divider()
             Button(nav?.escape?.label ?? "닫기") { if appTakes(.escape), !clearSearchForEscape(in: NSApp.keyWindow) { nav?.escape?.run() } }
                 .keyboardShortcut(.escape, modifiers: [])
                 .disabled(nav?.escape == nil)

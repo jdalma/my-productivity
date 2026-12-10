@@ -100,7 +100,8 @@ struct BoardView: View {
             },
             showEditor: viewSwitchHere.flatMap { s in
                 if case .screen(let key) = s { { ide.screens.show(editor: true, on: key) } } else { nil }
-            }))
+            },
+            lines: (model.map(topLevelLines) ?? []).map { row in { pick(Screen(row)) } }))
         .environment(\.boardFontScale, scale.value)
         .background(BoardWindowBehavior())
         .alert(tower.failure?.title ?? "", isPresented: Binding { tower.failure != nil } set: { if !$0 { tower.failure = nil } },

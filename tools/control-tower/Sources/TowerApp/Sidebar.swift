@@ -334,7 +334,7 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
     var all: [LiveRow] = []
     var teams: [TeamGroup] = []
     for team in sortTeams(board.teams) {
-        let rows = sortCards(team.workers).compactMap { w -> LiveRow? in
+        let rows = screenOrdered(team.workers).compactMap { w -> LiveRow? in
             guard let badge = badge(displayState(w), at: board.at) else { return nil }
             return LiveRow(id: .live(w.session.rowID), session: w.session, worker: w, teamName: team.name,
                            title: w.cardName, folder: basename(w.session.cwd), path: abbreviate(w.session.cwd, home: home),
@@ -386,6 +386,12 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
     return SidebarModel(teams: teams, agents: agents,
                         history: Array(past.prefix(historyLimit)), historyRemaining: max(0, past.count - historyLimit),
                         queue: queue)
+}
+
+/// The lines the number keys go to, as the sidebar shows them: each team's own line, then each single terminal.
+/// A team's workers are not among them.
+func topLevelLines(_ model: SidebarModel) -> [RowID] {
+    model.teams.map { .team($0.name) } + model.agents.flatMap { $0.rows.map(\.id) }
 }
 
 /// Maps Core's display state to a row badge; nil for a stopped worker (counted in the team summary, not listed).

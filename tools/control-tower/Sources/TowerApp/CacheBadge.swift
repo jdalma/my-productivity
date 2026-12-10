@@ -6,6 +6,12 @@ import TowerCore
 
 private let estimate = "기록의 시각과 TTL로 계산한 추정입니다."
 
+/// The expired badge: its text on its own fill, laid over the window, reads 4.5:1 in both appearances.
+enum CacheBadgeColors {
+    static let expired = TaskColor.orange
+    static let expiredFill = TaskColor.orange.opacity(0.15)
+}
+
 func cacheExpired(_ s: CacheSnapshot, now: Double) -> Bool {
     if case .expired = cacheState(s, now: now) { true } else { false }
 }
@@ -36,7 +42,8 @@ struct CacheExpiredMark: View {
             if cacheExpired(cache, now: now) {
                 Image(systemName: "clock.badge.xmark")
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(Color.orange, TaskColor.secondaryText)   // the symbol's first layer is its badge
+                    // the symbol's first layer is its badge; the clock follows a selected row's accent
+                    .foregroundStyle(CacheBadgeColors.expired, .secondaryText)
                     .help(cacheTooltip(cache, now: now))
                     .accessibilityLabel(cacheTooltip(cache, now: now))
             }
@@ -54,9 +61,9 @@ struct CacheStateBadge: View {
             let expired = cacheExpired(cache, now: now)
             Label(cacheBadgeText(cache, now: now), systemImage: "clock")
                 .scaledFont(.caption1)
-                .foregroundStyle(expired ? Color.orange : TaskColor.secondaryText)
+                .foregroundStyle(expired ? CacheBadgeColors.expired : TaskColor.secondaryText)
                 .padding(.horizontal, expired ? 8 : 0).padding(.vertical, expired ? 3 : 0)
-                .background { if expired { RoundedRectangle(cornerRadius: 6).fill(Color.orange.opacity(0.15)) } }
+                .background { if expired { RoundedRectangle(cornerRadius: 6).fill(CacheBadgeColors.expiredFill) } }
                 .help(cacheTooltip(cache, now: now))
         }
     }

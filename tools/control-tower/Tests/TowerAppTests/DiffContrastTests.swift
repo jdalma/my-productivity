@@ -200,3 +200,12 @@ func everyTerminalThemeReadsAtFourPointFive(_ theme: TerminalTheme) {
         #expect(contrast(rgb(c), rgb(ground.background)) >= 4.5, "\(theme) ANSI \(i)")
     }
 }
+
+/// T139: the session head's expired-cache badge, its text on its own fill over the window.
+@Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+func theExpiredCacheBadgeReads(_ name: NSAppearance.Name) {
+    let window = resolve(Color(nsColor: .windowBackgroundColor), name)
+    let fill = over(resolve(CacheBadgeColors.expiredFill, name), window)
+    #expect(contrast(resolve(CacheBadgeColors.expired, name), fill) >= 4.5, "\(name.rawValue)")
+    #expect(contrast(resolve(CacheBadgeColors.expired, name), window) >= 4.5, "\(name.rawValue)")
+}

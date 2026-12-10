@@ -552,14 +552,17 @@ struct TeamLineParts: Equatable {
     var myTurnTotal: Int?
 }
 
-/// A team line's parts, of the rows it lists (so a search's matches). Status counts run permission request, waiting
-/// for an answer, done, working; a zero count and the idle state are left out. `myTurn` keeps the first three, and
-/// `myTurnTotal` adds those three up.
+/// A team line's parts, of the rows it lists (so a search's matches). Status counts run permission request, done,
+/// working; a zero count, the idle state and waiting for an answer are left out (the user's choice: each waiting
+/// worker's own line shows its ✋). `myTurn` keeps the first two, and `myTurnTotal` adds up every my-turn state,
+/// waiting for an answer included.
 func teamLine(_ team: TeamGroup, _ density: TeamLineDensity) -> TeamLineParts {
-    let order: [RowBadge] = [.permission(minutes: nil), .waitingForUser(minutes: nil), .done(minutesAgo: nil), .working]
-    let kept = [.myTurn, .myTurnTotal].contains(density) ? order.prefix(3) : order[...]
-    let statuses = kept.compactMap { badge -> TeamStatusCount? in
-        let n = team.rows.filter { $0.badge.icon == badge.icon }.count
+    func count(_ badge: RowBadge) -> Int { team.rows.filter { $0.badge.icon == badge.icon }.count }
+    let myTurn: [RowBadge] = [.permission(minutes: nil), .waitingForUser(minutes: nil), .done(minutesAgo: nil)]
+    let shown: [RowBadge] = [.permission(minutes: nil), .done(minutesAgo: nil)]
+        + ([.myTurn, .myTurnTotal].contains(density) ? [] : [.working])
+    let statuses = shown.compactMap { badge -> TeamStatusCount? in
+        let n = count(badge)
         return n > 0 ? TeamStatusCount(badge: badge, count: n) : nil
     }
     let workersForm: TeamLineParts.Form? = switch density {
@@ -571,7 +574,7 @@ func teamLine(_ team: TeamGroup, _ density: TeamLineDensity) -> TeamLineParts {
     return TeamLineParts(board: team.hasTaskBoard ? (density == .full ? .words : .icon) : nil,
                          workers: team.rows.count, workersForm: workersForm,
                          decisions: team.taskCounts?.user ?? 0, decisionsForm: [.full, .icons].contains(density) ? .words : .icon,
-                         statuses: total ? [] : statuses, myTurnTotal: total ? statuses.map(\.count).reduce(0, +) : nil)
+                         statuses: total ? [] : statuses, myTurnTotal: total ? myTurn.map(count).reduce(0, +) : nil)
 }
 
 /// A team's line in words, whatever density is drawn. The numbers are the line's own: the rows it lists, by the

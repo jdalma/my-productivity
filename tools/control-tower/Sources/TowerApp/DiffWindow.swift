@@ -101,7 +101,7 @@ struct FontScaleAlias: View {
 
     var body: some View {
         Button("글자 크게") { stored = FontScale(stored: stored).bigger().value }
-            .keyboardShortcut("=")
+            .keyboardShortcut(Shortcut.fontBiggerAlias)
             .opacity(0)
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)

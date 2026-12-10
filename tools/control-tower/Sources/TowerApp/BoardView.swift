@@ -230,7 +230,7 @@ struct BoardView: View {
         List(selection: paneSelection(.live)) {
             DashboardRow().tag(RowID.dashboard)
             if model.teams.isEmpty && model.agents.isEmpty {
-                Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "실행 중인 세션 없음" : "검색과 맞는 실행 중 세션 없음").foregroundStyle(.secondary)
+                Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "실행 중인 세션 없음" : "검색과 맞는 실행 중 세션 없음").foregroundStyle(.secondaryText)
             }
             if model.liveAreas.contains(.team) || !tower.launches.teams.isEmpty {
                 // the area's head only: no rows, so nothing in it can be selected or double-clicked
@@ -484,7 +484,7 @@ private struct GroupHeader: View {
         HStack(spacing: 6) {
             KindTag(kind: tag, style: .headline)
             Spacer(minLength: 8)
-            if let count { Text(count).scaledFont(.callout).foregroundStyle(.secondary) }
+            if let count { Text(count).scaledFont(.callout).foregroundStyle(.secondaryText) }
         }
         .textCase(nil)
         .help(tooltip)
@@ -573,7 +573,7 @@ struct TeamHeader: View {
                 .contentShape(.rect)
                 .onTapGesture(perform: toggle)
                 .accessibilityHidden(true)
-            Text(team.name).scaledFont(.headline, weight: .semibold).foregroundStyle(shuttingDown ? .secondary : .primary).lineLimit(1)
+            Text(team.name).scaledFont(.headline, weight: .semibold).foregroundStyle(shuttingDown ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.primary)).lineLimit(1)
                 .frame(idealWidth: shortName ? Self.nameShortWidth(team.name, scale: scale) : whole, maxWidth: whole, alignment: .leading)
                 .accessibilityLabel(shuttingDown ? "\(team.name), 팀을 종료하는 중"
                                                  : teamLineLabel(team) + (team.hasTaskBoard ? ", " + board.spoken : ""))
@@ -676,7 +676,7 @@ struct LiveRowView: View {
             StatusIconView(badge: row.badge, style: .body)
             Text(row.title).scaledFont(.body).foregroundStyle(.primary).lineLimit(1).layoutPriority(1)
             if let folder = row.shownFolder {
-                Text(folder).scaledFont(.callout).foregroundStyle(.secondary).lineLimit(1)
+                Text(folder).scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1)
             }
             Spacer(minLength: 8)
             if let change {
@@ -685,10 +685,10 @@ struct LiveRowView: View {
                     Text(change.added).foregroundStyle(.green)
                     Text(change.removed).foregroundStyle(.red)
                 }
-                .scaledFont(.caption1).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                .scaledFont(.caption1).monospacedDigit().foregroundStyle(.secondaryText).fixedSize()
                 .accessibilityHidden(true)
             }
-            Text(row.badge.elapsed).scaledFont(.caption1).foregroundStyle(.secondary).fixedSize()
+            Text(row.badge.elapsed).scaledFont(.caption1).foregroundStyle(.secondaryText).fixedSize()
         }
     }
 }
@@ -704,11 +704,11 @@ private struct HistoryRowView: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(historyTitle(h)).scaledFont(.callout).foregroundStyle(.primary).lineLimit(1)
-                Text(historySubtitle(h)).scaledFont(.caption1).foregroundStyle(.secondary).lineLimit(1)
+                Text(historySubtitle(h)).scaledFont(.caption1).foregroundStyle(.secondaryText).lineLimit(1)
             }
             .layoutPriority(1)
             Spacer(minLength: 8)
-            Text(relativeTime(h.updatedAt, now: now)).scaledFont(.caption1).foregroundStyle(.secondary).fixedSize()
+            Text(relativeTime(h.updatedAt, now: now)).scaledFont(.caption1).foregroundStyle(.secondaryText).fixedSize()
             if let run {
                 RunButton(label: "세션 실행", action: run)
                     .help("실행: 새 Ghostty 창에서 이 세션을 resume합니다(더블 클릭과 같음)")
@@ -770,11 +770,11 @@ private struct DetailView: View {
     }
 
     private var empty: some View {
-        Text("세션을 선택하세요").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+        Text("세션을 선택하세요").foregroundStyle(.secondaryText).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var gone: some View {
-        Text(goneReason(selection) ?? "세션을 선택하세요").foregroundStyle(.secondary)
+        Text(goneReason(selection) ?? "세션을 선택하세요").foregroundStyle(.secondaryText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -788,7 +788,7 @@ private struct DetailView: View {
             HStack(spacing: 8) {
                 Text(team.name).scaledFont(.title2, weight: .bold).lineLimit(1)
                 Pill(text: "my-team")
-                Text("워커 \(team.workers.count)").scaledFont(.caption1).foregroundStyle(.secondary)
+                Text("워커 \(team.workers.count)").scaledFont(.caption1).foregroundStyle(.secondaryText)
                 Spacer(minLength: 8)
                 if target != nil { TerminalEditorSwitch(state: ide, screen: screen) }
                 if team.hasTaskBoard {
@@ -799,7 +799,7 @@ private struct DetailView: View {
                 IdeArea(root: lead.session.cwd, at: board.at, state: ide, screen: screen,
                         terminal: AnyView(TerminalArea(target: target)))
             } else {
-                Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondary).padding(.vertical, 8)
+                Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondaryText).padding(.vertical, 8)
                 Spacer(minLength: 0)
             }
         }
@@ -817,7 +817,7 @@ private struct DetailView: View {
                 else if let team { Pill(text: team.name) }
                 HStack(spacing: 4) {
                     StatusIconView(badge: row.badge, style: .callout)
-                    Text(badgeLabel(row.badge)).scaledFont(.caption1).foregroundStyle(.secondary)
+                    Text(badgeLabel(row.badge)).scaledFont(.caption1).foregroundStyle(.secondaryText)
                 }
             },
             facts: [
@@ -842,7 +842,7 @@ private struct DetailView: View {
     private func past(_ h: HistorySession) -> some View {
         detailBody(
             title: historyTitle(h),
-            badges: { Text(h.live ? "실행 중" : "종료됨").scaledFont(.caption1).foregroundStyle(.secondary) },
+            badges: { Text(h.live ? "실행 중" : "종료됨").scaledFont(.caption1).foregroundStyle(.secondaryText) },
             facts: [
                 ("에이전트", agentName(h.agent)),
                 ("워크스페이스", abbreviate(h.workspace, home: home)),
@@ -891,7 +891,7 @@ private struct DetailView: View {
             }
             if let tasks {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text("작업").foregroundStyle(.secondary)
+                    Text("작업").foregroundStyle(.secondaryText)
                     WorkerTasksView(line: tasks) { openTask(TaskRef(team: tasks.team, task: $0)) }
                 }
             }
@@ -917,7 +917,7 @@ private struct DetailView: View {
                             Text("최근 대화").scaledFont(.headline, weight: .semibold)
                             ForEach(talk, id: \.0) { who, text in
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(who).scaledFont(.caption1).foregroundStyle(.secondary)
+                                    Text(who).scaledFont(.caption1).foregroundStyle(.secondaryText)
                                     Text(text).textSelection(.enabled)
                                 }
                             }
@@ -956,7 +956,7 @@ struct DetailInfoView: View {
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 6) {
                 ForEach(facts, id: \.0) { k, v in
                     GridRow {
-                        Text(k).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                        Text(k).foregroundStyle(.secondaryText).lineLimit(1).fixedSize()
                         // a line cap: unbounded, a value asked for its least size grows a line every few characters,
                         // and that height became the board window's least height (T80)
                         Text(v).textSelection(.enabled).lineLimit(2).truncationMode(.middle).help(v)
@@ -969,7 +969,7 @@ struct DetailInfoView: View {
             HStack(spacing: 8) {
                 Text("정보")
                 if let summary = DetailInfo.summary(facts, expanded: expanded) {
-                    Text(summary).scaledFont(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(summary).scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
                 }
             }
         }
@@ -1152,7 +1152,7 @@ private struct LaunchingTeamLine: View {
             ProgressView().controlSize(.mini).frame(width: 26 * scale, alignment: .leading)
             Text(team).scaledFont(.headline, weight: .semibold).foregroundStyle(.primary).lineLimit(1)
             Spacer(minLength: 8)
-            Text("띄우는 중").scaledFont(.callout).foregroundStyle(.secondary)
+            Text("띄우는 중").scaledFont(.callout).foregroundStyle(.secondaryText)
         }
         .padding(.horizontal, 6).padding(.vertical, 3).padding(.leading, 6)
         .textCase(nil)

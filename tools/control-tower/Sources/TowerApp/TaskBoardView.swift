@@ -18,6 +18,8 @@ enum TaskColor {
     /// Secondary words on the sidebar (T132): the board's gray in light, lighter in dark, where the sidebar's material
     /// (`#37393a` in a dark capture) is lighter than the window and `gray` would read under 4.5:1.
     static let sidebarGray = pair(0x59636eff, 0xb7bdc4ff)
+    /// The app's secondary text in place of `.secondary`, which reads 3.95:1 in light and looks dim in dark (D#79).
+    static let secondaryText = pair(0x59636eff, 0xc8c8c8ff)
     /// The user's decisions (T116): a hue no other state or group uses.
     static let pink = pair(0x99286eff, 0xff9bceff)
     /// The word on a filled red tag: white on the light red, near black on the dark one.
@@ -26,6 +28,20 @@ enum TaskColor {
     private static func pair(_ light: UInt32, _ dark: UInt32) -> Color {
         Color(nsColor: NSColor(name: nil) { DiffColors.rgba($0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light) })
     }
+}
+
+/// The secondary text: `TaskColor.secondaryText`, and on a selected row's accent (`backgroundProminence` increased)
+/// the selection's own text color, as `.secondary` turned there; the fixed gray reads 1.14:1 on the light accent.
+struct SecondaryText: ShapeStyle {
+    static func color(_ prominence: BackgroundProminence) -> Color {
+        prominence == .increased ? Color(nsColor: .alternateSelectedControlTextColor) : TaskColor.secondaryText
+    }
+
+    func resolve(in environment: EnvironmentValues) -> Color { Self.color(environment.backgroundProminence) }
+}
+
+extension ShapeStyle where Self == SecondaryText {
+    static var secondaryText: SecondaryText { SecondaryText() }
 }
 
 /// How a task state looks (design §4.1): each shape differs, so color is never the only cue.
@@ -784,7 +800,7 @@ struct TaskBoardView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(inlineMarkdown(a.body)).scaledFont(.body).lineLimit(allAnnouncements ? nil : 2).truncationMode(.tail)
                             .textSelection(.enabled).help(a.body)
-                        Text("\(a.createdBy ?? "?") · \(relativeTime(a.createdAt, now: now))").scaledFont(.callout).foregroundStyle(.secondary)
+                        Text("\(a.createdBy ?? "?") · \(relativeTime(a.createdAt, now: now))").scaledFont(.callout).foregroundStyle(.secondaryText)
                     }
                 }
             }
@@ -800,7 +816,7 @@ struct TaskBoardView: View {
             VStack(alignment: .leading, spacing: 6) {
                 heading("워커별 맡은 일", more: idle > 0 ? (allWorkers ? "일 있는 워커만" : "+ \(idle)명 일 없음", { allWorkers.toggle() }) : nil)
                 if busy.isEmpty && !allWorkers {
-                    Text("맡은 일이 있는 워커가 없습니다").scaledFont(.callout).foregroundStyle(.secondary)
+                    Text("맡은 일이 있는 워커가 없습니다").scaledFont(.callout).foregroundStyle(.secondaryText)
                 }
                 ForEach(allWorkers ? all : busy, id: \.name) { w in workerLine(w) }
             }
@@ -813,7 +829,7 @@ struct TaskBoardView: View {
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
             if let row { StatusIconView(badge: row.badge, style: .callout) }
             Text(w.name).scaledFont(.body, weight: .semibold)
-            Text(counts.isEmpty ? "일 없음" : counts.joined(separator: " · ")).scaledFont(.callout).foregroundStyle(.secondary)
+            Text(counts.isEmpty ? "일 없음" : counts.joined(separator: " · ")).scaledFont(.callout).foregroundStyle(.secondaryText)
             Spacer(minLength: 8)
             Button("보드에서 보기", systemImage: "arrow.up.forward.square") { if let row { select(row.id) } }
                 .labelStyle(.iconOnly).buttonStyle(.borderless)
@@ -832,7 +848,7 @@ struct TaskBoardView: View {
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 4) {
                     ForEach(Array(lines.prefix(allRecent ? lines.count : 3).enumerated()), id: \.offset) { _, l in
                         GridRow {
-                            Text(l.time).monospacedDigit().foregroundStyle(.secondary)
+                            Text(l.time).monospacedDigit().foregroundStyle(.secondaryText)
                             Text(l.who).fontWeight(.semibold)
                             Text(l.what).lineLimit(2).help(l.what)
                         }

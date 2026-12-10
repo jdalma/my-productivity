@@ -322,7 +322,7 @@ private struct MoreBelow: View {
         let band = moreBelowBand(scale: fontScale)
         let below = linesBelow(bottoms: bottoms, offset: scroll.offset, height: height, band: band)
         if below > 0 {
-            Text("↓ \(below)개 더").scaledFont(.caption1, weight: .semibold).foregroundStyle(.secondary)
+            Text("↓ \(below)개 더").scaledFont(.caption1, weight: .semibold).foregroundStyle(.secondaryText)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.regularMaterial)
                 .allowsHitTesting(false)
@@ -547,11 +547,11 @@ struct TaskPanelList: View {
     /// The latest announcement, one line at the top (v4 §7.4); all of them are in the team overview.
     private func announcement(_ a: TaskBoardAnnouncement) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Image(systemName: "megaphone.fill").foregroundStyle(.secondary)
+            Image(systemName: "megaphone.fill").foregroundStyle(.secondaryText)
             // its inline marks drawn, as the overview and the detail draw them (T153 item 0)
             Text(inlineMarkdown(a.body.split(whereSeparator: \.isNewline).joined(separator: " "))).lineLimit(1).truncationMode(.tail)
             Spacer(minLength: 8)
-            Text("\(a.createdBy ?? "?") · \(relativeTime(a.createdAt, now: now))").foregroundStyle(.secondary).fixedSize()
+            Text("\(a.createdBy ?? "?") · \(relativeTime(a.createdAt, now: now))").foregroundStyle(.secondaryText).fixedSize()
         }
         .scaledFont(.callout)
         .padding(.horizontal, 10)
@@ -587,7 +587,7 @@ struct TaskPanelList: View {
     private func newColumnStrip() -> some View {
         let on = dropMark == .newColumn
         return Text("여기에 놓으면\n새 단").scaledFont(.callout, weight: .semibold).multilineTextAlignment(.center)
-            .foregroundStyle(on ? Color.accentColor : .secondary)
+            .foregroundStyle(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondaryText))
             .frame(width: 110 * scale).frame(maxHeight: .infinity)
             .background((on ? Color.accentColor.opacity(0.15) : Color(nsColor: .windowBackgroundColor).opacity(0.92)), in: .rect(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? Color.accentColor : Color.secondary,
@@ -673,7 +673,7 @@ struct TaskPanelList: View {
     /// The line between the tasks put on top and the rest (v4 §7.9.2).
     private func pinnedDivider(_ p: TaskPanel, count: Int) -> some View {
         HStack(spacing: 6) {
-            Text("↑ 직접 올린 작업 \(count) · 아래는 기본 순서").scaledFont(.caption1).foregroundStyle(.secondary)
+            Text("↑ 직접 올린 작업 \(count) · 아래는 기본 순서").scaledFont(.caption1).foregroundStyle(.secondaryText)
             Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1)
             link("작업 순서 되돌리기", subject: TaskPanelStyle.of(p).label) { resetPins(p) }
         }
@@ -791,14 +791,14 @@ struct TaskPanelList: View {
             } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Image(systemName: folded ? "chevron.right" : "chevron.down")
-                        .scaledFont(.caption1, weight: .semibold).foregroundStyle(.secondary)
+                        .scaledFont(.caption1, weight: .semibold).foregroundStyle(.secondaryText)
                         .frame(width: 12 * scale)
                         .opacity(foldable ? 1 : 0)
                     Image(systemName: st.symbol).foregroundStyle(st.color)
                     Text(st.label).fontWeight(.bold)
                     Text("\(count)").fontWeight(.bold).monospacedDigit().foregroundStyle(st.color)
-                    if count == 0 && p != .decisions { Text("· 없음").foregroundStyle(.secondary) }
-                    if !breakdown.isEmpty { Text("· " + breakdown).scaledFont(.callout).foregroundStyle(.secondary).lineLimit(1) }
+                    if count == 0 && p != .decisions { Text("· 없음").foregroundStyle(.secondaryText) }
+                    if !breakdown.isEmpty { Text("· " + breakdown).scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1) }
                     ForEach(summary, id: \.self) { s in
                         Text(s).scaledFont(.caption1, weight: .semibold).lineLimit(1)
                             .foregroundStyle(p == .decisions ? TaskColor.pink : TaskColor.orange)
@@ -824,7 +824,7 @@ struct TaskPanelList: View {
                 if let right { Button("오른쪽 단으로") { move(p, to: right) } }
             }
             if prefs.height(p) != nil {
-                Text("높이 고정").scaledFont(.caption2, weight: .semibold).foregroundStyle(.secondary)
+                Text("높이 고정").scaledFont(.caption2, weight: .semibold).foregroundStyle(.secondaryText)
                     .padding(.horizontal, 4).overlay(Capsule().strokeBorder(Color(nsColor: .separatorColor)))
                     .help("두 번 눌러 자동 높이로")
                     .onTapGesture(count: 2) { arrange(prefs.setting(height: nil, for: p), "높이 자동으로") }
@@ -883,7 +883,7 @@ struct TaskPanelList: View {
                 if let live = liveHeight, live.panel == p {
                     Text(TaskPanelPrefs.fitted(Double(live.height), least: Double(least), content: Double(content), most: Double(most))
                         .map { "높이 \(Int($0 / scale))pt" } ?? "자동 높이")
-                        .scaledFont(.caption2).foregroundStyle(.secondary)
+                        .scaledFont(.caption2).foregroundStyle(.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .trailing).padding(.trailing, 10)
                 }
             }
@@ -932,14 +932,14 @@ struct TaskPanelList: View {
     }
 
     private func emptyLine(_ text: String) -> some View {
-        Text(text).scaledFont(.callout).foregroundStyle(.secondary).padding(.horizontal, 32).padding(.vertical, 6)
+        Text(text).scaledFont(.callout).foregroundStyle(.secondaryText).padding(.horizontal, 32).padding(.vertical, 6)
     }
 
     @ViewBuilder
     private func decisionLines(open: [BoardDecision], past: [BoardDecision]) -> some View {
         ForEach(open, id: \.id) { d in selectable(d.id) { DecisionRow(decision: d, tasks: status.tasks, team: team, now: now) } }
         if !past.isEmpty {
-            Text("지난 결정").scaledFont(.callout, weight: .semibold).foregroundStyle(.secondary)
+            Text("지난 결정").scaledFont(.callout, weight: .semibold).foregroundStyle(.secondaryText)
                 .padding(.horizontal, 12).padding(.top, 6).accessibilityAddTraits(.isHeader)
             ForEach(past, id: \.id) { d in selectable(d.id) { DecisionRow(decision: d, tasks: status.tasks, team: team, now: now) } }
         }
@@ -1164,17 +1164,17 @@ struct TaskPanelRow: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 TaskStateIcon(state: t.state, muted: over)
-                Text(t.id).scaledFont(.callout, design: .monospaced).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                Text(t.id).scaledFont(.callout, design: .monospaced).foregroundStyle(.secondaryText).lineLimit(1).fixedSize()
                 Text(title).strikethrough(t.state == "cancelled").scaledFont(.body, weight: over ? .regular : .semibold)
                     .foregroundStyle(.primary)
                     .lineLimit(compact ? 2 : 1).truncationMode(.tail)
                     .layoutPriority(1)
                 Spacer(minLength: 8)
                 if !compact { facts(t) }
-                Text(taskTime(t, now: now)).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondary).fixedSize()
+                Text(taskTime(t, now: now)).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondaryText).fixedSize()
                     .help(over ? "끝난 때" : "\(lineKind(t)) 상태로 있은 시간")
                 if pinned {
-                    Image(systemName: "pin.fill").scaledFont(.caption1).foregroundStyle(.secondary)
+                    Image(systemName: "pin.fill").scaledFont(.caption1).foregroundStyle(.secondaryText)
                         .help("직접 올린 자리 · 오른쪽 클릭 › 원래 자리로")
                 }
             }
@@ -1182,7 +1182,7 @@ struct TaskPanelRow: View {
                 facts(t).padding(.leading, indent)
             } else if let record = secondLine(t) {
                 // its inline marks drawn, as the detail draws a progress note (T153)
-                Text(inlineMarkdown(record)).scaledFont(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                Text(inlineMarkdown(record)).scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.tail)
                     .padding(.leading, indent).help(record)
             }
         }
@@ -1200,7 +1200,7 @@ struct TaskPanelRow: View {
             StepDots(task: t)
             if let p = todoProgress(t, total: todoTotal) {
                 if p.total > 0 { TodoBar(done: p.done, total: p.total, compact: true) }
-                else { Text(todoText(p)).scaledFont(.caption1).foregroundStyle(.secondary) }
+                else { Text(todoText(p)).scaledFont(.caption1).foregroundStyle(.secondaryText) }
             }
             people(t)
             tags(t)
@@ -1215,7 +1215,7 @@ struct TaskPanelRow: View {
             if let a = t.assignee { PersonTag(name: a, compact: true, initialOnly: compact, row: workerRow(a)) }
             else { LineTag(text: "담당 없음", color: TaskColor.orange) }
             if let r = t.reviewer {
-                Image(systemName: "arrow.right").scaledFont(.caption2).foregroundStyle(.secondary).accessibilityHidden(true)
+                Image(systemName: "arrow.right").scaledFont(.caption2).foregroundStyle(.secondaryText).accessibilityHidden(true)
                 PersonTag(name: r, compact: true, initialOnly: compact, row: workerRow(r))
             }
         } }

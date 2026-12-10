@@ -13,7 +13,7 @@ struct Loaded: Equatable {
     var result: WorkspaceDiffResult
     var candidates: [String]
     /// A folder outside git, read by the IDE area: its files, read again at each refresh, which git does not list.
-    var folder: [String]? = nil
+    var folder: FolderFiles? = nil
 }
 
 private struct LoadKey: Hashable {
@@ -56,6 +56,8 @@ struct FullTree: Equatable, Sendable {
     var diff: WorkspaceDiff
     var nodes: [ChangeTreeNode]
     var changed: Set<String>
+    /// A folder outside git with more files than the walk reads: the tree shows only some.
+    var truncated = false
 }
 
 /// What a diff window's "변경" area and its folder tree share. One per window, so it outlives refreshes; nothing
@@ -219,8 +221,9 @@ final class ChangesState {
         guard treeMode == .all, let f = fetched, case .diff(let d) = f.result, fullTreeFrom != f else { return }
         let list = reads.files
         let built = await Task.detached { () -> FullTree? in
-            guard let files = f.folder ?? list(d.toplevel, d.scope) else { return nil }
-            return FullTree(diff: d, nodes: folderTree(files: files, diff: d), changed: changedFolders(d))
+            guard let files = f.folder?.paths ?? list(d.toplevel, d.scope) else { return nil }
+            return FullTree(diff: d, nodes: folderTree(files: files, diff: d), changed: changedFolders(d),
+                            truncated: f.folder?.truncated == true)
         }.value
         guard !Task.isCancelled, fetched == f else { return }
         if let built { fullTree = built }

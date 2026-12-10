@@ -591,10 +591,28 @@ private func sections(_ dir: String) throws -> DiffTotal {
     try write(dir, "src/deep/b.swift", "2\n")
     try write(dir, ".env", "secret\n")
     try write(dir, ".cache/c", "3\n")
-    #expect(Set(folderFiles(at: dir)) == ["a.txt", "src/deep/b.swift"])
-    #expect(folderFiles(at: dir, limit: 1).count == 1)
+    #expect(Set(folderFiles(at: dir).paths) == ["a.txt", "src/deep/b.swift"])
+    #expect(!folderFiles(at: dir).truncated)
+    let one = folderFiles(at: dir, limit: 1)
+    #expect(one.paths.count == 1 && one.truncated)
     let d = plainFolderDiff(at: dir)
     #expect(d.toplevel == dir && d.committed == nil && d.uncommitted.files.isEmpty)
+}
+
+/// T132: node_modules past the limit pushed the source files out of the tree; the walk does not enter such folders.
+@Test func aFolderOutsideGitSkipsDependencyAndBuildFolders() throws {
+    let dir = try fixture(repo: false)
+    for heavy in ["node_modules/pkg", "build", "dist", "target", "DerivedData", "app/node_modules"] {
+        try FileManager.default.createDirectory(atPath: dir + "/" + heavy, withIntermediateDirectories: true)
+        for i in 0..<3 { try write(dir, "\(heavy)/f\(i).js", "x\n") }
+    }
+    try FileManager.default.createDirectory(atPath: dir + "/src", withIntermediateDirectories: true)
+    try write(dir, "src/main.ts", "1\n")
+    try write(dir, "app/index.ts", "2\n")
+    try write(dir, "src/build", "a script, not a folder\n")
+    let listed = folderFiles(at: dir, limit: 5)
+    #expect(Set(listed.paths) == ["src/main.ts", "app/index.ts", "src/build"])
+    #expect(!listed.truncated)
 }
 
 @Test func aFolderReachedThroughALinkListsItsFilesFromItself() throws {
@@ -602,5 +620,5 @@ private func sections(_ dir: String) throws -> DiffTotal {
     try write(dir, "a.txt", "1\n")
     let link = FileManager.default.temporaryDirectory.appending(path: "link-\(UUID().uuidString)").path
     try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: dir)
-    #expect(folderFiles(at: link) == ["a.txt"])
+    #expect(folderFiles(at: link).paths == ["a.txt"])
 }

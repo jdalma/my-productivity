@@ -242,3 +242,17 @@ private let docs = TreeLine(ChangeTreeNode(name: "docs", path: "docs", kind: .di
     s.pick(.file("b.swift", part: .committed))
     #expect(s.isExpanded(a), "unfolded by the user: stays open")
 }
+
+/// T132: a folder outside git that has more files than the walk reads says so in its tree; one read whole does not.
+@MainActor @Test func aFolderTreeCutAtTheLimitSaysSo() async {
+    for truncated in [true, false] {
+        let folder = FolderFiles(paths: ["src/a.ts"], truncated: truncated)
+        let s = ChangesState(reads: DiffReads(
+            diff: { w, _ in Loaded(workspace: w, result: .diff(plainFolderDiff(at: w)), candidates: [], folder: folder) },
+            files: { _, _ in nil }))
+        await s.load(workspace: "/w")
+        await s.loadFullTree()
+        #expect(s.fullTree?.nodes.map(\.name) == ["src"])
+        #expect(s.fullTree?.truncated == truncated)
+    }
+}

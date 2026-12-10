@@ -154,3 +154,49 @@ func personTagsAndCalloutsReadAtFourPointFive(_ name: NSAppearance.Name) {
     let text = contrast(over(resolve(Color(nsColor: .labelColor), name), callout), callout)
     #expect(text >= 4.5, "text \(name.rawValue): \(text)")
 }
+
+/// T118: the terminal's ANSI colors 1-15 on its background in each appearance. Black (0) is the background itself.
+/// The dark one is checked on #000000, what a capture of the terminal shows (T117 report), and on the text background.
+@Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+func everyTerminalColorReadsAtFourPointFive(_ name: NSAppearance.Name) {
+    let dark = name == .darkAqua
+    let text = resolve(Color(nsColor: .textBackgroundColor), name)
+    let backgrounds = dark ? [(0.0, 0.0, 0.0, 1.0), text] : [text]
+    for (i, hex) in TerminalPalette.hex(dark: dark).enumerated().dropFirst() {
+        let c: RGBA = (Double(hex >> 16 & 0xFF) / 255, Double(hex >> 8 & 0xFF) / 255, Double(hex & 0xFF) / 255, 1)
+        for bg in backgrounds { #expect(contrast(c, bg) >= 4.5, "ANSI \(i) \(name.rawValue): \(contrast(c, bg))") }
+    }
+}
+
+/// T119: the secondary text on the window, the text background and the detail's background in a dark capture
+/// (#242728, T117 report).
+@Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+func secondaryTextReadsAtFourPointFive(_ name: NSAppearance.Name) {
+    let detail: RGBA = (0x24 / 255.0, 0x27 / 255.0, 0x28 / 255.0, 1)
+    var backgrounds = [NSColor.windowBackgroundColor, .textBackgroundColor].map { resolve(Color(nsColor: $0), name) }
+    if name == .darkAqua { backgrounds.append(detail) }
+    for bg in backgrounds {
+        let c = contrast(over(resolve(TaskColor.secondaryText, name), bg), bg)
+        #expect(c >= 4.5, "\(name.rawValue): \(c)")
+    }
+}
+
+/// R118 M1: the secondary text on a selected row's accent, where SwiftUI raises the background's prominence.
+@Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+func secondaryTextReadsOnASelectedRow(_ name: NSAppearance.Name) {
+    let accent = resolve(Color(nsColor: .selectedContentBackgroundColor), name)
+    let c = contrast(over(resolve(SecondaryText.color(.increased), name), accent), accent)
+    #expect(c >= 4.5, "\(name.rawValue): \(c)")
+    #expect(SecondaryText.color(.standard) == TaskColor.secondaryText)
+}
+
+/// T127: each theme with a ground of its own, its text and ANSI colors 1-15 on its background.
+@Test(arguments: TerminalTheme.allCases.filter { $0.ground != nil })
+func everyTerminalThemeReadsAtFourPointFive(_ theme: TerminalTheme) {
+    func rgb(_ v: UInt32) -> RGBA { (Double(v >> 16 & 0xFF) / 255, Double(v >> 8 & 0xFF) / 255, Double(v & 0xFF) / 255, 1) }
+    let ground = theme.ground!
+    #expect(contrast(rgb(ground.text), rgb(ground.background)) >= 4.5, "\(theme) text")
+    for (i, c) in theme.palette(dark: true).enumerated().dropFirst() {
+        #expect(contrast(rgb(c), rgb(ground.background)) >= 4.5, "\(theme) ANSI \(i)")
+    }
+}

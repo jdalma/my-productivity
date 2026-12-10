@@ -36,7 +36,7 @@ struct CacheExpiredMark: View {
             if cacheExpired(cache, now: now) {
                 Image(systemName: "clock.badge.xmark")
                     .symbolRenderingMode(.palette)
-                    .foregroundStyle(TaskColor.secondaryText, Color.orange)
+                    .foregroundStyle(Color.orange, TaskColor.secondaryText)   // the symbol's first layer is its badge
                     .help(cacheTooltip(cache, now: now))
                     .accessibilityLabel(cacheTooltip(cache, now: now))
             }

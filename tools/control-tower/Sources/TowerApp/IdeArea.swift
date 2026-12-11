@@ -193,8 +193,19 @@ struct IdeArea: View {
         GeometryReader { geo in
             HStack(spacing: 0) {
                 mainColumn.frame(maxWidth: .infinity)
-                if layout.treeShown || state.searching != nil {
-                    let width = IdeLayout.treeWidth(layout.treeWidth, total: geo.size.width)
+                switch layout.side(total: geo.size.width, searching: state.searching != nil) {
+                case .folded:
+                    Divider()
+                    VStack {
+                        Button("트리 펴기", systemImage: "sidebar.right") { toggleTree() }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless)
+                            .help("변경된 파일·전체 폴더 트리 펴기")
+                            .padding(.top, 8)
+                        Spacer()
+                    }
+                    .frame(width: IdeLayout.foldedWidth)
+                    .background(.bar)
+                case .tree(let width):
                     DragLine(at: width) { change($0) { $0.treeWidth = $1 } }
                     Group {
                         // the search panel in the tree's place (T39); ⌘P or ⌘⇧F again starts it afresh in that mode
@@ -204,7 +215,8 @@ struct IdeArea: View {
                                 .id(mode)
                         } else {
                             DiffTreeSidebar(workspace: root, state: state.changes, pick: state.pick,
-                                            menu: { line in AnyView(IdeTreeMenu(line: line, state: state)) })
+                                            menu: { line in AnyView(IdeTreeMenu(line: line, state: state)) },
+                                            fold: toggleTree)
                                 .environment(\.workerWritten, state.workerWritten)
                         }
                     }
@@ -223,6 +235,8 @@ struct IdeArea: View {
             if let file = state.session?.comparing { IdeCompare(file: file) { state.session?.comparing = nil } }
         }
     }
+
+    private func toggleTree() { change(0) { l, _ in l.treeShown.toggle() } }
 
     private func change(_ value: Double, _ apply: (inout IdeLayout, Double) -> Void) {
         var layout = IdeLayout(stored: stored)
@@ -300,7 +314,7 @@ struct IdeArea: View {
                 .help("저장 (편집기 안에서 ⌘S)")
             Button("검색", systemImage: "magnifyingglass") { state.searching = state.searching == nil ? .files : nil }
                 .help("이 작업 트리에서 파일 이름으로 열기 (⌘P), 내용에서 찾기 (⌘⇧F)")
-            Button("트리", systemImage: "sidebar.right") { change(0) { l, _ in l.treeShown.toggle() } }
+            Button("트리", systemImage: "sidebar.right") { toggleTree() }
                 .help("폴더 트리 보이기/숨기기")
         }
         .labelStyle(.iconOnly)

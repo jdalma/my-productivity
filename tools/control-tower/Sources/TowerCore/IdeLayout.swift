@@ -10,6 +10,8 @@ public struct IdeLayout: Codable, Equatable, Sendable {
     public static let minTreeWidth = 160.0
     public static let maxTreeWidth = 480.0
     public static let minEditorWidth = 200.0
+    /// The strip a folded tree leaves at the right edge: wide enough for the button that unfolds it.
+    public static let foldedWidth = 28.0
 
     public var treeWidth = standardTreeWidth
     public var treeShown = true
@@ -26,6 +28,17 @@ public struct IdeLayout: Codable, Equatable, Sendable {
     /// The tree's width in an area `total` wide: within its bounds, and giving way to the editor's least width.
     public static func treeWidth(_ width: Double, total: Double) -> Double {
         max(0, min(min(max(width, minTreeWidth), maxTreeWidth), total - minEditorWidth))
+    }
+
+    public enum Side: Equatable, Sendable {
+        case tree(width: Double)
+        case folded
+    }
+
+    /// What the right of an area `total` wide shows: the tree (or the search panel in its place, which opens on a
+    /// folded tree too), or the folded strip.
+    public func side(total: Double, searching: Bool) -> Side {
+        treeShown || searching ? .tree(width: Self.treeWidth(treeWidth, total: total)) : .folded
     }
 }
 

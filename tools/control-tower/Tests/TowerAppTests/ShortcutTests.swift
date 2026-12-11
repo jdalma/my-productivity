@@ -10,7 +10,11 @@ import Testing
     #expect(Shortcut.editor.label == "⇧⌘E")
     #expect(Shortcut.openTaskBoard.label == "⇧⌘B")
     #expect(Shortcut.terminalSettings.label == "⌥⌘,")
-    #expect(Shortcut.lines.label == "⌥⌘1–9")
+    #expect(Shortcut.lines.label == "⌘1–9")
+    #expect(Shortcut.lines.keys.map(shortcutLabel) == (1...9).map { "⌘\($0)" })
+    // the task board window's view gave ⌘1 and ⌘2 to the sidebar's lines
+    #expect(Shortcut.panels.label == "⌥⌘1")
+    #expect(Shortcut.order.label == "⌥⌘2")
     #expect(Shortcut.escape.label == "⎋")
     #expect(Shortcut.groupUp.label == "⌥⌘↑")
     #expect(Shortcut.shortcutList.label == "⌥⌘/", "⌘/ is the editor's comment toggle, and the page gets it first")

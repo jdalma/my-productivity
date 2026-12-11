@@ -129,6 +129,8 @@ struct DiffTreeSidebar: View {
     var pick: ((TreeLine) -> Void)?
     /// The context menu of a line, or of the list where no line is (nil); no menu when nil, as in the diff window.
     var menu: ((TreeLine?) -> AnyView)?
+    /// Folds the tree away, from a button beside its picker; no button when nil, as in the diff window.
+    var fold: (() -> Void)?
 
     private struct FullTreeKey: Equatable {
         var mode: TreeMode
@@ -158,13 +160,20 @@ struct DiffTreeSidebar: View {
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            Picker("트리", selection: $state.treeMode) {
-                Text("변경된 파일").tag(TreeMode.changed)
-                Text("전체 폴더").tag(TreeMode.all)
+            HStack(spacing: 6) {
+                Picker("트리", selection: $state.treeMode) {
+                    Text("변경된 파일").tag(TreeMode.changed)
+                    Text("전체 폴더").tag(TreeMode.all)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .help("변경된 파일만, 또는 워크스페이스의 모든 파일(무시된 파일 제외)")
+                if let fold {
+                    Button("트리 접기", systemImage: "sidebar.right", action: fold)
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .help("트리를 접어 그 폭을 터미널과 편집기에 줍니다")
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .help("변경된 파일만, 또는 워크스페이스의 모든 파일(무시된 파일 제외)")
             .padding(.horizontal, 10).padding(.vertical, 6)
             .background(.bar)
         }

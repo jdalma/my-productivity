@@ -86,8 +86,9 @@ enum Shortcut: CaseIterable {
         case .editor: KeyboardShortcut("e", modifiers: [.command, .shift])
         case .quickOpen: KeyboardShortcut("p")
         case .findInFiles: KeyboardShortcut("f", modifiers: [.command, .shift])
-        case .panels: KeyboardShortcut("1")
-        case .order: KeyboardShortcut("2")
+        // ⌘1 and ⌘2 are the sidebar's lines (`line`); ⌥ beside them, as the task board's 묶음 keys have
+        case .panels: KeyboardShortcut("1", modifiers: [.command, .option])
+        case .order: KeyboardShortcut("2", modifiers: [.command, .option])
         case .groupUp: KeyboardShortcut(.upArrow, modifiers: [.command, .option])
         case .groupDown: KeyboardShortcut(.downArrow, modifiers: [.command, .option])
         case .groupLeft: KeyboardShortcut(.leftArrow, modifiers: [.command, .option])
@@ -100,9 +101,9 @@ enum Shortcut: CaseIterable {
         }
     }
 
-    /// The N-th of the sidebar's teams and single terminals, 1 to 9. ⌘⇧3, 4 and 5 are macOS's screenshots.
+    /// The N-th of the sidebar's teams and single terminals, 1 to 9.
     static func line(_ n: Int) -> KeyboardShortcut {
-        KeyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: [.command, .option])
+        KeyboardShortcut(KeyEquivalent(Character("\(n)")))
     }
 
     static func mode(_ m: TaskBoardMode) -> Shortcut { m == .panels ? .panels : .order }

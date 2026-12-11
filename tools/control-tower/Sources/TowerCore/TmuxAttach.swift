@@ -72,6 +72,15 @@ private func zoomArguments(_ t: AttachTarget) -> [String] {
     }
 }
 
+/// The zoom `t` asks for, as commands on their own: what a line picked again sends, its screen being shown already.
+public func zoomCommands(_ t: AttachTarget, tmux: [String] = towerTmux) -> [[String]] {
+    switch (t.zoom, t.pane) {
+    case (true, let pane?): [zoomPaneCommand(pane, tmux: tmux)]
+    case (false, _): [unzoomCommand("\(t.groupName):\(t.window)", tmux: tmux)]
+    default: []
+    }
+}
+
 /// Shows every pane of `window` again: undoes a zoom, and does nothing to a window that is not zoomed.
 public func unzoomCommand(_ window: String, tmux: [String] = towerTmux) -> [String] {
     tmux + ["if-shell", "-F", "-t", window, "#{window_zoomed_flag}", "resize-pane -Z -t \(window)"]
@@ -105,7 +114,8 @@ public func followCommands(from old: AttachTarget, to new: AttachTarget, tmux: [
     let window = new.window != old.window ? [tmux + ["select-window", "-t", "\(new.groupName):\(new.window)"]] : []
     switch (new.zoom, new.pane) {
     case (true, let pane?) where pane != old.pane || old.zoom != true: return window + [zoomPaneCommand(pane, tmux: tmux)]
-    case (false, _) where old.zoom != false: return window + [unzoomCommand("\(new.groupName):\(new.window)", tmux: tmux)]
+    case (false, _) where old.zoom != false || new.window != old.window:
+        return window + [unzoomCommand("\(new.groupName):\(new.window)", tmux: tmux)]
     default: return window + (new.pane.flatMap { $0 != old.pane ? [selectPaneCommand($0, tmux: tmux)] : nil } ?? [])
     }
 }

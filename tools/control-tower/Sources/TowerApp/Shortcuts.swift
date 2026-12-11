@@ -24,7 +24,7 @@ enum Shortcut: CaseIterable {
         case .fontReset: "기본 크기"
         case .openDiff: "변경 보기"
         case .openTaskBoard: "작업판 보기"
-        case .terminal: "터미널 (워커 화면: 팀 화면의 그 pane)"
+        case .terminal: "터미널"
         case .terminalFontBigger: "터미널 글자 크게"
         case .terminalFontSmaller: "터미널 글자 작게"
         case .terminalFontReset: "터미널 글자 기본 크기"

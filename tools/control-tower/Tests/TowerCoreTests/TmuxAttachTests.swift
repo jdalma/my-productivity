@@ -212,3 +212,21 @@ private func listPanes(_ names: [(String, String)], layout: String = teamLayout)
     #expect(activeWorkerName("%9", in: t) == nil, "a pane of no worker, my-team's monitor")
     #expect(activePaneCommand("ct-x:@5", tmux: tmux) == tmux + ["display-message", "-p", "-t", "ct-x:@5", "#{pane_id}"])
 }
+
+/// Two teams in one user session share a group: the other team's window shows every pane too.
+@Test func anotherTeamsScreenInTheSameGroupShowsEveryPaneToo() {
+    let a = AttachTarget(session: "s", window: "@1", pane: nil, othersAttached: false, zoom: false)
+    let b = AttachTarget(session: "s", window: "@2", pane: nil, othersAttached: false, zoom: false)
+    #expect(followCommands(from: a, to: b, tmux: ["tmux"])
+        == [["tmux", "select-window", "-t", "ct-s:@2"], unzoomCommand("ct-s:@2", tmux: ["tmux"])])
+}
+
+/// The line of the screen shown, picked again, asks for its zoom again: a pane zoomed with the mouse since is undone.
+@Test func aScreenAsksForItsZoomAgainWhenItsLineIsPickedAgain() {
+    let team = AttachTarget(session: "s", window: "@1", pane: nil, othersAttached: false, zoom: false)
+    let worker = AttachTarget(session: "s", window: "@1", pane: "%2", othersAttached: false, zoom: true)
+    let loose = AttachTarget(session: "solo", window: "@3", pane: nil, othersAttached: true)
+    #expect(zoomCommands(team, tmux: ["tmux"]) == [unzoomCommand("ct-s:@1", tmux: ["tmux"])])
+    #expect(zoomCommands(worker, tmux: ["tmux"]) == [zoomPaneCommand("%2", tmux: ["tmux"])])
+    #expect(zoomCommands(loose, tmux: ["tmux"]).isEmpty)
+}

@@ -20,6 +20,8 @@ final class AttachLink {
 struct AttachTerminal: View {
     let target: AttachTarget
     let link: AttachLink
+    /// Changes each time the shown screen's line is picked again: its zoom is asked for again.
+    var repick = 0
     var stored = TerminalLook.Stored()
 
     var body: some View {
@@ -39,7 +41,7 @@ struct AttachTerminal: View {
                 }
                 .padding(.vertical, 8)
             } else {
-                AttachRepresentable(target: target, look: stored.look, link: link)
+                AttachRepresentable(target: target, look: stored.look, link: link, repick: repick)
                     .overlay {
                         RoundedRectangle(cornerRadius: 4)
                             .strokeBorder(link.typing ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator),
@@ -54,6 +56,7 @@ private struct AttachRepresentable: NSViewRepresentable {
     let target: AttachTarget
     let look: TerminalLook
     let link: AttachLink
+    let repick: Int
 
     func makeCoordinator() -> AttachSession { AttachSession(link: link) }
 
@@ -68,6 +71,7 @@ private struct AttachRepresentable: NSViewRepresentable {
     func updateNSView(_ view: AttachTerminalView, context: Context) {
         if view.look != look { view.apply(look) }
         context.coordinator.update(in: view, target)
+        context.coordinator.reapply(repick)
     }
 
     static func dismantleNSView(_ view: AttachTerminalView, coordinator: AttachSession) { coordinator.stop(view) }
@@ -107,6 +111,17 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         view.zoomPane = { [weak self] n in self?.zoomPane(number: n) }
         running = true
         view.startProcess(executable: argv[0], args: Array(argv.dropFirst()), environment: Self.environment())
+    }
+
+    /// The `repick` of the last update: a new one sends the target's zoom again (`zoomCommands`), which a click in the
+    /// terminal or prefix+z may have changed since.
+    private var repick: Int?
+
+    func reapply(_ n: Int) {
+        defer { repick = n }
+        guard let last = repick, last != n, running, let target else { return }
+        let commands = zoomCommands(target)
+        if !commands.isEmpty { Task { try? await FocusRunner.run(commands, dryRun: attachDryRun()) } }
     }
 
     func update(in view: AttachTerminalView, _ new: AttachTarget) {

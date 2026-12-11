@@ -795,11 +795,12 @@ struct Screen: Hashable {
     init(_ row: RowID) { self.row = row }
 }
 
-/// What 터미널 and 편집기 (the head's buttons, the 보기 menu) act on.
-enum ViewSwitch: Equatable {
-    /// A screen with a terminal (a team's, a worker's, a single session's in tmux): its terminal in the editor's place,
-    /// shown or not as `IdeScreens` keeps it under this name.
-    case screen(String)
+/// What 터미널 and 편집기 (the head's buttons, the 보기 menu) act on: a screen with a terminal (a team's, a worker's, a
+/// single session's in tmux), its terminal in the editor's place, shown or not as `IdeScreens` keeps it under `screen`.
+struct ViewSwitch: Equatable {
+    let screen: String
+
+    static func screen(_ key: String) -> ViewSwitch { ViewSwitch(screen: key) }
 
     static func team(_ name: String) -> String { "team:" + name }
     static func pane(_ pane: String) -> String { "pane:" + pane }

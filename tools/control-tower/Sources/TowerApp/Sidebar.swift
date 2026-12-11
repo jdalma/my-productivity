@@ -806,6 +806,13 @@ enum ViewSwitch: Equatable {
     static func session(_ attach: AttachTarget) -> String { "tmux:\(attach.session):\(attach.window)" }
 }
 
+/// The row of the worker whose pane is `pane`, in `board` whole: not the sidebar's rows, which a search filters, and
+/// read when F1 to F12 picks the pane, so a worker added or started again since the screen was drawn is found.
+func workerRow(ofPane pane: String, in board: Board, home: String) -> RowID? {
+    sidebarModel(board: board, history: [], query: "", filter: .claude, historyLimit: 0, home: home).liveRows
+        .first { $0.teamName != nil && $0.session.tmux?.pane == pane }?.id
+}
+
 /// nil on a screen without a terminal: the dashboard, history, a session or a team not in tmux.
 func viewSwitch(for screen: Screen, board: Board, liveRows: [LiveRow]) -> ViewSwitch? {
     switch screen.row {

@@ -42,3 +42,11 @@ private func rows(_ b: Board) -> [LiveRow] {
     #expect(viewSwitch(for: Screen(.team("t")), board: b, liveRows: rows(b)) == nil)
     #expect(viewSwitch(for: Screen(.dashboard), board: b, liveRows: rows(b)) == nil)
 }
+
+/// F1 to F12 picks a pane; its worker is looked up in the board as it is now, whatever the sidebar's search hides.
+@Test func aPickedPaneIsItsWorkersRowInTheWholeBoard() throws {
+    let b = board(worker: session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-team-t", window: "@0", pane: "%1")))
+    let row = try #require(rows(b).first { $0.teamName == "t" })
+    #expect(workerRow(ofPane: "%1", in: b, home: "/Users/me") == row.id)
+    #expect(workerRow(ofPane: "%9", in: b, home: "/Users/me") == nil)
+}

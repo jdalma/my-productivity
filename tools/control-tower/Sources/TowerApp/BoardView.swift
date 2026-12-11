@@ -201,8 +201,8 @@ struct BoardView: View {
                        starting: tower.launches.teams, home: home,
                        taskBoards: tower.taskBoards, ide: ide, openTask: { openTaskBoard($0.team, task: $0.task) },
                        openBoard: { openTaskBoard($0) }, openPane: { pane in
-                           // F1 to F12 in a team's terminal: the worker of that pane
-                           if let row = model.liveRows.first(where: { $0.session.tmux?.pane == pane }) { go(Screen(row.id)) }
+                           // F1 to F12 in a team's terminal: the worker of that pane, in the board as it is now
+                           if let board = tower.board, let row = workerRow(ofPane: pane, in: board, home: home) { go(Screen(row)) }
                        },
                        dashboard: DashboardView(
                            usage: tower.usage,

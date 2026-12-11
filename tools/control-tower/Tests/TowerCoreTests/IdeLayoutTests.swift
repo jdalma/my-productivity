@@ -34,3 +34,14 @@ import Testing
     screens.show(editor: false, on: "team:x")
     #expect(!screens.showsEditor("team:x"))
 }
+
+@Test func aFoldedTreeLeavesAStripWithItsButtonAndTheSearchPanelStillOpens() {
+    var layout = IdeLayout()
+    layout.treeWidth = 300
+    #expect(layout.side(total: 1000, searching: false) == .tree(width: 300))
+    layout.treeShown = false
+    #expect(layout.side(total: 1000, searching: false) == .folded)
+    // ⌘P on a folded tree shows the search panel in the tree's place
+    #expect(layout.side(total: 1000, searching: true) == .tree(width: 300))
+    #expect(layout.side(total: 400, searching: true) == .tree(width: 400 - IdeLayout.minEditorWidth))
+}

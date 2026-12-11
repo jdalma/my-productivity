@@ -207,7 +207,7 @@ struct BoardView: View {
             .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 520)
         } detail: {
             DetailView(board: board, model: model, history: tower.history, selection: selection,
-                       shownWorker: nav.current.worker, home: home,
+                       shownWorker: nav.current.worker, starting: tower.launches.teams, home: home,
                        taskBoards: tower.taskBoards, ide: ide, openTask: { openTaskBoard($0.team, task: $0.task) },
                        openBoard: { openTaskBoard($0) }, openTeam: { showTerminal(of: $0, on: $1) },
                        dashboard: DashboardView(
@@ -741,6 +741,8 @@ private struct DetailView: View {
     let history: [HistorySession]
     let selection: RowID
     let shownWorker: RowID?
+    /// Teams 팀 실행 has started and the board does not see run yet.
+    let starting: [String]
     let home: String
     let taskBoards: [String: TaskBoardState]
     let ide: IdeState
@@ -776,7 +778,7 @@ private struct DetailView: View {
     }
 
     private var gone: some View {
-        Text(goneReason(selection) ?? "세션을 선택하세요").foregroundStyle(.secondaryText)
+        Text(goneReason(selection, starting: starting) ?? "세션을 선택하세요").foregroundStyle(.secondaryText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

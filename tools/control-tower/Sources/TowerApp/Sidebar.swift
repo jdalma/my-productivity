@@ -15,10 +15,12 @@ enum RowID: Hashable {
     case history(String)
 }
 
-/// Why a picked live row or team has no detail any more; nil for a row that only scrolled out of the board.
+/// Why a picked live row or team has no detail any more, or not yet (a team in `starting`); nil for a row that only
+/// scrolled out of the board.
 /// A row id of a tmux pane is `pane:<session>:<pane>#<pid>` (`Session.rowID`).
-func goneReason(_ id: RowID) -> String? {
+func goneReason(_ id: RowID, starting: [String] = []) -> String? {
     switch id {
+    case .team(let name) where starting.contains(name): "팀 \(name)을(를) 띄우는 중입니다. 뜨면 여기에 터미널이 보입니다."
     case .live(let row) where row.hasPrefix("pane:"):
         "고른 세션이 더 이상 실행 중이 아닙니다. tmux pane이 닫혔거나 워커가 내려갔습니다."
     case .team(let name): "팀 \(name)이(가) 더 이상 실행 중이 아닙니다."

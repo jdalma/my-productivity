@@ -228,8 +228,9 @@ final class Tower {
         run("새 팀 터미널을 열지 못함", [planTerminal(in: homeDirectory(), commandLine: shellCommandLine(command))])
     }
 
-    /// Opens a terminal that starts one run of a stopped team again, each claude worker resuming its last session.
+    /// Starts one run of a stopped team again, each claude worker resuming its last session.
     func resumeTeam(_ teamRun: TeamRun) {
+        if isRunning(teamRun.team) { return showTeam(teamRun.team) }
         guard launches.begin(teamRun.team, at: Date()) else { return }
         guard let resumed = resumeConfig(for: teamRun, history: history),
               let data = try? JSONSerialization.data(withJSONObject: resumed.config,
@@ -242,22 +243,40 @@ final class Tower {
             show(problem.failure)
             if problem.stops { return launches.cancel(teamRun.team) }
         }
-        let command = resumeTeamCommand(team: teamRun.team, config: String(decoding: data, as: UTF8.self),
-                                        path: "\(teamsDir)/\(teamRun.team).resume.json", myTeam: myTeamBin, tmux: towerTmuxBin)
-        run("팀을 이어서 띄우지 못함", [planTerminal(in: teamsDir, commandLine: shellCommandLine(command))]) { [weak self] in
-            self?.launches.cancel(teamRun.team)
+        let path = "\(teamsDir)/\(teamRun.team).resume.json"
+        do { try writeTeamConfig(data, to: path) } catch {
+            launches.cancel(teamRun.team)
+            return show(teamStartFailure(team: teamRun.team, error))
         }
+        startTeam(teamRun.team, config: path)
     }
 
     /// 팀 실행: a team with a stopped run in the history comes back as that run, each worker resuming its last
-    /// conversation; one with none starts from `config` with `--continue` (T208). Either way a terminal attaches to it.
+    /// conversation; one with none starts from `config` with `--continue` (T208). Either way it starts in the background,
+    /// with no terminal window, and its screen opens; a team that already runs only has its screen opened.
     func launchTeam(_ config: TeamConfig) {
         guard historyRead else { return }
         if case .resume(let run) = launchPlan(config, last: lastRuns(history)) { return resumeTeam(run) }
+        if isRunning(config.team) { return showTeam(config.team) }
         guard launches.begin(config.team, at: Date()) else { return }
-        let command = launchTeamCommand(team: config.team, path: config.path, myTeam: myTeamBin, tmux: towerTmuxBin)
-        run("“\(config.team)” 팀을 띄우지 못함", [planTerminal(in: teamsDir, commandLine: shellCommandLine(command))]) { [weak self] in
-            self?.launches.cancel(config.team)
+        startTeam(config.team, config: config.path)
+    }
+
+    private func isRunning(_ team: String) -> Bool { board.map { runningTeams($0).contains(team) } ?? false }
+
+    private func showTeam(_ team: String) { boardSelectRequest = .team(team) }
+
+    /// `my-team start --detached` in the background; the sidebar shows the team as starting meanwhile (`launches`).
+    private func startTeam(_ team: String, config: String) {
+        Task {
+            do {
+                try await FocusRunner.run([teamStartArgv(config: config, myTeam: myTeamBin)], env: myTeamEnvironment(),
+                                          timeout: teamStartTimeout)
+                showTeam(team)
+            } catch {
+                launches.cancel(team)
+                show(teamStartFailure(team: team, error))
+            }
         }
     }
 

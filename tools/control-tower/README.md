@@ -2,7 +2,7 @@
 
 One view of every my-team worker and every Claude Code / Codex session on this Mac: who is waiting for you, for how long, and a click to jump to that tmux pane.
 
-Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a new Ghostty window runs `claude --resume <id>` or `codex resume <id>` in that session's directory); starting a team in a new Ghostty window (팀 실행, 새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; and saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it. It never types into a pane, never closes a single session, and never reads a my-team mailbox in a way that consumes it.
+Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a new Ghostty window runs `claude --resume <id>` or `codex resume <id>` in that session's directory); starting a team in the background (팀 실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; and saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it. It never types into a pane, never closes a single session, and never reads a my-team mailbox in a way that consumes it.
 
 A Swift package for macOS 14+. `TowerCore` collects and judges, `TowerApp` is the menu bar app, and `tower-cli` prints the same data for scripts.
 
@@ -97,12 +97,14 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   has been read once after launch, so a stopped team is never started without its conversations. The tooltip has the file, the time relative to now
   and what picking it does. Other `.json` files
   are listed disabled under 읽지 못한 파일 with the reason (JSON 아님, team_name 없음, workers 없음, 읽기 권한 없음).
-  Then 새 팀 만들기… and ~/teams 폴더 열기. Picking a team opens a new Ghostty window and attaches to the team's tmux
-  session; a team that already runs is only attached. A team with a stopped run in the history comes back as that
+  Then 새 팀 만들기… and ~/teams 폴더 열기. Picking a team starts it in the background with `--detached`, no terminal
+  window, and opens its screen, whose terminal attaches to the team's tmux session; a team that already runs only has
+  its screen opened. A team with a stopped run in the history comes back as that
   run, each claude worker resuming its last conversation (`--resume <id>` in a `~/teams/<team>.resume.json` the
-  board writes, then `my-team start --continue`); a team with none runs `my-team start --continue --config <file>`
-  (no previous state: a new team). The config in `~/teams` is never written. Until
-  the board sees the team run, a `띄우는 중` line holds its place at the top of the running teams.
+  board writes, then `my-team start --continue --detached`); a team with none runs
+  `my-team start --continue --config <file> --detached` (no previous state: a new team). The config in `~/teams` is
+  never written. Until the board sees the team run, a `띄우는 중` line holds its place at the top of the running teams;
+  a start that fails or runs past 120 seconds shows an alert with my-team's last stderr line.
 - 기록 (history): the ended Claude Code or Codex sessions outside any team, newest first, Claude or Codex picked
   above the list. A team's workers are not listed there: 팀 실행 starts a stopped team again.
 - Worker line: under an unfolded team, each worker's state icon, name, folder (when it is not the name) and time in

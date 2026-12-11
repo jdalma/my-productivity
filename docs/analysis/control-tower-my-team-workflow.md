@@ -72,20 +72,17 @@ control-tower의 '새 팀 만들기'는 직접 start하지 않는다. Ghostty에
 sequenceDiagram
   actor U as 사용자
   participant CT as control-tower
-  participant SH as Ghostty /bin/sh
   participant CLI as my-team
   participant FS as state_root + ~/teams
   participant W as 새 워커 대화
   U->>CT: 팀 실행 메뉴에서 팀 선택
   CT->>CT: lastRuns(history) 로 resume 또는 start 결정
-  CT->>SH: resumeTeamCommand 또는 launchTeamCommand
-  SH->>CLI: status --team T --json (team_alive)
-  SH->>FS: ~/teams/T.resume.json 쓰기 (resume 경로만)
-  SH->>CLI: start --continue --config 파일
+  CT->>CT: 보드에서 이미 실행 중이면 팀 화면만 연다
+  CT->>FS: ~/teams/T.resume.json 쓰기 (resume 경로만)
+  CT->>CLI: start --continue --config 파일 --detached (뒤에서, 터미널 창 없이)
   CLI->>FS: manifest.started_at 읽기, handoff 묶음 탐색
   CLI->>W: recoverNotice (board-status open, handoff, mailbox-list)
-  SH->>CLI: status --team T --json (session)
-  SH->>SH: exec tmux attach -t session
+  CT->>CT: 팀 화면을 열고, 그 터미널이 팀의 tmux 세션에 붙는다
 ```
 
 | 단계 | 쓰는 쪽 | 읽는 쪽 |

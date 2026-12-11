@@ -146,8 +146,8 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   its lines then scroll inside it with `↓ n개 더` at the bottom, and its head says 높이 고정. Double-click the edge or
   the tag to fit the lines again. ⌘Z takes back each move; 기본 배치로 되돌리기 (View › 묶음, the head's menu, or
   ↺ 배치 되돌리기 at the top) resets order, tops and heights but keeps the folds.
-  The toolbar's first control switches the list between 상태별 (the panels) and 순서 (View › 상태별로 보기 ⌘1,
-  순서로 보기 ⌘2; kept per team). 순서 shows each goal of the team (`my-team api goal-order`: the `## 순서` of its
+  The toolbar's first control switches the list between 상태별 (the panels) and 순서 (View › 상태별로 보기 ⌥⌘1,
+  순서로 보기 ⌥⌘2; kept per team). 순서 shows each goal of the team (`my-team api goal-order`: the `## 순서` of its
   goal files) as a section, the goals with a task to start first and the ones all done last and folded. A goal's
   head counts its tasks: `지금 시작 가능 N`, else `진행 중 N`; the tasks stopped for the user's decision are never in
   `진행 중 N` but beside it in pink, `결정 기다리는 작업 N`, which is all the head says when no other task is going on. A goal's

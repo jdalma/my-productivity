@@ -84,7 +84,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     var outside = session("%1")
     outside.tmux = nil
     let t = team([outside, session("%2", window: "@8"), session("%3", window: "@8")], attached: false)
-    #expect(attachTarget(team: t) == AttachTarget(session: "my-team-x", window: "@8", pane: nil, othersAttached: false))
+    #expect(attachTarget(team: t) == AttachTarget(session: "my-team-x", window: "@8", pane: nil, othersAttached: false, zoom: false))
     #expect(attachTarget(team: team([outside])) == nil)
     #expect(attachTarget(team: team([])) == nil)
 }
@@ -92,7 +92,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 @Test func aWorkerRowNamesItsOwnPaneAndTheTeamsClients() throws {
     let w = session("%3", window: "@8")
     #expect(attachTarget(worker: w, team: team([w], attached: true))
-        == AttachTarget(session: "my-team-x", window: "@8", pane: "%3", othersAttached: true))
+        == AttachTarget(session: "my-team-x", window: "@8", pane: "%3", othersAttached: true, zoom: true))
     var outside = w
     outside.tmux = nil
     #expect(attachTarget(worker: outside, team: team([w])) == nil)
@@ -169,21 +169,6 @@ private func listPanes(_ names: [(String, String)], layout: String = teamLayout)
     ])
 }
 
-@Test func theTeamScreenOpenedForAWorkerShowsThatWorkersWindowAndPane() {
-    let first = session("%6", window: "@0"), other = session("%7", window: "@1")
-    let t = team([first, other])
-    #expect(teamAttachTarget(team: t, showing: other)
-        == AttachTarget(session: "my-team-x", window: "@1", pane: "%7", othersAttached: true))
-    #expect(teamAttachTarget(team: t, showing: nil) == attachTarget(team: t))
-}
-
-@Test func aWorkerOutsideTmuxLeavesTheTeamScreenAsItIs() {
-    var w = session("%7", window: "@1")
-    w.tmux = nil
-    let t = team([session("%6", window: "@0"), w])
-    #expect(teamAttachTarget(team: t, showing: w) == attachTarget(team: t))
-}
-
 @Test func tmux38sLayoutIsJSONAndReadsInTheSameOrder() {
     // tmux 3.8's window_layout, zoomed on %0: the layout the window goes back to, as the older text form keeps it
     let json = #"{"V":2,"L":{"t":"h","w":120,"h":40,"x":0,"y":0,"c":[{"t":"p","w":60,"h":40,"x":0,"y":0,"a":true,"i":0,"I":"%0"},"#
@@ -192,6 +177,33 @@ private func listPanes(_ names: [(String, String)], layout: String = teamLayout)
     #expect(panesInReadingOrder(layout: json) == ["%0", "%1", "%2"])
     #expect(numberedPanes(["%0\t\t\(json)", "%1\tw1\t\(json)", "%2\tw2\t\(json)"].joined(separator: "\n")) == ["%1", "%2"])
     #expect(panesInReadingOrder(layout: "{not json").isEmpty)
+}
+
+@Test func aWorkerShowsItsPaneZoomedAndTheTeamItsWholeWindow() throws {
+    let w = session("%7", window: "@5")
+    let t = team([session("%6"), w])
+    let worker = try #require(attachTarget(worker: w, team: t))
+    #expect(worker.zoom == true)
+    #expect(attachCommand(worker, tmux: tmux).suffix(12) == [";", "select-pane", "-t", "%7", ";",
+        "if-shell", "-F", "-t", "%7", "#{window_zoomed_flag}", "", "resize-pane -Z -t %7"])
+    let whole = try #require(attachTarget(team: t))
+    #expect(whole.zoom == false)
+    #expect(attachCommand(whole, tmux: tmux).suffix(7) == [";", "if-shell", "-F", "-t", "ct-my-team-x:@5", "#{window_zoomed_flag}",
+                                                         "resize-pane -Z -t ct-my-team-x:@5"])
+    let solo = try #require(attachTarget(loose: session("%3", window: "@2", in: "solo")))
+    #expect(solo.zoom == nil)
+    #expect(!attachCommand(solo, tmux: tmux).contains("#{window_zoomed_flag}"), "a single session's zoom is the user's")
+}
+
+@Test func movingBetweenAWorkerAndItsTeamZoomsAndUnzooms() {
+    let team = AttachTarget(session: "s", window: "@1", pane: nil, othersAttached: false, zoom: false)
+    let a = AttachTarget(session: "s", window: "@1", pane: "%1", othersAttached: false, zoom: true)
+    let b = AttachTarget(session: "s", window: "@1", pane: "%2", othersAttached: false, zoom: true)
+    #expect(followCommands(from: team, to: a, tmux: ["tmux"]) == [zoomPaneCommand("%1", tmux: ["tmux"])])
+    #expect(followCommands(from: a, to: b, tmux: ["tmux"]) == [zoomPaneCommand("%2", tmux: ["tmux"])])
+    #expect(followCommands(from: b, to: team, tmux: ["tmux"]) == [unzoomCommand("ct-s:@1", tmux: ["tmux"])])
+    #expect(unzoomCommand("ct-s:@1", tmux: ["tmux"]) == ["tmux", "if-shell", "-F", "-t", "ct-s:@1", "#{window_zoomed_flag}",
+                                                         "resize-pane -Z -t ct-s:@1"])
 }
 
 @Test func theTeamScreenNamesTheWorkerWhosePaneIsActive() {

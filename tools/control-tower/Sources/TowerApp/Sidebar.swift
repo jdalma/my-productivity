@@ -791,24 +791,18 @@ func decisionsToNotify(seen: inout SeenDecisions, next: [String: TaskBoardStatus
 /// One place the board shows: a sidebar row. Task boards are windows of their own (T86), never a screen here.
 struct Screen: Hashable {
     var row: RowID
-    /// A team screen opened from a worker's "터미널에서 보기": the worker its terminal shows.
-    var worker: RowID?
 
-    init(_ row: RowID, worker: RowID? = nil) {
-        self.row = row
-        self.worker = worker
-    }
+    init(_ row: RowID) { self.row = row }
 }
 
 /// What 터미널 and 편집기 (the head's buttons, the 보기 menu) act on.
 enum ViewSwitch: Equatable {
-    /// A team's screen or a single session's in tmux: its terminal in the editor's place, shown or not as `IdeScreens`
-    /// keeps it under this name.
+    /// A screen with a terminal (a team's, a worker's, a single session's in tmux): its terminal in the editor's place,
+    /// shown or not as `IdeScreens` keeps it under this name.
     case screen(String)
-    /// A worker's screen, the editor: its terminal is its team's screen on its pane.
-    case worker(team: String, worker: RowID)
 
     static func team(_ name: String) -> String { "team:" + name }
+    static func pane(_ pane: String) -> String { "pane:" + pane }
     static func session(_ attach: AttachTarget) -> String { "tmux:\(attach.session):\(attach.window)" }
 }
 
@@ -817,12 +811,11 @@ func viewSwitch(for screen: Screen, board: Board, liveRows: [LiveRow]) -> ViewSw
     switch screen.row {
     case .team(let name):
         guard let team = board.teams.first(where: { $0.name == name }) else { return nil }
-        let worker = screen.worker.flatMap { id in liveRows.first { $0.id == id }?.session }
-        return teamAttachTarget(team: team, showing: worker).map { _ in .screen(ViewSwitch.team(name)) }
+        return attachTarget(team: team).map { _ in .screen(ViewSwitch.team(name)) }
     case .live:
         guard let row = liveRows.first(where: { $0.id == screen.row }) else { return nil }
         if let team = row.teamName.flatMap({ n in board.teams.first { $0.name == n } }) {
-            return attachTarget(worker: row.session, team: team).map { _ in .worker(team: team.name, worker: row.id) }
+            return attachTarget(worker: row.session, team: team).flatMap(\.pane).map { .screen(ViewSwitch.pane($0)) }
         }
         return attachTarget(loose: row.session).map { .screen(ViewSwitch.session($0)) }
     case .dashboard, .history:

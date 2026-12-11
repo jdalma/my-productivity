@@ -311,3 +311,21 @@ func aPaneChosenOutsideTheAppIsNotZoomed() throws {
         #expect(try zoomed(server) == "0 %0")
     }
 }
+
+@Test(.enabled(if: realTmux != nil))
+func aWorkersScreenZoomsItsPaneAndTheTeamsScreenShowsEveryPane() throws {
+    try withServer { server in
+        var worker = team
+        worker.pane = "%1"
+        worker.zoom = true
+        let pty = try Pty(attachCommand(worker, tmux: server.tmux), cols: 120, rows: 40)
+        try eventually("%1 is zoomed") { try zoomed(server) == "1 %1" }
+        pty.end()
+        try eventually("the client is gone") { server.clients().isEmpty }
+        var whole = team
+        whole.zoom = false
+        let again = try Pty(attachCommand(whole, tmux: server.tmux), cols: 120, rows: 40)
+        defer { again.end() }
+        try eventually("every pane shows") { try zoomed(server) == "0 %1" }
+    }
+}

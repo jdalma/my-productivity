@@ -9,6 +9,8 @@ final class AttachLink {
     var gone: String?
     /// The terminal has the keyboard: what the user types goes to tmux.
     var typing = false
+    /// The pane F1 to F12 just picked, which the board then shows as its worker's screen.
+    @ObservationIgnored var picked: ((String) -> Void)?
 }
 
 /// A tmux window in the detail, filling the height under its head: a tmux client of the app's own, in a session
@@ -126,10 +128,12 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
     func zoomPane(number n: Int) {
         guard running, let t = target else { return }
         let window = "\(t.groupName):\(t.window)"
+        let link = link
         Task.detached {
             let panes = readNumberedPanes(window: window)
             guard n < panes.count else { return }
             try? await FocusRunner.run([zoomPaneCommand(panes[n])], dryRun: attachDryRun())
+            await MainActor.run { link.picked?(panes[n]) }
         }
     }
 

@@ -29,10 +29,11 @@ private func rows(_ b: Board) -> [LiveRow] {
     #expect(viewSwitch(for: Screen(soloRow.id), board: b, liveRows: rows(b)) == .screen("tmux:solo:@2"))
 }
 
-@Test func aWorkersTerminalIsItsTeamsScreenOnItsPane() throws {
+/// A worker's screen is its own terminal, its pane zoomed in the team's window, with the editor in its place on a file.
+@Test func aWorkersScreenSwitchesItsOwnPane() throws {
     let b = board(worker: session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-team-t", window: "@0", pane: "%1")))
     let row = try #require(rows(b).first { $0.teamName == "t" })
-    #expect(viewSwitch(for: Screen(row.id), board: b, liveRows: rows(b)) == .worker(team: "t", worker: row.id))
+    #expect(viewSwitch(for: Screen(row.id), board: b, liveRows: rows(b)) == .screen("pane:%1"))
 }
 
 @Test func aScreenWithoutATerminalHasNothingToSwitch() throws {

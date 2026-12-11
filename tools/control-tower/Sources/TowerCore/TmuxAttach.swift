@@ -62,6 +62,23 @@ public func selectPaneCommand(_ pane: String, tmux: [String] = towerTmux) -> [St
     tmux + ["select-pane", "-t", pane]
 }
 
+/// The active pane of `window` (the app's grouped session's `ct-<session>:@N`), which F1 to F12, a click and a worker's
+/// line change.
+public func activePaneCommand(_ window: String, tmux: [String] = towerTmux) -> [String] {
+    tmux + ["display-message", "-p", "-t", window, "#{pane_id}"]
+}
+
+/// Reads the active pane of `window`; nil when tmux does not answer.
+public func readActivePane(_ window: String, tmux: [String] = towerTmux) -> String? {
+    guard let r = try? runCommand(activePaneCommand(window, tmux: tmux), timeout: 5), r.status == 0 else { return nil }
+    return r.stdout.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+}
+
+/// The worker of `team` whose pane is `pane`; nil for one of no worker (my-team's monitor).
+public func activeWorkerName(_ pane: String, in team: Team) -> String? {
+    team.workers.first { $0.session.tmux?.pane == pane || $0.paneId == pane }?.workerName
+}
+
 /// The team screen's terminal; opened for a worker in tmux ("터미널에서 보기"), that worker's window with its pane active,
 /// which may be another window than the team's first.
 public func teamAttachTarget(team: Team, showing worker: Session?) -> AttachTarget? {

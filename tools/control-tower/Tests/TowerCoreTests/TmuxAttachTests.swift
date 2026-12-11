@@ -193,3 +193,10 @@ private func listPanes(_ names: [(String, String)], layout: String = teamLayout)
     #expect(numberedPanes(["%0\t\t\(json)", "%1\tw1\t\(json)", "%2\tw2\t\(json)"].joined(separator: "\n")) == ["%1", "%2"])
     #expect(panesInReadingOrder(layout: "{not json").isEmpty)
 }
+
+@Test func theTeamScreenNamesTheWorkerWhosePaneIsActive() {
+    let t = team([session("%6"), session("%7")])
+    #expect(activeWorkerName("%7", in: t) == "w")
+    #expect(activeWorkerName("%9", in: t) == nil, "a pane of no worker, my-team's monitor")
+    #expect(activePaneCommand("ct-x:@5", tmux: tmux) == tmux + ["display-message", "-p", "-t", "ct-x:@5", "#{pane_id}"])
+}

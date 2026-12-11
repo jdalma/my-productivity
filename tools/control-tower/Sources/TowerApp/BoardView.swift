@@ -791,6 +791,7 @@ private struct DetailView: View {
                 Text(team.name).scaledFont(.title2, weight: .bold).lineLimit(1)
                 Pill(text: "my-team")
                 Text("워커 \(team.workers.count)").scaledFont(.caption1).foregroundStyle(.secondaryText)
+                if let target { ActiveWorkerLabel(team: team, window: "\(target.groupName):\(target.window)") }
                 Spacer(minLength: 8)
                 if target != nil { TerminalEditorSwitch(state: ide, screen: screen) }
                 if team.hasTaskBoard {
@@ -929,6 +930,32 @@ private struct DetailView: View {
                     .padding(16)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+            }
+        }
+    }
+}
+
+/// The worker whose pane is active in the team's terminal, read every second: F1 to F12, a click and a worker's line
+/// change it inside tmux, where nothing tells the app. Nothing under a dry run with no test tmux socket, which would
+/// read the user's server.
+private struct ActiveWorkerLabel: View {
+    let team: Team
+    let window: String
+    @State private var pane: String?
+
+    var body: some View {
+        Group {
+            if let name = pane.flatMap({ activeWorkerName($0, in: team) }) {
+                Label(name, systemImage: "person.fill").scaledFont(.callout, weight: .semibold)
+                    .help("팀 터미널에서 지금 고른 워커입니다")
+            }
+        }
+        .task(id: window) {
+            guard attachDryRun() == nil else { return }
+            while !Task.isCancelled {
+                let w = window
+                pane = await Task.detached { readActivePane(w) }.value
+                try? await Task.sleep(for: .seconds(1))
             }
         }
     }

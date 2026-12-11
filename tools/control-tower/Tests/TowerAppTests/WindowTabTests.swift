@@ -26,7 +26,7 @@ import Testing
     #expect(board.tabGroup?.windows.contains(second) != true)
 }
 
-@MainActor @Test func theFirstWindowOfAKindAndOneAlreadyInAGroupStayAsTheyAre() {
+@MainActor @Test func theFirstWindowOfAKindStaysAlone() {
     let only = window(.diff)
     defer { only.close() }
     only.orderFront(nil)

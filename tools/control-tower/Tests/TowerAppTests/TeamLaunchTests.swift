@@ -126,7 +126,6 @@ private func session(_ id: String, team: String?, worker: String, at: String, ag
     #expect(teamConfigPath(named: "none", in: dir) == nil)
 }
 
-
 @Test func aTeamWithoutAConfigStartsFromItsLastManifest() throws {
     let root = NSTemporaryDirectory() + "launch-\(UUID().uuidString)"
     let teams = "\(root)/teams", state = "\(root)/sessions"
@@ -229,8 +228,6 @@ private final class Stubs {
 
     deinit { try? FileManager.default.removeItem(atPath: dir) }
 }
-
-
 
 @Test func aNewTeamTerminalMakesTheTeamsFolderAndStartsThere() throws {
     let stubs = try Stubs(status: "")
@@ -368,9 +365,6 @@ private final class Stubs {
     #expect(shutdownFailure(team: "shop", silent).reason.hasPrefix("my-team이 2로 끝났습니다.\n"))
     #expect(shutdownMessage(workers: 4).hasPrefix("워커 4개와 tmux 세션이 바로 끝나고"))
 }
-
-
-
 
 @Test func shutdownIsOneArgvPerArgumentAndRunsAsIs() {
     let team = #"a b'"c"#

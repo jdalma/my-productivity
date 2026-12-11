@@ -944,7 +944,8 @@ private struct ActiveWorkerLabel: View {
     @State private var pane: String?
 
     var body: some View {
-        Group {
+        // a stack, not a Group: an empty Group is no view, and its task would never start the first read
+        HStack(spacing: 0) {
             if let name = pane.flatMap({ activeWorkerName($0, in: team) }) {
                 Label(name, systemImage: "person.fill").scaledFont(.callout, weight: .semibold)
                     .help("팀 터미널에서 지금 고른 워커입니다")

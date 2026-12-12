@@ -48,6 +48,8 @@ struct RawTeam {
     var group: String? = nil
     var hasTaskBoard = false
     var workers: [RawWorker]
+    /// Why its manifest did not read; the team is then only a name for the board's error.
+    var unreadable: String? = nil
 }
 
 struct RawWorker {
@@ -65,6 +67,8 @@ struct RawWorker {
     var unread: Int
     var sentPending: Int
     var oldestPendingAt: String?
+    /// Why its mailbox did not read; `unread` and `sentPending` are then 0 and mean nothing.
+    var mailboxError: String? = nil
 }
 
 /// The my-team-owned part of a Team; collect adds the process-level Session fields.
@@ -126,7 +130,8 @@ func loadTeams(base: String = stateRootBase(), panes: [Pane]) throws -> [RawTeam
                 return teamStatus(try decoder.decode(Manifest.self, from: data), panes: panes)
             } catch {
                 warn("skip \(name): \(error)")
-                return nil
+                return RawTeam(teamName: name, session: "", startedAt: nil, teamAlive: false, workers: [],
+                               unreadable: "manifest.json: \(error)")
             }
         }
 }
@@ -164,7 +169,8 @@ func teamStatus(_ m: Manifest, panes: [Pane]) -> RawTeam {
                 do {
                     (r.unread, r.sentPending, r.oldestPendingAt) = try mailCounts(data, path: mailbox)
                 } catch {
-                    r.reason = r.reason ?? "mailbox unreadable: \(error)"
+                    warn("\(m.teamName)/\(w.name) mailbox: \(error)")
+                    r.mailboxError = "\(error)"
                 }
             }
             return r

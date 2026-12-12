@@ -13,21 +13,27 @@ private func landing() throws -> TaskBoardLanding {
     return try decoder.decode(TaskBoardLanding.self, from: Data(json.utf8))
 }
 
-@MainActor @Test func aSecondPressWhileARunGoesRunsNothing() async throws {
+@MainActor @Test(.timeLimit(.minutes(3))) func aSecondPressWhileARunGoesRunsNothing() async throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: "tower-detail-\(UUID().uuidString)").path
     let format = dir + "/home/.claude/skills/into/formats/design-doc.md"
     try FileManager.default.createDirectory(atPath: (format as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
     try Data("FORMAT".utf8).write(to: URL(fileURLWithPath: format))
     let calls = OSAllocatedUnfairLock(initialState: 0)
+    // the first run holds until the second press has come back, however slow the main actor is
+    let gate = DispatchSemaphore(value: 0)
     let runs = ReportDetails(run: { _ in
         calls.withLock { $0 += 1 }
-        Thread.sleep(forTimeInterval: 0.3)
+        _ = gate.wait(timeout: .now() + 60)  // a second run that should not have started fails the test, not hangs it
         return .failure(UsageAdviceFailure(reason: "limit"))
     }, base: dir + "/teams", home: dir + "/home")
     let l = try landing()
     async let first: Void = runs.convert(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
-    async let second: Void = runs.convert(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
-    _ = await (first, second)
+    let deadline = Date().addingTimeInterval(60)
+    while runs.running.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }  // the first run holds the key
+    #expect(!runs.running.isEmpty)
+    await runs.convert(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
+    gate.signal()
+    await first
     #expect(calls.withLock { $0 } == 1)
     #expect(runs.failures[ReportDetails.key("t", "T9#1", .full)] == "limit")
     #expect(runs.running.isEmpty)
@@ -39,14 +45,22 @@ private func landing() throws -> TaskBoardLanding {
     try FileManager.default.createDirectory(atPath: (format as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
     try Data("FORMAT".utf8).write(to: URL(fileURLWithPath: format))
     let calls = OSAllocatedUnfairLock(initialState: 0)
+    // both runs hold until both are going: one team's run does not keep the other's from starting
+    let gate = DispatchSemaphore(value: 0)
     let runs = ReportDetails(run: { _ in
         calls.withLock { $0 += 1 }
-        Thread.sleep(forTimeInterval: 0.3)
+        _ = gate.wait(timeout: .now() + 60)
         return .success("긴 글")
     }, base: dir + "/teams", home: dir + "/home")
     let l = try landing()
     async let a: Void = runs.convert(team: "a", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
     async let b: Void = runs.convert(team: "b", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
+    // 60 s: early in the whole run the two runs wait for threads the other tests hold (IdeStateTests `until`)
+    let deadline = Date().addingTimeInterval(60)
+    while calls.withLock({ $0 }) < 2, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(runs.running.count == 2)
+    gate.signal()
+    gate.signal()
     _ = await (a, b)
     #expect(calls.withLock { $0 } == 2)
     #expect(runs.kept[ReportDetails.key("a", "T9#1", .full)] == dir + "/docs/a/reports/detail/T9#1-아주 자세히.md")

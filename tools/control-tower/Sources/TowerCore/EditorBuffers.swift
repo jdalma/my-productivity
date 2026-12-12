@@ -24,6 +24,8 @@ public struct EditorBuffer: Equatable, Sendable {
     public var disk = BufferDisk.same
     /// The user chose 내 편집 유지 for this change of the disk: no banner until the disk changes again.
     public var kept = false
+    /// The last save failed or was refused, in words: the banner over this file until it saves or is dismissed.
+    public var saveProblem: String?
 
     public init(base: String, readOnly: Bool = true) {
         (self.base, self.readOnly) = (base, readOnly)
@@ -155,8 +157,16 @@ public struct EditorBuffers: Equatable, Sendable {
     /// A save wrote the buffer: the disk holds its text, with this hash.
     public mutating func saved(_ path: String, hash: String) {
         guard var f = files[path] else { return }
-        (f.base, f.dirty, f.disk, f.kept) = (hash, false, .same, false)
+        (f.base, f.dirty, f.disk, f.kept, f.saveProblem) = (hash, false, .same, false, nil)
         files[path] = f
+    }
+
+    public mutating func saveFailed(_ path: String, _ problem: String) {
+        files[path]?.saveProblem = problem
+    }
+
+    public mutating func dismissSaveProblem(_ path: String) {
+        files[path]?.saveProblem = nil
     }
 
     /// A save found other bytes on the disk than the buffer started from, and wrote nothing.

@@ -272,12 +272,12 @@ struct IdeArea: View {
                 IdeBanner(banner: banner) { choice in Task { await state.session?.choose(choice) } }
                 Divider()
             }
-            if let problem = state.session?.saveError {
+            if let shown = state.buffers.shown, let problem = state.buffers.files[shown]?.saveProblem {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                     Text(problem).scaledFont(.callout).lineLimit(2)
                     Spacer(minLength: 8)
-                    Button("닫기") { state.session?.saveError = nil }
+                    Button("닫기") { state.session?.dismissSaveProblem(shown) }
                 }
                 .controlSize(.small)
                 .padding(.horizontal, 10).padding(.vertical, 6)
@@ -358,6 +358,8 @@ struct TerminalEditorSwitch: View {
                    help: (unsaved.map { $0 + ". " } ?? "") + "편집기를 봅니다 (⌘⇧E). 오른쪽 트리에서 파일을 누르면 열립니다") {
                 state.screens.show(editor: true, on: screen)
             }
+            // the dot is for the eye: VoiceOver hears the count in the value
+            .accessibilityLabel("편집기")
             .accessibilityValue(unsaved ?? "")
         }
     }

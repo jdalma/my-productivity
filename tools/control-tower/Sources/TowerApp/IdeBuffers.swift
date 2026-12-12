@@ -212,7 +212,7 @@ final class IdeSession {
             status = "저장 안 함: 디스크의 파일이 바뀜"
         case .refused, .failed:
             status = saveProblem(reply) ?? ""
-            saveError = saveProblem(reply)
+            saveError = saveProblem(reply).map { splitPath(path).name + " · " + $0 }
         case .file, .ok, .lspStarted: break
         }
     }
@@ -222,7 +222,7 @@ final class IdeSession {
         guard reply?["result"] as? String == "refused" else { return }
         let gone = buffers.shown.flatMap { buffers.files[$0]?.disk } == .deleted
         status = "저장 안 함: " + saveRefusalText(gone ? "missing" : reply?["reason"] as? String ?? "")
-        saveError = status
+        saveError = (buffers.shown.map { splitPath($0).name + " · " } ?? "") + status
     }
 
     /// The page's process ended: its buffers are gone, the edits in them too. The shown file opens again from disk.
@@ -238,7 +238,6 @@ final class IdeSession {
     }
 }
 
-/// Why a save did not happen, from the reason the page or Swift gave (`EditorRefusal`).
 /// What a save's reply says went wrong; nil for a save that went through, and for a conflict (its own banner).
 func saveProblem(_ reply: EditorReply) -> String? {
     switch reply {
@@ -251,6 +250,7 @@ func saveProblem(_ reply: EditorReply) -> String? {
 /// The 편집기 button's word for the edits not saved; nil when there are none.
 func unsavedEditsText(_ n: Int) -> String? { n > 0 ? "저장하지 않은 편집 \(n)개" : nil }
 
+/// Why a save did not happen, from the reason the page or Swift gave (`EditorRefusal`).
 func saveRefusalText(_ reason: String) -> String {
     switch reason {
     case "readOnly": "잠겨 있음 (잠금 해제 뒤 저장)"
@@ -273,9 +273,6 @@ func fileOpRefusalText(_ why: FileOpRefusal) -> String {
     }
 }
 
-/// Every worktree's editor in the app, and the ones that wait: an editor with edits that are not saved is kept
-/// when its area stops showing it (another worktree's row, the window closed), and shown again with the next area
-/// for that worktree (R24 S1). One without such edits is dropped as before.
 /// Its window's close button shows the dot of unsaved edits while `edited`.
 struct WindowEdited: NSViewRepresentable {
     let edited: Bool
@@ -287,6 +284,9 @@ struct WindowEdited: NSViewRepresentable {
     }
 }
 
+/// Every worktree's editor in the app, and the ones that wait: an editor with edits that are not saved is kept
+/// when its area stops showing it (another worktree's row, the window closed), and shown again with the next area
+/// for that worktree (R24 S1). One without such edits is dropped as before.
 @MainActor enum IdeParking {
     private static var parked: [String: IdeSession] = [:]
     private static let all = NSHashTable<IdeSession>.weakObjects()

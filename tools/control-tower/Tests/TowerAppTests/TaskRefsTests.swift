@@ -44,7 +44,8 @@ import TowerCore
 
     let lists = FileLists()
     #expect(lists.filesIfRead(dir) == nil)  // not read yet: no wait here
-    let deadline = Date().addingTimeInterval(10)
+    // 60 s: early in the whole run the read waits for threads the other tests hold (IdeStateTests `until`)
+    let deadline = Date().addingTimeInterval(60)
     while lists.foldersRead == 0, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
     #expect(lists.foldersRead == 1)
     #expect(lists.filesIfRead(dir) == ["shapes.swift"])

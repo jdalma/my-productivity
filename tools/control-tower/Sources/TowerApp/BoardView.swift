@@ -13,6 +13,10 @@ struct BoardView: View {
     @State private var nav = ScreenHistory()
     /// Counts the shown screen's line picked again, which asks its terminal for its zoom again.
     @State private var repicks = 0
+    /// The team screen whose line the user clicked, and how many times: its terminal takes the keyboard, so typing and
+    /// the F keys go to it at once.
+    @State private var keyboardScreen: Screen?
+    @State private var keyboardRequests = 0
     /// Bumped to put the keyboard in the search field.
     @State private var searchFocus = 0
     /// The window's editor and folder tree, under a live session's terminal (D#8 b: this window's own).
@@ -197,7 +201,8 @@ struct BoardView: View {
             .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 520)
         } detail: {
             DetailView(board: board, model: model, history: tower.history, selection: selection,
-                       starting: tower.launches.teams, repick: repicks, home: home,
+                       starting: tower.launches.teams, repick: repicks,
+                       keyboard: keyboardScreen == nav.current ? keyboardRequests : 0, home: home,
                        taskBoards: tower.taskBoards, ide: ide, openTask: { openTaskBoard($0.team, task: $0.task) },
                        openBoard: { openTaskBoard($0) }, openPane: { pane in
                            // F1 to F12 in a team's terminal: the worker of that pane, in the board as it is now
@@ -246,7 +251,11 @@ struct BoardView: View {
                                    board: TaskBoardButtonState(counts: team.taskCounts, problem: tower.taskBoards[team.name]?.shownFailure.map {
                                        let p = taskBoardProblem($0, bin: myTeamBin); return "\(p.title)\n\(p.detail)" }),
                                    openBoard: { openTaskBoard(team.name) }, toggle: { toggleTeam(team.name) },
-                                   pick: { pick(Screen(.team(team.name))) }, selected: selection == .team(team.name),
+                                   pick: {
+                                       pick(Screen(.team(team.name)))
+                                       keyboardScreen = Screen(.team(team.name))
+                                       keyboardRequests += 1
+                                   }, selected: selection == .team(team.name),
                                    shuttingDown: tower.shutdowns.running.contains(team.name),
                                    shutdown: { tower.askShutdown(team.name) })
                         .contextMenu {
@@ -736,6 +745,8 @@ private struct DetailView: View {
     /// Teams 팀 실행 has started and the board does not see run yet.
     let starting: [String]
     let repick: Int
+    /// Non-zero while the shown team screen's line was the one clicked; a new value gives its terminal the keyboard.
+    let keyboard: Int
     let home: String
     let taskBoards: [String: TaskBoardState]
     let ide: IdeState
@@ -794,7 +805,7 @@ private struct DetailView: View {
             }
             if let target, let lead = team.workers.first(where: { $0.role == "orchestrator" }) ?? team.workers.first {
                 IdeArea(root: lead.session.cwd, at: board.at, state: ide, screen: screen,
-                        terminal: AnyView(TerminalArea(target: target, picked: openPane, repick: repick)))
+                        terminal: AnyView(TerminalArea(target: target, picked: openPane, repick: repick, keyboard: keyboard)))
             } else {
                 Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondaryText).padding(.vertical, 8)
                 Spacer(minLength: 0)
@@ -965,12 +976,13 @@ private struct TerminalArea: View {
     /// A team's or a worker's: the pane F1 to F12 picks, to show its worker's screen.
     var picked: ((String) -> Void)?
     var repick = 0
+    var keyboard = 0
     @State private var link = AttachLink()
 
     var body: some View {
         // a new group is a new client in a new view: ending one client and starting the next in the same
         // SwiftTerm view let the old one's exit report for the new
-        AttachTerminal(target: target, link: link, repick: repick).id(target.groupName)
+        AttachTerminal(target: target, link: link, repick: repick, keyboard: keyboard).id(target.groupName)
             .onAppear { link.picked = picked }
             // picking a row again after the client ended attaches anew, in the same group too
             .onChange(of: target) { link.gone = nil }

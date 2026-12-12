@@ -22,13 +22,15 @@ struct AttachTerminal: View {
     let link: AttachLink
     /// Changes each time the shown screen's line is picked again: its zoom is asked for again.
     var repick = 0
+    /// A new non-zero value gives the terminal the keyboard.
+    var keyboard = 0
     var stored = TerminalLook.Stored()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text("터미널").scaledFont(.headline, weight: .semibold)
-                // the tint is the border's: as text it reads under 4.5:1 on the window background
+                // not the accent color: as text it reads under 4.5:1 on the window background
                 Text(link.typing ? "입력 중 · 나가기 ⌘K" : "클릭해서 입력")
                     .scaledFont(.caption1, weight: link.typing ? .semibold : .regular)
                     .foregroundStyle(link.typing ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondaryText))
@@ -41,11 +43,10 @@ struct AttachTerminal: View {
                 }
                 .padding(.vertical, 8)
             } else {
-                AttachRepresentable(target: target, look: stored.look, link: link, repick: repick)
+                AttachRepresentable(target: target, look: stored.look, link: link, repick: repick, keyboard: keyboard)
                     .overlay {
-                        RoundedRectangle(cornerRadius: 4)
-                            .strokeBorder(link.typing ? AnyShapeStyle(.tint) : AnyShapeStyle(.separator),
-                                          lineWidth: link.typing ? 2 : 1)
+                        // no accent ring while it has the keyboard: the head line says so, and tmux marks the pane
+                        RoundedRectangle(cornerRadius: 4).strokeBorder(.separator, lineWidth: 1)
                     }
             }
         }
@@ -57,6 +58,7 @@ private struct AttachRepresentable: NSViewRepresentable {
     let look: TerminalLook
     let link: AttachLink
     let repick: Int
+    let keyboard: Int
 
     func makeCoordinator() -> AttachSession { AttachSession(link: link) }
 
@@ -65,6 +67,7 @@ private struct AttachRepresentable: NSViewRepresentable {
         view.apply(look)
         view.link = link
         context.coordinator.start(in: view, target)
+        context.coordinator.takeKeyboard(keyboard, view)
         return view
     }
 
@@ -72,6 +75,7 @@ private struct AttachRepresentable: NSViewRepresentable {
         if view.look != look { view.apply(look) }
         context.coordinator.update(in: view, target)
         context.coordinator.reapply(repick)
+        context.coordinator.takeKeyboard(keyboard, view)
     }
 
     static func dismantleNSView(_ view: AttachTerminalView, coordinator: AttachSession) { coordinator.stop(view) }
@@ -116,6 +120,19 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
     /// The `repick` of the last update: a new one sends the target's zoom again (`zoomCommands`), which a click in the
     /// terminal or prefix+z may have changed since.
     private var repick: Int?
+
+    /// The last `keyboard` request the terminal took; a newer one makes it the first responder, a hop later, once the
+    /// view is in its window.
+    private var keyboardTaken = 0
+
+    func takeKeyboard(_ n: Int, _ view: AttachTerminalView) {
+        guard n > keyboardTaken else { return }
+        keyboardTaken = n
+        DispatchQueue.main.async { [weak view] in
+            guard let view, let window = view.window else { return }
+            window.makeFirstResponder(view)
+        }
+    }
 
     func reapply(_ n: Int) {
         defer { repick = n }
@@ -231,6 +248,7 @@ final class AttachTerminalView: LocalProcessTerminalView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
+        focusRingType = .none
         setProcessOutputHandler { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.outputArrived() } }
         }
@@ -259,8 +277,10 @@ final class AttachTerminalView: LocalProcessTerminalView {
         keyWindow = []
     }
 
-    // Esc, ⌘V, ⌘C and F1 to F12 for a focused terminal, taken before AppKit offers them to anything else. Esc: the 이동 menu's
+    // Esc, ⌘V and ⌘C for a focused terminal, taken before AppKit offers them to anything else. Esc: the 이동 menu's
     // Esc must not take it from tmux. ⌘K is not taken: the board's search gets it, and the keyboard leaves the terminal.
+    // F1 to F12 are taken wherever the keyboard is in the window but in an editor (`terminalTakesPaneKeys`): picking a
+    // team is enough to move between its workers.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         stopFollowing()
@@ -279,9 +299,13 @@ final class AttachTerminalView: LocalProcessTerminalView {
             let window = event.window, code = event.keyCode, key = event.charactersIgnoringModifiers, number = paneNumber(of: event)
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
             let taken = MainActor.assumeIsolated { () -> Bool in
-                guard let self, window === self.window, self.window?.firstResponder === self else { return false }
+                guard let self, window === self.window else { return false }
+                if let number, terminalTakesPaneKeys(focus: KeyFocus(responder: window?.firstResponder)) {
+                    self.zoomPane?(number)
+                    return true
+                }
+                guard self.window?.firstResponder === self else { return false }
                 if mods.isEmpty, code == 53 { self.send(data: [0x1b][...]); return true }
-                if let number { self.zoomPane?(number); return true }
                 if mods == .command, key == "v" { self.paste(self); return true }
                 if mods == .command, key == "c", self.selectionActive { self.copy(self); return true }
                 return false

@@ -95,7 +95,8 @@ async function main() {
     return r
   }
 
-  editor.addCommand(KeyMod.CtrlCmd | KeyCode.KeyS, () => void save())
+  // Swift saves (its 'save' command comes back here) and shows a refusal, as for the bar's button
+  editor.addCommand(KeyMod.CtrlCmd | KeyCode.KeyS, () => fire('saveKey'))
   keepEditorKeys(editor)
   editor.onDidChangeModelContent(() => {
     const f = shown === undefined ? undefined : files.get(shown)

@@ -192,3 +192,23 @@ private func opened(dirty: Bool = false) -> EditorBuffers {
     // the watch reports the same deletion a moment later: said once
     #expect(b.diskChanged("/w/src/a.swift", hash: nil) == nil)
 }
+
+@Test func aSaveProblemStaysWithItsFileUntilItSavesOrIsDismissed() {
+    var b = EditorBuffers()
+    b.open("/w/a.swift", hash: "a1", readOnly: false)
+    b.open("/w/b.swift", hash: "b1", readOnly: false)
+    b.saveFailed("/w/a.swift", "저장 실패: disk full")
+    b.saved("/w/b.swift", hash: "b2")
+    #expect(b.files["/w/a.swift"]?.saveProblem == "저장 실패: disk full", "another file's save leaves it")
+    #expect(b.files["/w/b.swift"]?.saveProblem == nil)
+    _ = b.renamed(from: "/w/a.swift", to: "/w/c.swift")
+    #expect(b.files["/w/c.swift"]?.saveProblem == "저장 실패: disk full")
+    b.dismissSaveProblem("/w/c.swift")
+    #expect(b.files["/w/c.swift"]?.saveProblem == nil)
+    b.saveFailed("/w/c.swift", "x")
+    b.saved("/w/c.swift", hash: "c2")
+    #expect(b.files["/w/c.swift"]?.saveProblem == nil)
+    b.saveFailed("/w/c.swift", "x")
+    b.conflict("/w/c.swift", diskHash: "d")
+    #expect(b.files["/w/c.swift"]?.saveProblem == nil, "one banner: the conflict's")
+}

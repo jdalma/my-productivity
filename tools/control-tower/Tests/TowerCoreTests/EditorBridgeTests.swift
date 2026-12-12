@@ -36,6 +36,8 @@ private func read(_ files: EditorFiles, _ path: String) async -> String? {
     #expect(try request(#"{"kind":"log","message":"worker failed"}"#) == .log(message: "worker failed"))
     #expect(try request(#"{"kind":"quickOpen"}"#) == .quickOpen)
     #expect(try request(#"{"kind":"findInFiles"}"#) == .findInFiles)
+    // ⌘S in the page: Swift saves, as for the bar's button, and shows a refusal
+    #expect(try request(#"{"kind":"saveKey"}"#) == .saveKey)
     #expect(throws: DecodingError.self) { try request(#"{"kind":"runCommand","cmd":"rm"}"#) }
     #expect(throws: DecodingError.self) { try request(#"{"kind":"writeFile","path":"/w/a.swift"}"#) }
 }

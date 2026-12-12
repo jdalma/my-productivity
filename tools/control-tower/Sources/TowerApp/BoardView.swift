@@ -49,6 +49,8 @@ struct BoardView: View {
         .frame(minWidth: 760, minHeight: 440)
         .navigationTitle(title?.title ?? "Control Tower")
         .navigationSubtitle(title?.subtitle ?? "")
+        // every worktree's editor, the ones left with edits on another screen too
+        .background(WindowEdited(edited: !IdeParking.unsaved.isEmpty))
         .onChange(of: tower.boardSelectRequest, initial: true) { _, request in
             guard let request else { return }
             go(Screen(request))

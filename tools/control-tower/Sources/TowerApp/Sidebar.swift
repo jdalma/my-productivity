@@ -878,7 +878,9 @@ func pickEvent(from current: Screen, to screen: Screen, liveRows: [LiveRow]) -> 
 }
 
 /// The board window's title and subtitle for `screen`: what is shown, then its team and state.
-func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession], usage: UsageReport) -> (title: String, subtitle: String) {
+/// `now` reads the cache's time left: a worker's screen has no head, so its subtitle says it.
+func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession], usage: UsageReport,
+                 now: Double = Date().timeIntervalSince1970) -> (title: String, subtitle: String) {
     switch screen.row {
     case .dashboard:
         return ("대시보드", dashboardSubtitle(usage))
@@ -886,7 +888,8 @@ func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession
         return (name, "my-team")
     case .live:
         guard let row = model.liveRows.first(where: { $0.id == screen.row }) else { break }
-        return (row.title, [row.teamName, badgeLabel(row.badge)].compactMap { $0 }.joined(separator: " · "))
+        let cache = row.session.cache.map { c in cacheExpired(c, now: now) ? "캐시 만료됨" : cacheBadgeText(c, now: now) }
+        return (row.title, [row.teamName, badgeLabel(row.badge), cache].compactMap { $0 }.joined(separator: " · "))
     case .history(let path):
         guard let h = (model.history + history).first(where: { $0.transcriptPath == path }) else { break }
         return (historyTitle(h), [h.member?.team ?? agentName(h.agent), h.live ? "실행 중" : "종료됨"].joined(separator: " · "))

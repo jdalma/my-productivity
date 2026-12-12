@@ -129,8 +129,8 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         guard n > keyboardTaken else { return }
         keyboardTaken = n
         DispatchQueue.main.async { [weak view] in
-            guard let view, let window = view.window else { return }
-            window.makeFirstResponder(view)
+            guard let view else { return }
+            if let window = view.window { window.makeFirstResponder(view) } else { view.takesKeyboardInWindow = true }
         }
     }
 
@@ -207,6 +207,8 @@ func paneNumber(of event: NSEvent) -> Int? {
 final class AttachTerminalView: LocalProcessTerminalView {
     weak var link: AttachLink?
     var zoomPane: ((Int) -> Void)?
+    /// The keyboard was asked for before the view was in a window: it takes it on arriving there.
+    var takesKeyboardInWindow = false
 
     /// The terminal that has the keyboard, for the key routing.
     static func focused() -> AttachTerminalView? { NSApp.keyWindow?.firstResponder as? AttachTerminalView }
@@ -285,6 +287,10 @@ final class AttachTerminalView: LocalProcessTerminalView {
         super.viewDidMoveToWindow()
         stopFollowing()
         guard let window else { return }
+        if takesKeyboardInWindow {
+            takesKeyboardInWindow = false
+            DispatchQueue.main.async { [weak self] in if let self { self.window?.makeFirstResponder(self) } }
+        }
         // SwiftTerm's own first responder overrides are closed to subclasses; the window says who has the keyboard,
         // and only while it is the key window: another app in front takes the keys
         responder = window.observe(\.firstResponder, options: [.initial, .new]) { [weak self] _, _ in

@@ -120,7 +120,7 @@ enum Shortcut: CaseIterable {
 
     /// Keys taken outside the menus, by the terminal and the editor themselves.
     static let outsideMenus: [(key: String, title: String)] = [
-        ("F1–F12", "터미널: N번째 워커 pane을 고르고 확대 (터미널에 키보드가 있을 때)"),
+        ("F1–F12", "팀·워커 화면: N번째 워커의 터미널로 (편집기에 키보드가 있을 때는 편집기의 키)"),
         ("클릭", "터미널: 누른 pane을 고르고 확대"),
         ("⌘클릭", "변경 창·파일 보기: 누른 이름의 정의로 이동"),
         ("⇧⌘P", "편집기: 명령 팔레트"),

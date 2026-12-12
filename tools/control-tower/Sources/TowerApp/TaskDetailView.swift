@@ -143,6 +143,7 @@ func findingOrigin(_ f: DetailFinding, task: String) -> String {
     case .fixedApproved(let l): parts.append("\(place(l)) 수정됨")
     default: parts.append(FindingStyle.of(f.status).label)
     }
+    if let reason = f.finding.reason?.nonEmptyText { parts.append("이유: \(reason)") }
     return parts.joined(separator: " · ")
 }
 

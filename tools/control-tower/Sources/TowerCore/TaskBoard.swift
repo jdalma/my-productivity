@@ -181,6 +181,8 @@ public struct TaskBoardFinding: Decodable, Hashable, Sendable {
     public var state: String
     /// The landing that fixed it.
     public var fixedIn: String?
+    /// Why pm settled it in its present state; nil from an older my-team, or when it has moved on from that state.
+    public var reason: String?
 }
 
 public struct TaskBoardEvent: Decodable, Hashable, Sendable {

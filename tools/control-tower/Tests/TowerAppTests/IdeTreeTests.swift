@@ -5,10 +5,22 @@ import TowerCore
 
 // The IDE's tree opens a file when the user picks it, not as the arrow keys pass; the diff window's tree previews.
 
-@Test func theIdeTreeOpensOnAClickNotOnAnArrowKey() {
-    #expect(treeOpensOnSelect(previews: true, byMouse: false), "the diff window shows each file the arrows reach")
-    #expect(!treeOpensOnSelect(previews: false, byMouse: false))
-    #expect(treeOpensOnSelect(previews: false, byMouse: true))
+/// A screen that shows its editor keeps the keyboard out of the terminal hidden under it.
+@Test func aTerminalTakesTheKeyboardOnlyWhereItShows() {
+    let worker = Session(handle: "pane:my-team-t:%1", agent: .claude, pid: 1, cwd: "/w", startedAt: nil, status: .wait,
+                         myTurn: false, since: nil, permissionPrompt: false, title: "",
+                         tmux: TmuxRef(session: "my-team-t", window: "@0", pane: "%1"), transcript: nil, lastUser: "",
+                         lastAssistant: "", termProgram: nil)
+    let w = Worker(session: worker, workerName: "a", role: "worker", description: "", paneId: "%1",
+                   alive: true, spool: 0, inbox: 0, sentPending: 0, oldestPendingAt: nil, stateFile: nil)
+    let board = Board(at: "2026-12-10T00:00:00.000Z",
+                      teams: [Team(name: "t", sessionName: "my-team-t", startedAt: nil, attached: true, workers: [w])], loose: [])
+    let rows = sidebarModel(board: board, history: [], query: "", filter: .claude, historyLimit: 0, home: "/Users/me").liveRows
+    let screen = Screen(.team("t"))
+    var screens = IdeScreens()
+    #expect(terminalTakesKeyboard(screen, board: board, liveRows: rows, screens: screens))
+    screens.show(editor: true, on: viewSwitch(for: screen, board: board, liveRows: rows)!.screen)
+    #expect(!terminalTakesKeyboard(screen, board: board, liveRows: rows, screens: screens))
 }
 
 @Test func theEditorsEmptyPageSaysWhereTheTreeIs() {

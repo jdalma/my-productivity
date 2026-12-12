@@ -849,6 +849,12 @@ func workerRow(ofPane pane: String, in board: Board, home: String) -> RowID? {
 }
 
 /// nil on a screen without a terminal: the dashboard, history, a session or a team not in tmux.
+/// Whether `screen`'s terminal takes a request for the keyboard: not while its editor shows over it, where the keys
+/// would go to a tmux pane out of sight.
+func terminalTakesKeyboard(_ screen: Screen, board: Board, liveRows: [LiveRow], screens: IdeScreens) -> Bool {
+    viewSwitch(for: screen, board: board, liveRows: liveRows).map { !screens.showsEditor($0.screen) } ?? true
+}
+
 func viewSwitch(for screen: Screen, board: Board, liveRows: [LiveRow]) -> ViewSwitch? {
     switch screen.row {
     case .team(let name):

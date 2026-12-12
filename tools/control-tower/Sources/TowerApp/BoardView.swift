@@ -157,12 +157,19 @@ struct BoardView: View {
         // the terminal is left with the screen: another row does not receive what the user types next
         if let window = NSApp.keyWindow, window.firstResponder is AttachTerminalView { window.makeFirstResponder(nil) }
         if screen == nav.current { repicks += 1 }
+        // a request for the keyboard is for the visit that made it: a terminal made again on a later visit to that
+        // screen would take it as new
+        keyboardScreen = nil
         nav.go(screen)
     }
 
     /// `screen`'s terminal takes the keyboard once it shows: the user types into it without a click. Nothing on a
     /// screen with no terminal.
     private func typeInto(_ screen: Screen) {
+        if let board = tower.board {
+            let rows = sidebarModel(board: board, history: [], query: "", filter: .claude, historyLimit: 0, home: home).liveRows
+            guard terminalTakesKeyboard(screen, board: board, liveRows: rows, screens: ide.screens) else { return }
+        }
         keyboardScreen = screen
         keyboardRequests += 1
     }

@@ -196,8 +196,9 @@ struct DiffTreeSidebar: View {
     }
 }
 
-/// A folder tree as a sidebar list of `TreeNodeRow`s, in sections or not. Picking a line calls `pick`: by click or
-/// arrow key while it `previews`, by click only when not. A double click or Return calls it again.
+/// A folder tree as a sidebar list of `TreeNodeRow`s, in sections or not. While it `previews`, picking a line (click
+/// or arrow key) calls `pick`; when not, a click on a file does, the line picked already too. A double click or
+/// Return calls it either way.
 struct FolderTreeList<Rows: View>: View {
     @Bindable var tree: FolderTreeState
     let pick: (TreeLine) -> Void
@@ -212,12 +213,8 @@ struct FolderTreeList<Rows: View>: View {
             // ↑↓ walk the tree as soon as it shows
             .focused($focused)
             .onAppear { if previews { focused = true } }
-            .onChange(of: tree.picked) { _, line in
-                let mouse: Set<NSEvent.EventType> = [.leftMouseDown, .leftMouseUp]
-                guard let line, treeOpensOnSelect(previews: previews, byMouse: NSApp.currentEvent.map { mouse.contains($0.type) } ?? false)
-                else { return }
-                pick(line)
-            }
+            .onChange(of: tree.picked) { _, line in if previews, let line { pick(line) } }
+            .environment(\.treeClick, previews ? nil : pick)
             .contextMenu(forSelectionType: TreeLine.self) { lines in menu?(lines.first) } primaryAction: { lines in lines.first.map(pick) }
     }
 }
@@ -226,6 +223,8 @@ struct FolderTreeList<Rows: View>: View {
 extension EnvironmentValues {
     /// The IDE tree's paths (from its top) of files a worker wrote lately (G4 I14 W3); empty in the diff window.
     @Entry var workerWritten: Set<String> = []
+    /// What a click on a file line does besides picking it; nil where picking it is enough (the diff window).
+    @Entry var treeClick: ((TreeLine) -> Void)? = nil
 }
 
 struct TreeNodeRow: View {
@@ -234,6 +233,7 @@ struct TreeNodeRow: View {
     let openByDefault: (String) -> Bool
     let tree: FolderTreeState
     @Environment(\.workerWritten) private var workerWritten
+    @Environment(\.treeClick) private var treeClick
 
     var body: some View {
         let line = TreeLine(node, part: part)
@@ -266,6 +266,7 @@ struct TreeNodeRow: View {
             }
             .scaledFont(.caption1, design: .monospaced)
             .help(node.path)
+            .simultaneousGesture(TapGesture().onEnded { treeClick?(line) })
             .tag(line)
         }
     }
@@ -281,8 +282,6 @@ struct TreeNodeRow: View {
         }
     }
 }
-
-func treeOpensOnSelect(previews: Bool, byMouse: Bool) -> Bool { previews || byMouse }
 
 /// Before the workspace's first diff comes in, the tree has nothing to show yet: not an empty workspace.
 func treeIsLoading(_ loaded: Loaded?, workspace: String) -> Bool { loaded?.workspace != workspace }

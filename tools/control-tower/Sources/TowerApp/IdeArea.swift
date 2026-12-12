@@ -88,6 +88,7 @@ final class IdeState {
         guard let session, session.root == request.root else { return pending = request }
         pending = nil
         log(.editorLinkOpened)
+        repeats.note(request.target.editorPath)
         opened()
         // the markers' places run git: off the main actor, with the file's read
         let (found, command) = await Task.detached {

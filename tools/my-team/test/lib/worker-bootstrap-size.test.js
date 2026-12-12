@@ -53,14 +53,16 @@ const render = (workerName, workerRole, extra = {}) => Buffer.byteLength(generat
 // That last line left the pm part for the head of Team Board, so every board overlay carries it, with a skill's defaults
 // after the user's instructions (peer+board 23,938, worker+board and solo reviewer 19,475, orchestrator+board 28,887,
 // solo dev 22,302): the five bounds rose to keep about 150 to spare.
+// pm is told how a new announcement retires earlier ones by its head: one sentence of the pm part (peer+board 24,217,
+// orchestrator+board 29,166, solo dev 22,581): those three bounds rose to keep about 150 to spare.
 const COMBOS = {
     peer: [12_029, () => render('solo', null)],
-    'peer+board': [24_100, () => render('solo', null, { board })],
+    'peer+board': [24_350, () => render('solo', null, { board })],
     worker: [13_029, () => render('dev', 'worker')],
     'worker+board': [19_650, () => render('dev', 'worker', { board })],
     orchestrator: [17_529, () => render('pm', 'orchestrator')],
-    'orchestrator+board': [29_050, () => render('pm', 'orchestrator', { board })],
-    'solo dev': [22_450, () => render('pm', 'orchestrator', { board, solo: true })],
+    'orchestrator+board': [29_300, () => render('pm', 'orchestrator', { board })],
+    'solo dev': [22_750, () => render('pm', 'orchestrator', { board, solo: true })],
     'solo reviewer': [19_650, () => render('dev', 'worker', { board, solo: true })],
 };
 

@@ -61,7 +61,7 @@ shell (no `MY_TEAM_WORKER`), a write command names its worker in `by` and a read
 | `board-progress` | the task's assignee, in `doing` or `changes` | **`id`**, **`item`** (the ticket's numbered item, 1 up; 0 for work outside them), **`note`**, **`done`** (true or false) | `progress` |
 | `board-inbox` | anyone, for themselves | `since` (the last `cursor`) | `tasks`, `review_queue`, `review_hint` (with 2 or more requests), `incomplete`, `notes`, `announcements`, `decisions` `{open, answered}`, `stale_doing` and `stale_counts` (pm only: below), `cursor` |
 | `board-review-queue` | anyone, for themselves | | `queue`, `incomplete`, `hint` (with 2 or more requests) |
-| `board-status` | anyone | `task` (one family in full, with its `answers` and the task's `progress`); `open` (`true`: only tasks not done or cancelled and decisions not answered, what a worker in a new conversation of a continued team reads) | `store`, `tasks` (each with `progress_summary` and `history`), `workers` (`name`, `role`, `assigned`, `in_hand`, `reviewing`), `open_findings`, `recent`, `announcements`, `decisions`, `repeated_failures` (when there are any: below), `stale_doing`, `stale_counts` (below) |
+| `board-status` | anyone | `task` (one family in full, with its `answers` and the task's `progress`); `open` (`true`: only tasks not done or cancelled and decisions not answered, what a worker in a new conversation of a continued team reads) | `store`, `tasks` (each with `progress_summary` and `history`), `workers` (`name`, `role`, `assigned`, `in_hand`, `reviewing`), `open_findings`, `recent`, `announcements`, `hidden_announcements` (below), `decisions`, `repeated_failures` (when there are any: below), `stale_doing`, `stale_counts` (below) |
 | `board-pushable` | anyone | **`commit`**, **`upstream`** (the remote's commit) or **`remote`** (its name, for a new branch); `repo` (default: the current folder), `baseline` | `ok`, `repo`, `covered`, `uncovered` (`commit`, `short`, `subject`) |
 
 Notes on the inputs:
@@ -265,6 +265,13 @@ releases a `held` one to the same assignee, add a `warning` to their result when
 - A worker who is no pm and has been neither the assignee nor the reviewer of a task may be there to
   take tasks, which the board cannot tell. That line then names it in place of `add a worker for it`: `give it
   to app (no task yet) if that worker is there to take tasks, or add a worker for it`.
+
+**Retiring announcements.** An announcement stays until a later one retires it by its head, the first thing in its
+`body`: `[접힘 <n>, …: <commit>]` says the worker instructions hold announcements `<n>` since `<commit>`, and retires
+itself too; `[대체 <n>, …]` replaces them and stays. A head names earlier announcements only, and text in brackets
+elsewhere in a body is no head. `board-inbox` and `board-status` leave retired announcements out of `announcements`;
+`board-inbox` still moves its cursor past them, and `board-status` lists them in `hidden_announcements`, each with
+`hidden_by`, the announcement that retired it.
 
 **Input warnings.** Some commands judge the input and let it through. The result then carries `warnings`, a
 list of lines (left out when empty); without `--json` each line is also printed on stderr as

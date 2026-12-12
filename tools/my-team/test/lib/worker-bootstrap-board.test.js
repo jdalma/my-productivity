@@ -332,3 +332,11 @@ test('every board worker is told the format of a report, a ticket and a decision
     }
     assert.doesNotMatch(overlay('dev', 'worker'), /doc-format|six rules/);
 });
+
+test('T166: pm is told how a new announcement retires earlier ones by its head', () => {
+    const board = { board: { store: 'sqlite' } };
+    for (const pm of [overlay('pm', 'orchestrator', board), overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('solo', null, board)]) {
+        assert.match(pm, /`board-announce`[^\n]*\[접힘 <n>, …: <commit>\][^\n]*\[대체 <n>, …\][^\n]*hidden_announcements/);
+    }
+    assert.doesNotMatch(overlay('dev', 'worker', board), /\[접힘/);
+});

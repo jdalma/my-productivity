@@ -22,7 +22,7 @@ private func scratch() throws -> String {
     let missing = try scratch() + "/no.sock"
     let r = try runCommand(tmuxCommand(["TOWER_TMUX_SOCKET": missing]) + ["list-panes", "-a"], timeout: 2)
     #expect(r.status != 0)
-    #expect(listPanes(tmux: tmuxCommand(["TOWER_TMUX_SOCKET": missing])).isEmpty)
+    #expect(listPanes(tmux: tmuxCommand(["TOWER_TMUX_SOCKET": missing])) == [], "no server: no panes, not a failed read")
     #expect(!FileManager.default.fileExists(atPath: missing), "a read never makes a server")
 }
 

@@ -172,6 +172,70 @@ private func deps(
     #expect(b.loose.map(\.pid).sorted() == [101, 202, 501, 701, 901])
 }
 
+// T157: a read that fails is not an empty result. The board keeps what it had and says why.
+
+private func answer(_ status: Int32, _ stderr: String = "") -> ([String]) throws -> CommandResult {
+    { _ in CommandResult(status: status, stdout: "", stderr: stderr) }
+}
+
+@Test func tmuxThatDoesNotAnswerIsNotAServerWithNoPanes() {
+    #expect(listPanes(tmux: ["tmux"], run: answer(1, "no server running on /tmp/x")) == [])
+    #expect(listPanes(tmux: ["tmux"], run: answer(1, "error connecting to /tmp/x (No such file or directory)")) == [])
+    #expect(listPanes(tmux: ["tmux"], run: { _ in throw CommandError(description: "tmux: not found") }) == [])
+    #expect(listPanes(tmux: ["tmux"], run: answer(SIGTERM)) == nil, "killed by its 2 s timeout")
+    #expect(listPanes(tmux: ["tmux"], run: answer(1, "server exited unexpectedly")) == nil)
+}
+
+@Test func aFailedTmuxListingKeepsThePreviousBoardAndSaysWhy() throws {
+    let previous = try board()
+    var d = deps()
+    d.listPanes = { nil }
+    let kept = snapshot(deps: d, previous: previous)
+    #expect(kept.board == previous, "the team's terminal stays: its team is still on the board")
+    #expect(kept.myTeamError?.contains("tmux") == true)
+    // the first read has nothing to keep: no teams, and the reason
+    let first = snapshot(deps: d)
+    #expect(first.board.teams.isEmpty && first.myTeamError?.contains("tmux") == true)
+}
+
+@Test func anUnreadableStateFolderKeepsThePreviousBoard() throws {
+    let previous = try board()
+    var d = deps()
+    d.loadTeams = { _ in throw MyTeamError(description: "cannot read my-team state dir /x: boom") }
+    let s = snapshot(deps: d, previous: previous)
+    #expect(s.board == previous)
+    #expect(s.myTeamError?.contains("boom") == true)
+}
+
+@Test func aTeamWhoseManifestDoesNotReadIsNamedInTheError() {
+    var d = deps()
+    d.loadTeams = { _ in [RawTeam(teamName: "broken", session: "", startedAt: nil, teamAlive: false, workers: [],
+                                  unreadable: "manifest.json: keyNotFound session_name")] }
+    let s = snapshot(deps: d)
+    #expect(s.board.teams.isEmpty)
+    #expect(s.myTeamError?.contains("broken") == true && s.myTeamError?.contains("session_name") == true)
+}
+
+@Test func aMailboxThatDoesNotReadKeepsItsLastCountsAndSaysWhy() throws {
+    var previous = try board()
+    previous.teams[0].workers[0].inbox = 4
+    previous.teams[0].workers[0].sentPending = 2
+    let team = previous.teams[0], first = team.workers[0]
+    var d = deps()
+    d.loadTeams = { _ in
+        [RawTeam(teamName: team.name, session: team.sessionName + ":0", startedAt: nil, teamAlive: true, workers: [
+            RawWorker(name: first.workerName, paneId: first.paneId, alive: true, spool: 0, unread: 0, sentPending: 0,
+                      mailboxError: "Mailbox at /x/mailbox/w.json is not valid JSON"),
+        ])]
+    }
+    let s = snapshot(deps: d, previous: previous)
+    let w = try #require(s.board.teams.first?.workers.first)
+    #expect(w.inbox == 4 && w.sentPending == 2, "not 0, which reads as nothing waiting")
+    #expect(s.myTeamError?.contains(first.workerName) == true && s.myTeamError?.contains("not valid JSON") == true)
+    // with nothing to keep, the count is 0 and the error still says why
+    #expect(snapshot(deps: d).board.teams.first?.workers.first?.inbox == 0)
+}
+
 @Test func aLooseSessionIsInATerminalWhenItsTmuxIsAttachedOrItHasATty() {
     func loose(_ pid: Int, tmux: String?) -> Session {
         Session(handle: "h\(pid)", agent: .claude, pid: pid, cwd: "/w", startedAt: nil, status: .wait, myTurn: false,

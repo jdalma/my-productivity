@@ -65,8 +65,13 @@ private func tmux(_ args: [String], prefix: [String] = towerTmux) -> String {
     return r.stdout
 }
 
-func listPanes(tmux prefix: [String] = towerTmux) -> [Pane] {
-    withoutAppGroups(parsePanes(tmux(["list-panes", "-a", "-F", paneFormat], prefix: prefix)))
+/// Every pane; [] with no tmux or no server, nil when tmux did not answer (its 2 s timeout, any other failure). A
+/// timeout is not "no panes": every team would leave the board and its terminal close for one read (T157).
+func listPanes(tmux prefix: [String] = towerTmux,
+               run: ([String]) throws -> CommandResult = { try runCommand($0, timeout: 2) }) -> [Pane]? {
+    guard let r = try? run(prefix + ["list-panes", "-a", "-F", paneFormat]) else { return [] }
+    if r.status == 0 { return withoutAppGroups(parsePanes(r.stdout)) }
+    return r.stderr.contains("no server running") || r.stderr.contains("error connecting to") ? [] : nil
 }
 
 /// The app's terminal session (`AttachTarget.groupName`) shares its group's panes, so tmux lists each of them twice.

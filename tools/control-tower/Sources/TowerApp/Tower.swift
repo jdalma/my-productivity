@@ -101,7 +101,8 @@ final class Tower {
 
     private func refresh() async {
         // collect blocks for about a second; keep it off the main actor.
-        let snap = await Task.detached { await collectSnapshot() }.value
+        let previous = board
+        let snap = await Task.detached { await collectSnapshot(previous: previous) }.value
         let next = snap.board
         myTeamError = snap.myTeamError
         for s in newlyMyTurn(prev: board, next: next) {

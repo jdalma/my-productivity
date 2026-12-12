@@ -154,3 +154,33 @@ private func waitOfT1(at: String) throws -> TaskBoardStatus {
     let d = try #require(pastDecisions(s).first { $0.id == "D#1" })
     #expect(d.chosen == "B" && d.answer == "둘 다 본다" && d.answeredBy == "user" && d.answeredAt == "1970-01-01T00:00:00.000Z")
 }
+
+/// R161 S1: a read begun before the answer was recorded ends after it, with the decision still open: the answer stays
+/// shown until a read has it closed.
+@Test func aReadFromBeforeTheAnswerDoesNotOpenItAgain() throws {
+    var state = TaskBoardState()
+    let before = try board()
+    state.apply(.ok(before), at: Date())
+    state.answered("D#1", chosen: "B", answer: "둘 다 본다", at: Date(timeIntervalSince1970: 0))
+    state.apply(.ok(before), at: Date())  // the read that began before
+    #expect(openDecisions(try #require(state.status)).map(\.id) == ["T1:1"])
+    #expect(pastDecisions(try #require(state.status)).first { $0.id == "D#1" }?.answeredBy == "user")
+    // my-team's record read: the app's copy goes, and the board's own answer stands from then on
+    var recorded = before
+    recorded.decisions = recorded.decisions?.map { d in
+        var d = d
+        if d.id == "D#1" { (d.open, d.chosen, d.answer, d.answeredBy) = (false, "B", "my-team의 기록", "user") }
+        return d
+    }
+    state.apply(.ok(recorded), at: Date())
+    state.apply(.ok(before), at: Date())  // were the copy kept, D#1 would still show answered here
+    #expect(openDecisions(try #require(state.status)).map(\.id) == ["D#1", "T1:1"])
+}
+
+/// R161 L1: board-answer still running at its timeout may have recorded the answer; it is not said to have failed.
+@Test func anAnswerPastItsTimeoutMayHaveBeenRecorded() {
+    guard case .failed(let why) = decisionAnswerOutcome(CommandResult(status: SIGTERM, stdout: "", stderr: "")) else {
+        Issue.record("not a failure"); return
+    }
+    #expect(why.contains("기록됐을 수") && why.contains("다시 읽"))
+}

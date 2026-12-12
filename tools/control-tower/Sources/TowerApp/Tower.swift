@@ -315,10 +315,12 @@ final class Tower {
                 TowerCore.answerDecision(team: team, decision: decision, chosen: chosen, answer: answer)
             }.value
         }
-        if case .recorded = outcome {
+        if case .recorded(let warning) = outcome {
             taskBoards[team]?.answered(decision.id, chosen: chosen, answer: answer, at: Date())
             lastTaskBoardRead = nil
             reloadTaskBoards()
+            // recorded, but someone it tells may not know yet (R161 L3)
+            if let warning { show(Failure(title: "\(decision.id) 답은 기록됨", reason: "알림을 다 보내지 못함: \(warning)")) }
         }
         return outcome
     }

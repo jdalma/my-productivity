@@ -216,3 +216,10 @@ private let A = "2026-11-16T07:00:00.000Z", B = "2026-11-16T07:01:00.000Z", C = 
     #expect(!decisionAnswerReady(choice: decisionOtherChoice, note: "  \n"))
     #expect(decisionAnswerReady(choice: decisionOtherChoice, note: "둘 다"))
 }
+
+/// R161 L2: an answer that starts as pm's delegated one is pm's to write; the app does not send it.
+@Test func anAnswerWrittenAsPmsIsNotSent() {
+    #expect(decisionAnswerProblem(note: "[pm 위임] A로 한다") != nil)
+    #expect(!decisionAnswerReady(choice: "A", note: " [pm 위임] A"))
+    #expect(decisionAnswerProblem(note: "A로 한다. [pm 위임]과 다르다") == nil)
+}

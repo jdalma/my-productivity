@@ -37,9 +37,15 @@ func decisionAnswerWords(chosen: String, note: String) -> String {
 /// The choice that is no option: the user's words are the answer.
 let decisionOtherChoice = "기타"
 
-/// Whether 보내기 is on: a choice made, and for 기타 the words that are its answer.
+/// Why the words cannot go: one that starts as pm's delegated answer is pm's to write, and my-team refuses it from the
+/// user (R161 L2). nil when they can.
+func decisionAnswerProblem(note: String) -> String? {
+    note.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("[pm 위임]") ? "[pm 위임]으로 시작하는 답은 pm만 씁니다" : nil
+}
+
+/// Whether 보내기 is on: a choice made, for 기타 the words that are its answer, and no words my-team refuses.
 func decisionAnswerReady(choice: String?, note: String) -> Bool {
-    guard let choice else { return false }
+    guard let choice, decisionAnswerProblem(note: note) == nil else { return false }
     return choice != decisionOtherChoice || note.trimmingCharacters(in: .whitespacesAndNewlines).nonEmptyText != nil
 }
 
@@ -195,6 +201,9 @@ struct DecisionAnswerForm: View {
             TextField(other ? "답을 씁니다" : "덧붙일 글 (쓰지 않아도 됩니다)", text: $note, axis: .vertical)
                 .lineLimit(2...6)
                 .textFieldStyle(.roundedBorder)
+            if let problem = decisionAnswerProblem(note: note) {
+                Label(problem, systemImage: "exclamationmark.triangle").scaledFont(.callout).foregroundStyle(TaskColor.orange)
+            }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Button("보내기", systemImage: "paperplane") { asking = true }
                     .buttonStyle(.borderedProminent)

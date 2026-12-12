@@ -144,6 +144,10 @@ func decisionAnswerOutcome(_ r: CommandResult?) -> DecisionAnswerOutcome {
     struct Answer: Decodable { var ok: Bool; var code: String?; var message: String?; var warning: String? }
     guard let r else { return .failed("my-team을 실행하지 못했습니다") }
     guard let a = try? JSONDecoder().decode(Answer.self, from: Data(r.stdout.utf8)) else {
+        // stopped by its timeout, maybe while it told the panes: the record may be there (R161 L1)
+        if r.status == SIGTERM {
+            return .failed("my-team이 \(Int(decisionAnswerTimeout))초 안에 끝나지 않았습니다. 답이 기록됐을 수 있으니 작업판을 다시 읽어 확인하세요.")
+        }
         let said = (r.stdout + r.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
         return .failed("my-team이 \(r.status)로 끝났습니다" + (said.isEmpty ? "" : ": \(said)"))
     }
@@ -157,5 +161,8 @@ func decisionAnswerOutcome(_ r: CommandResult?) -> DecisionAnswerOutcome {
 /// Records the user's answer to `decision` on `team`'s board, without the variables of a worker's pane.
 public func answerDecision(team: String, decision: BoardDecision, chosen: String, answer: String) -> DecisionAnswerOutcome {
     let argv = decisionAnswerArgv(team: team, decision: decision, chosen: chosen, answer: answer)
-    return decisionAnswerOutcome(try? liveTaskBoardRunner(argv, 10, Set(taskBoardUnset)))
+    return decisionAnswerOutcome(try? liveTaskBoardRunner(argv, decisionAnswerTimeout, Set(taskBoardUnset)))
 }
+
+/// board-answer records, then types a notice into each pane it tells, which a busy pane can take seconds over.
+let decisionAnswerTimeout: TimeInterval = 30

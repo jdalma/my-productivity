@@ -23,7 +23,8 @@ import TowerTestSupport
 
 /// Both block every GCD worker, so they must not overlap: run side by side, one's workers held the other's job past
 /// 30 s on a 3-core CI runner. `blockEveryGCDWorker` also keeps them off TowerAppTests' (T223).
-@Suite(.serialized) struct EveryGCDWorkerBlocked {
+@Suite(.serialized, .enabled(if: gcdBlockingTestsOn, "blocks every GCD worker: CT_GCD_BLOCKING_TESTS=1"))
+struct EveryGCDWorkerBlocked {
     /// The timeout fires while every GCD worker is blocked (T130): it waits on a thread of its own. Here the workers are
     /// let go after 20 s; a killer on a global queue would have waited for that.
     @Test func theTimeoutFiresWhileEveryGCDWorkerIsBlocked() async throws {

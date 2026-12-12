@@ -109,7 +109,10 @@ public func myTeamEnvironment(_ base: [String: String] = ProcessInfo.processInfo
 /// `maxOutput` stops reading once that many bytes of output are in (a few more may come with the last read): the
 /// output is then closed, the child's next write fails and it ends by itself, with whatever status that gives.
 /// `startKiller` starts the timeout's killer and `signal` sends its signals; tests start it late and record them.
-func runCommand(_ argv: [String], timeout: TimeInterval, env: [String: String] = [:], unset: Set<String> = [],
+/// `base` is the environment `env` and `unset` change: the app's own; tests give theirs instead of setenv, which races
+/// with the other tests' reads of the process environment.
+func runCommand(_ argv: [String], timeout: TimeInterval, base: [String: String] = ProcessInfo.processInfo.environment,
+                env: [String: String] = [:], unset: Set<String> = [],
                 input: Data? = nil, cwd: String? = nil, maxOutput: Int? = nil,
                 startKiller: (@escaping @Sendable () -> Void) -> Void = { Thread(block: $0).start() },
                 signal: @escaping @Sendable (pid_t, Int32) -> Void = { _ = kill($0, $1) }) throws -> CommandResult {
@@ -117,7 +120,7 @@ func runCommand(_ argv: [String], timeout: TimeInterval, env: [String: String] =
     let p = Process()
     p.executableURL = URL(fileURLWithPath: exe)
     p.arguments = Array(argv.dropFirst())
-    p.environment = childEnvironment(base: ProcessInfo.processInfo.environment, extra: env).filter { !unset.contains($0.key) }
+    p.environment = childEnvironment(base: base, extra: env).filter { !unset.contains($0.key) }
     // stderr goes to a file so a chatty child can never fill a second pipe while we drain stdout
     let errURL = FileManager.default.temporaryDirectory.appending(path: "tower-\(UUID().uuidString).err")
     FileManager.default.createFile(atPath: errURL.path, contents: nil)

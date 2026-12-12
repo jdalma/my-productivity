@@ -50,6 +50,8 @@ jobs:
         run: |
           swift build
           swift test
+          # the tests that block every GCD worker, by themselves: beside the others they held their work 20 s
+          CT_GCD_BLOCKING_TESTS=1 swift test --filter EveryGCDWorker
       # the editor page is built, never committed (D#11 b): this is the only place its lockfile is checked to build.
       # After swift test, so the tests above run without Resources/editor/, as on a PC without node.
       - name: control-tower editor page

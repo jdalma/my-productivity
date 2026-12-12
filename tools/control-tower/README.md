@@ -306,7 +306,12 @@ building it with `scripts/bundle-app.sh` needs node for the editor page (Menu ba
 
 ```bash
 swift test
+CT_GCD_BLOCKING_TESTS=1 swift test --filter EveryGCDWorker
 ```
+
+The second run is the tests that block every GCD worker for up to 20 s (`blockEveryGCDWorker`): they check that a
+timeout fires on a thread of its own (T130, T223). `swift test` skips them, since beside them any test waiting on
+work off the main actor waited those 20 s as well. CI runs both.
 
 ## E2E with a test instance
 

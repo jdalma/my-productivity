@@ -134,7 +134,7 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
                 window.makeFirstResponder(view)
             } else {
                 view.takesKeyboardInWindow = true
-                view.keyboardAskedFrom = NSApp.keyWindow?.firstResponder.map(ObjectIdentifier.init)
+                view.keyboardAskedFrom = keyboardOwner(NSApp.keyWindow?.firstResponder)
             }
         }
     }
@@ -215,7 +215,7 @@ final class AttachTerminalView: LocalProcessTerminalView {
     /// The keyboard was asked for before the view was in a window: it takes it on arriving there.
     var takesKeyboardInWindow = false
     /// What had the keys when `takesKeyboardInWindow` was asked.
-    var keyboardAskedFrom: ObjectIdentifier?
+    weak var keyboardAskedFrom: NSResponder?
 
     /// The terminal that has the keyboard, for the key routing.
     static func focused() -> AttachTerminalView? { NSApp.keyWindow?.firstResponder as? AttachTerminalView }

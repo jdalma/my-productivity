@@ -60,6 +60,15 @@ import TowerCore
     #expect(arrivingTerminalTakesKeyboard(from: NSResponder?.none, askedFrom: nil))
     #expect(arrivingTerminalTakesKeyboard(from: NSOutlineView(), askedFrom: nil))
     #expect(!arrivingTerminalTakesKeyboard(from: field, askedFrom: nil), "the user went to the field after the request")
-    #expect(arrivingTerminalTakesKeyboard(from: field, askedFrom: ObjectIdentifier(field)),
+    #expect(arrivingTerminalTakesKeyboard(from: field, askedFrom: keyboardOwner(field)),
             "the keys were in the field when the request came: the user asked to leave it")
+    // a window's text fields share one field editor: the field it edits for is what had the keys
+    let a = FieldStandIn(), b = FieldStandIn()
+    (field as NSText).delegate = a
+    let asked = keyboardOwner(field)
+    (field as NSText).delegate = b
+    #expect(!arrivingTerminalTakesKeyboard(from: field, askedFrom: asked), "the user clicked another field meanwhile")
 }
+
+/// A text field as its field editor's delegate.
+private final class FieldStandIn: NSResponder, NSTextDelegate {}

@@ -353,6 +353,15 @@ The formats are files of my-team itself (`src/formats/`), so every team's worker
 not check a document against them. A verdict, a finding and a progress note have no format: the sentence rules of
 the worker instructions apply.
 
+`my-team api guide --topic review|pm` prints the reviewer's or pm's board rules (`--json`: `{ ok, topic, guide }`).
+The worker instructions keep only a line that says when to read each (review: before judging a landing; pm: before
+pm's board commands and after a context compaction), so a worker that started before an update reads the installed
+my-team's rules. The text comes from the same function as the worker instructions, for the role the worker has in the
+manifest (`solo` in it for a solo team). A worker process gets the team from `MY_TEAM_WORKER`; the user's shell gives
+`--team`. When `board-verdict` or `board-review-queue` refuses, or one of pm's commands (`board-add`, `-edit`,
+`-assign`, `-cancel`, `-announce`, `-answer`, `-finding`, `goal-order`) refuses pm, the error carries
+`guide: "my-team api guide --topic <topic>"` and a stderr line that names it.
+
 `my-team api doc-list` lists every file under `docs/<team>/` with the board entries that point at it: `refs`, each
 `{field, task}` for a task's `ticket`, a landing's `report` and `review_report`, a verdict's report (`review`),
 or `{field: "decision", decision}` for a decision's `refs`. A file with no entry has `unreferenced: true`, and the

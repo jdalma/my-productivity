@@ -325,6 +325,7 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
         ...(config.group ? { group: config.group } : {}),
         ...(config.board ? { board: config.board } : {}),
         ...(config.knowledge ? { knowledge: config.knowledge } : {}),
+        ...(config.solo ? { solo: true } : {}),
         workers: [],
     };
 

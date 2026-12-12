@@ -12,6 +12,7 @@
  *   api review-copy (a commit's files in a temporary folder, for a reviewer's rerun)
  *   api doc-path (where a team document of a kind goes)
  *   api doc-format (the format a report, a ticket or a decision is written in)
+ *   api guide (a part of the board rules, read right before the work it is for)
  *   api doc-list (a team's documents and the board entries that point at each)
  *   api board-add, -assign, -take, -note, -land, -verdict, -finding, -cancel, -announce, -wait, -answer, -ask, -decision-edit, -progress, board-pushable
  */
@@ -42,6 +43,7 @@ import { runApiBoardPushable } from './commands/api/board-pushable.js';
 import { runApiDocList } from './commands/api/doc-list.js';
 import { runApiDocFormat } from './commands/api/doc-format.js';
 import { runApiDocPath } from './commands/api/doc-path.js';
+import { runApiGuide } from './commands/api/guide.js';
 import { runApiGoalOrder } from './commands/api/goal-order.js';
 import { runApiReviewCopy } from './commands/api/review-copy.js';
 import { loadManifest, rosterOf } from './commands/_manifest.js';
@@ -106,7 +108,14 @@ function refusedWorker() {
     try { return !pmsOf(rosterOf(loadManifest(pinned.slice(0, slash)))).includes(pinned.slice(slash + 1)); } catch { return false; }
 }
 
-async function boardRun(opts, fn, mutating) {
+// the guide a refusal of these commands points at: the rules it applies are there
+const GUIDE_OF = {
+    'board-review-queue': 'review', 'board-verdict': 'review',
+    'board-add': 'pm', 'board-edit': 'pm', 'board-assign': 'pm', 'board-cancel': 'pm', 'board-announce': 'pm',
+    'board-answer': 'pm', 'board-finding': 'pm', 'goal-order': 'pm',
+};
+
+async function boardRun(opts, fn, mutating, name) {
     try {
         const result = await fn(parseApiInput(opts));
         emit(result, opts.json);
@@ -114,8 +123,12 @@ async function boardRun(opts, fn, mutating) {
         if (!opts.json) for (const w of result?.warnings ?? []) console.error(`[my-team] warning: ${w}`);
     } catch (err) {
         const code = typeof err?.code === 'string' && !err.code.startsWith('ERR_') ? err.code : 'error';
-        if (opts.json) console.log(JSON.stringify({ ok: false, code, message: err.message }));
+        // pm's rules do not help a worker refused a pm command
+        const topic = GUIDE_OF[name] === 'pm' && refusedWorker() ? undefined : GUIDE_OF[name];
+        const guide = topic && `my-team api guide --topic ${topic}`;
+        if (opts.json) console.log(JSON.stringify({ ok: false, code, message: err.message, ...(guide ? { guide } : {}) }));
         console.error(`[my-team] error: ${code}: ${err.message}`);
+        if (guide) console.error(`[my-team] the rules of this command: ${guide}`);
         if (mutating && refusedWorker()) console.error(`[my-team] if this stops your task, tell your orchestrator: my-team api send-message --input '${blockedExample(opts, code, err.message)}' --json`);
         process.exit(1);
     }
@@ -273,7 +286,7 @@ async function main() {
         .description(description)
         .requiredOption('--input <json>', 'JSON payload')
         .option('--json', 'JSON output (errors too: {ok:false, code, message})')
-        .action((opts) => boardRun(opts, fn, mutating));
+        .action((opts) => boardRun(opts, fn, mutating, name));
     board('board-status', '[pure] The team board: every task, each worker\'s load, open findings, recent changes; with "task", that task\'s family. Optional input: task, open', runApiBoardStatus);
     board('board-inbox', '[pure] Your unfinished tasks, your review requests, notes to you and announcements after "since" (pass back "cursor"). Optional input: since', runApiBoardInbox);
     const WRITES = {
@@ -300,6 +313,14 @@ async function main() {
     board('review-copy', '[mutating] A copy of a commit\'s files in a new temporary folder, for a rerun away from every working tree; it has no .git. Input: commit; repo (default: the current folder\'s), install (true: npm ci in every folder with a package-lock.json, or a list of those folders)', runApiReviewCopy);
     board('doc-list', '[pure] The files under ~/.my-team/docs/<team>/, each with the board entries (ticket, report, review report, decision refs) that point at it; unreferenced: none does. Optional input: skip (folders directly under it to leave out)', runApiDocList);
     board('doc-path', '[mutating] Where a team document goes, under ~/.my-team/docs/<team>/; makes the folder, not the file. Input: kind (ticket: task, slug | report: task | review: task | analysis: slug | closeout: slug | notes: slug optional)', runApiDocPath, true);
+
+    api.command('guide')
+        .description(`[pure] A part of the board rules, read right before the work it is for: review (before you judge a landing) | pm (before pm's board commands). Prints the installed my-team's text`)
+        .requiredOption('--topic <topic>', 'review | pm')
+        .option('--team <name>', 'team name (a worker process: MY_TEAM_WORKER gives it)')
+        .option('--json', 'JSON output: {ok, topic, guide}')
+        .action((opts) => boardRun({ ...opts, input: JSON.stringify({ topic: opts.topic, ...(opts.team ? { team_name: opts.team } : {}) }) },
+            (input) => (opts.json ? runApiGuide(input) : runApiGuide(input).guide)));
 
     board('doc-format', '[pure] The format a document is written in, as Markdown: its sections in order. Input: kind (report: a task that lands commits | document: a document task\'s report | ticket | decision)', runApiDocFormat);
 

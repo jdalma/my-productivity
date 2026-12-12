@@ -7,21 +7,27 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { generateWorkerOverlay } from '../../src/lib/worker-bootstrap.js';
+import { generateGuide, generateWorkerOverlay } from '../../src/lib/worker-bootstrap.js';
 
 const roster = [
     { name: 'pm', agentType: 'claude', role: 'PM', teamRole: 'orchestrator' },
     { name: 'dev', agentType: 'claude', role: 'dev', teamRole: 'worker' },
 ];
-const overlay = (workerName, workerRole, extra = {}) => generateWorkerOverlay({
+const agentsMd = (workerName, workerRole, extra = {}) => generateWorkerOverlay({
     teamName: 'demo', workerName, agentType: 'claude', workerRole, teamRoster: workerRole ? roster : [],
     bootstrapInstructions: 'brief', instructionStateRoot: '/s/demo', ...extra,
 });
+// the rules a worker reads: its AGENTS.md, then each guide a line of it sends the worker to (`my-team api guide`)
+const overlay = (workerName, workerRole, extra = {}) => {
+    const text = agentsMd(workerName, workerRole, extra);
+    const topics = [...text.matchAll(/`my-team api guide --topic (\w+)`/g)].map((m) => m[1]);
+    return [text, ...topics.map((topic) => generateGuide(topic, { teamName: 'demo', workerRole, solo: Boolean(extra.solo) }))].join('\n\n');
+};
 
 test('a team without a board: no board section, and board: null renders the same overlay', () => {
     for (const [w, role] of [['pm', 'orchestrator'], ['dev', 'worker'], ['solo', null]]) {
-        const plain = overlay(w, role);
-        assert.equal(overlay(w, role, { board: null }), plain);
+        const plain = agentsMd(w, role);
+        assert.equal(agentsMd(w, role, { board: null }), plain);
         assert.doesNotMatch(plain, /board-|Team Board/);
     }
 });
@@ -331,4 +337,18 @@ test('every board worker is told the format of a report, a ticket and a decision
         assert.equal(text.match(/`doc-format`/g).length, 1, 'once');
     }
     assert.doesNotMatch(overlay('dev', 'worker'), /doc-format|six rules/);
+});
+
+test('AGENTS.md keeps a line that says when to read the reviewer\'s and pm\'s guide, not the guides themselves', () => {
+    const board = { board: { store: 'sqlite' } };
+    const reviewLine = /\nAs a reviewer \(the board names you on a task; board-inbox lists your review requests\): before you judge a landing, read `my-team api guide --topic review`[^\n]*read it again for each review\./;
+    const pmLine = /\nAs pm: before you add, assign, edit or cancel a task, record a decision or settle a finding, read `my-team api guide --topic pm`, and again after a context compaction\./;
+    const cases = [['dev', 'worker', {}, true, false], ['pm', 'orchestrator', {}, true, true], ['pm', 'orchestrator', { solo: true }, false, true],
+        ['dev', 'worker', { solo: true }, true, false], ['solo', null, {}, true, true]];
+    for (const [name, role, extra, review, pm] of cases) {
+        const text = agentsMd(name, role, { ...board, ...extra });
+        assert.equal(reviewLine.test(text), review, `${name} ${role} ${JSON.stringify(extra)}: review line`);
+        assert.equal(pmLine.test(text), pm, `${name} ${role} ${JSON.stringify(extra)}: pm line`);
+        assert.doesNotMatch(text, /board-verdict|board-review-queue|board-answer|goal-order|in_hand/, 'the guides carry those');
+    }
 });

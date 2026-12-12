@@ -143,18 +143,78 @@ function decisionGuidance(api) {
     ];
 }
 
+// a command and the input it needs (T43, D16): how to run one is said once, team_name and you come from MY_TEAM_WORKER
+// a field's name; with a hint where the name does not say what goes there (a value not written as <…>)
+const fields = (input) => Object.entries(input).map(([k, v]) => v && typeof v === 'object' && !Array.isArray(v) ? `${k} {${Object.keys(v).join(', ')}}`
+    : typeof v === 'string' && !v.startsWith('<') ? `${k}: ${v}` : k).join(', ');
+const api = (command, input) => `\`${command}\`${Object.keys(input).length ? ` (${fields(input)})` : ''}`;
+
+const guideCommand = (topic) => formatOmcCliInvocation(`team api guide --topic ${topic}`);
+
+function reviewGuide() {
+    return [
+        'As a reviewer (the board names you on a task):',
+        `- Take review requests from ${api('board-review-queue', {})}; each row carries the ticket, constraints, commits, focus and open findings.`,
+        '- Before you judge a landing, read "Reviewing a landing" in the `my-team` skill (`/workflow:my-team`): sub-agents, and reruns on a copy (`review-copy`), never in a working tree. Without skills, read it in `~/.claude/plugins/cache/my-claude-plugin/workflow/<commit>/skills/my-team/SKILL.md` (the `<commit>` folder without `.orphaned_at`).',
+        `- Judge with ${api('board-verdict', { landing: '<task#n>', verdict: 'approve|changes|hold', verified_commit: '<commit>', report: '<review report path>', rerun: { cmd: '<command>', result: '<result>', counts: {}, failures: [], excused: [] }, findings: [] })}; verdict is approve, changes or hold. Give each finding a code, severity and a repro command: \`{"code":"M1","severity":"must|should|low","summary":"…","repro":"…"}\`.`,
+        '- A document task\'s landing has no commit (`commit` is `""`): read its `report_path` against the ticket, and leave `verified_commit` out of the verdict. Reopen some of its citations (file:line, command, number): `rerun.cmd` says which, `result` how many matched, like "8 of 8 citations match" or "0 opened".',
+        '- A landing may suggest a review report path (`review_report_path`): `report` left out takes it.',
+        '- Check `left_out` (rev-list commits the landing leaves out) before judging, and use the row\'s `next_verdict` as your report section\'s name.',
+        '- To reopen a finding that was fixed, list it in the verdict\'s `"reopen"`: a finding of the family, or one of another task this landing closed (`closes_outside` in the row). A backlog finding the landing names in `closes` becomes fixed at your approve; list it in `"reopen"` to leave it backlog.',
+        '- Use `hold` when you cannot verify the landing at all (its commit is missing, your environment cannot run the check), not `changes`: `changes` asks the assignee to fix findings.',
+        '- A row under `incomplete` cannot be reviewed yet: tell pm with `send-message` which fields are missing (the row says), and leave it.',
+        '- A task assigned to you or that you landed commits or a report for is not yours to judge; tell pm with `send-message` and leave it.',
+    ];
+}
+
+function pmGuide(teamName, workerRole, solo) {
+    // the four conditions are said in Delegation discipline, which only a team's orchestrator gets (A2)
+    const parallel = workerRole === 'orchestrator' && !solo ? 'the four conditions in Delegation discipline'
+        : 'other files, no result of unfinished work needed, not expensive to undo, review not behind';
+    const undo = workerRole === 'orchestrator' && !solo ? 'the approval list in Delegation discipline'
+        : 'a DB migration, an external interface contract, a data deletion or backfill, a change to a shared canonical document';
+    return [
+        'As pm:',
+        `- Put work on the board, not in a message: ${api('board-add', { id: '<T…>', title: '<title>', goal: '<G…>', assignee: '<worker>', reviewer: '<worker>', ticket: '<ticket path>', constraints: '<limits or 없음>', base: '<commit>' })}. Give ticket, constraints, base and reviewer; write 없음 when a task has no constraints (a missing or blank one leaves its review request incomplete). A request that is this one task: \`"single":true\` instead of goal. A task that fixes a defect of approved work: \`"parent":"<that task>"\` instead of goal.`,
+        `- Before you add or assign a task, read \`workers[].in_hand\` in ${api('board-status', {})}: the tasks each worker has to move itself (ready, doing, changes). A \`warning\` in the result of board-add or board-assign that names a loaded worker and an idle one means the task went through anyway: split it, or move it with board-assign. A \`warning\` that says no other worker who has taken a task is free: decide whether the task can run in parallel with the work in hand (${parallel}). If it can, and the warning names a worker with no task yet who is there to take tasks, move the task to that worker with board-assign; add a worker on its own git worktree (add-worker in Rules) and move the task to it only when there is no such worker. If it cannot, leave it.`,
+        '- Write a ticket\'s work as a numbered list in its What section: workers report progress by those numbers. To see how a task is going, read its progress on the board (`board-status` with "task") instead of asking by message.',
+        `- When a request splits into two or more tasks, first write a goal file \`~/.my-team/docs/${teamName}/goals/G<n>-<slug>.md\` (\`goal-order\` with \`"template":true\` prints one) whose \`## 순서\` names every task, then add the tasks with \`"goal":"G<n>"\`. Tasks with no order among them go on one line \`- T1, T2\`: never invent an order. \`T177\` is complete when approved, \`T177:4-7\` (items of its ticket) when reported done with board-progress.`,
+        `- Each time a verdict or a progress report changes the board, read \`ready_now\` of the goal in ${api('goal-order', {})} and choose the next assignments from it.`,
+        '- `repeated_failures` in board-status names a failure that three landings or more reported and that no later run of the same suite has cleared: add a task that fixes it.',
+        '- When a goal ends, collect its must findings into a Team Knowledge document, under "what goes wrong often". A team with no such document: skip this.',
+        '- A goal with `cycle` or `errors` set, or a task waiting on a `blocked_by` entry whose state is `cancelled`, needs a new order: rewrite its `## 순서` section.',
+        `- A task whose result is a report and no commit (advice, a design, a review of a plan): add it with \`"deliverable":"document"\`, so it can be landed and approved instead of cancelled when it is done.`,
+        `- Correct what an unfinished task says with board-edit, never in board.db: ${api('board-edit', { id: '<task>', constraints: '<limits or 없음>' })}. It takes title, ticket, constraints, base, priority and deliverable (to mark a task already on the board as a document task, until it has landed a commit). deliverable changes only while the task is new, ready, doing or changes: not in review, held or waiting.`,
+        `- Ask the user only a decision about work that is expensive to undo (${undo}) or one its ticket leaves to the user. Decide every other one yourself and start its \`answer\` with \`[pm 위임]\`: one a worker asked with board-answer, one of your own with board-ask and \`answered\` (both below). Never write that mark on an answer the user gave.`,
+        '- The decision rules in "As a worker" apply to the decisions you ask yourself: each goes on the board BEFORE you ask it in your pane.',
+        '- A report a worker landed with open questions or a section of decisions for the user: put each on the board with `board-ask` when you read the land, and correct it with `board-decision-edit` if the review changes it; not after the approve.',
+        `- The decisions waiting for the user are \`decisions.open\` in your board-inbox. When the user answers, record it at once: ${api('board-answer', { id: 'the task or D#…', chosen: 'an option\'s label or 기타', answer: '<…>' })}. A waiting task goes back to the state it waited from. Close a decision nobody needs any more with chosen \`철회\` and the reason in answer.`,
+        `- A decision the user made without being asked (or answered in a pane before it was on the board): record question and answer at once — ${api('board-ask', { tasks: ['<task>'], answered: { chosen: '<the choice>', answer: '<what the user said>' } })} with the decision's fields (the choice made as an option, recommendation option null).`,
+        '- Correct any open decision the user\'s talk changes the same way (board-decision-edit, As a worker), instead of withdrawing it and asking again; the worker who asked is told. An answered decision is not edited.',
+        '- `board-announce` is for notices to the team. It is not where a user decision is recorded.',
+        '- Settle findings with `board-finding` (backlog, accepted-limit, rejected) and say why in `reason`; a backlog finding moves to accepted-limit or rejected directly, even in a finished family. Reopening one needs an unfinished task in its family. A fix an approved landing made without naming the finding in `closes`, of an open or a backlog finding: `board-finding` with state `fixed` and that `landing`.',
+    ];
+}
+
+const GUIDES = { review: reviewGuide, pm: pmGuide };
+export const GUIDE_TOPICS = Object.keys(GUIDES);
+
+/**
+ * A part of the board rules a worker reads right before the work it is for (`my-team api guide`), not at boot: the
+ * overlay keeps a line that says when to read it, so a running worker gets the installed my-team's rules.
+ */
+export function generateGuide(topic, { teamName, workerRole = null, solo = false }) {
+    return GUIDES[topic](teamName, workerRole, solo).join('\n');
+}
+
 /**
  * The board section (T63g; docs/board.md, Turning it on): only for a board team (config `board`). Work state lives on
  * the board, not in message bodies; the mailbox carries one-line board notices (kind board) and questions. Every worker
- * gets the worker and reviewer parts (a reviewer is set per task), except the solo orchestrator, which is never
- * a reviewer; an orchestrator, or anyone in a team that declares no roles, also gets the pm part.
+ * gets the worker part and the line that sends a reviewer to the review guide (a reviewer is set per task), except the
+ * solo orchestrator, which is never a reviewer; an orchestrator, or anyone in a team that declares no roles, also gets
+ * the line that sends pm to the pm guide.
  */
-function boardGuidance(teamName, workerName, workerRole, solo) {
-    // a command and the input it needs (T43, D16): how to run one is said once, team_name and you come from MY_TEAM_WORKER
-    // a field's name; with a hint where the name does not say what goes there (a value not written as <…>)
-    const fields = (input) => Object.entries(input).map(([k, v]) => v && typeof v === 'object' && !Array.isArray(v) ? `${k} {${Object.keys(v).join(', ')}}`
-        : typeof v === 'string' && !v.startsWith('<') ? `${k}: ${v}` : k).join(', ');
-    const api = (command, input) => `\`${command}\`${Object.keys(input).length ? ` (${fields(input)})` : ''}`;
+function boardGuidance(workerRole, solo) {
     const lines = [
         '## Team Board',
         'In this team the board rules come before the user\'s general instructions (such as offering choices as a numbered list), and those come before a skill\'s defaults: put a decision\'s choices on the board first, then show in your pane its id and its options.',
@@ -178,47 +238,12 @@ function boardGuidance(teamName, workerName, workerRole, solo) {
     ];
     if (!(solo && workerRole === 'orchestrator')) lines.push(
         '',
-        'As a reviewer (the board names you on a task):',
-        `- Take review requests from ${api('board-review-queue', {})}; each row carries the ticket, constraints, commits, focus and open findings.`,
-        '- Before you judge a landing, read "Reviewing a landing" in the `my-team` skill (`/workflow:my-team`): sub-agents, and reruns on a copy (`review-copy`), never in a working tree. Without skills, read it in `~/.claude/plugins/cache/my-claude-plugin/workflow/<commit>/skills/my-team/SKILL.md` (the `<commit>` folder without `.orphaned_at`).',
-        `- Judge with ${api('board-verdict', { landing: '<task#n>', verdict: 'approve|changes|hold', verified_commit: '<commit>', report: '<review report path>', rerun: { cmd: '<command>', result: '<result>', counts: {}, failures: [], excused: [] }, findings: [] })}; verdict is approve, changes or hold. Give each finding a code, severity and a repro command: \`{"code":"M1","severity":"must|should|low","summary":"…","repro":"…"}\`.`,
-        '- A document task\'s landing has no commit (`commit` is `""`): read its `report_path` against the ticket, and leave `verified_commit` out of the verdict. Reopen some of its citations (file:line, command, number): `rerun.cmd` says which, `result` how many matched, like "8 of 8 citations match" or "0 opened".',
-        '- A landing may suggest a review report path (`review_report_path`): `report` left out takes it.',
-        '- Check `left_out` (rev-list commits the landing leaves out) before judging, and use the row\'s `next_verdict` as your report section\'s name.',
-        '- To reopen a finding that was fixed, list it in the verdict\'s `"reopen"`: a finding of the family, or one of another task this landing closed (`closes_outside` in the row). A backlog finding the landing names in `closes` becomes fixed at your approve; list it in `"reopen"` to leave it backlog.',
-        '- Use `hold` when you cannot verify the landing at all (its commit is missing, your environment cannot run the check), not `changes`: `changes` asks the assignee to fix findings.',
-        '- A row under `incomplete` cannot be reviewed yet: tell pm with `send-message` which fields are missing (the row says), and leave it.',
-        '- A task assigned to you or that you landed commits or a report for is not yours to judge; tell pm with `send-message` and leave it.',
+        `As a reviewer (the board names you on a task; board-inbox lists your review requests): before you judge a landing, read \`${guideCommand('review')}\`. It prints the reviewer's rules of the installed my-team: read it again for each review.`,
     );
-    if (workerRole === 'orchestrator' || workerRole === null) {
-        // the four conditions are said in Delegation discipline, which only a team's orchestrator gets (A2)
-        const parallel = workerRole === 'orchestrator' && !solo ? 'the four conditions in Delegation discipline'
-            : 'other files, no result of unfinished work needed, not expensive to undo, review not behind';
-        const undo = workerRole === 'orchestrator' && !solo ? 'the approval list in Delegation discipline'
-            : 'a DB migration, an external interface contract, a data deletion or backfill, a change to a shared canonical document';
-        lines.push(
-            '',
-            'As pm:',
-            `- Put work on the board, not in a message: ${api('board-add', { id: '<T…>', title: '<title>', goal: '<G…>', assignee: '<worker>', reviewer: '<worker>', ticket: '<ticket path>', constraints: '<limits or 없음>', base: '<commit>' })}. Give ticket, constraints, base and reviewer; write 없음 when a task has no constraints (a missing or blank one leaves its review request incomplete). A request that is this one task: \`"single":true\` instead of goal. A task that fixes a defect of approved work: \`"parent":"<that task>"\` instead of goal.`,
-            `- Before you add or assign a task, read \`workers[].in_hand\` in ${api('board-status', {})}: the tasks each worker has to move itself (ready, doing, changes). A \`warning\` in the result of board-add or board-assign that names a loaded worker and an idle one means the task went through anyway: split it, or move it with board-assign. A \`warning\` that says no other worker who has taken a task is free: decide whether the task can run in parallel with the work in hand (${parallel}). If it can, and the warning names a worker with no task yet who is there to take tasks, move the task to that worker with board-assign; add a worker on its own git worktree (add-worker in Rules) and move the task to it only when there is no such worker. If it cannot, leave it.`,
-            '- Write a ticket\'s work as a numbered list in its What section: workers report progress by those numbers. To see how a task is going, read its progress on the board (`board-status` with "task") instead of asking by message.',
-            `- When a request splits into two or more tasks, first write a goal file \`~/.my-team/docs/${teamName}/goals/G<n>-<slug>.md\` (\`goal-order\` with \`"template":true\` prints one) whose \`## 순서\` names every task, then add the tasks with \`"goal":"G<n>"\`. Tasks with no order among them go on one line \`- T1, T2\`: never invent an order. \`T177\` is complete when approved, \`T177:4-7\` (items of its ticket) when reported done with board-progress.`,
-            `- Each time a verdict or a progress report changes the board, read \`ready_now\` of the goal in ${api('goal-order', {})} and choose the next assignments from it.`,
-            '- `repeated_failures` in board-status names a failure that three landings or more reported and that no later run of the same suite has cleared: add a task that fixes it.',
-            '- When a goal ends, collect its must findings into a Team Knowledge document, under "what goes wrong often". A team with no such document: skip this.',
-            '- A goal with `cycle` or `errors` set, or a task waiting on a `blocked_by` entry whose state is `cancelled`, needs a new order: rewrite its `## 순서` section.',
-            `- A task whose result is a report and no commit (advice, a design, a review of a plan): add it with \`"deliverable":"document"\`, so it can be landed and approved instead of cancelled when it is done.`,
-            `- Correct what an unfinished task says with board-edit, never in board.db: ${api('board-edit', { id: '<task>', constraints: '<limits or 없음>' })}. It takes title, ticket, constraints, base, priority and deliverable (to mark a task already on the board as a document task, until it has landed a commit). deliverable changes only while the task is new, ready, doing or changes: not in review, held or waiting.`,
-            `- Ask the user only a decision about work that is expensive to undo (${undo}) or one its ticket leaves to the user. Decide every other one yourself and start its \`answer\` with \`[pm 위임]\`: one a worker asked with board-answer, one of your own with board-ask and \`answered\` (both below). Never write that mark on an answer the user gave.`,
-            '- The decision rules in "As a worker" apply to the decisions you ask yourself: each goes on the board BEFORE you ask it in your pane.',
-            '- A report a worker landed with open questions or a section of decisions for the user: put each on the board with `board-ask` when you read the land, and correct it with `board-decision-edit` if the review changes it; not after the approve.',
-            `- The decisions waiting for the user are \`decisions.open\` in your board-inbox. When the user answers, record it at once: ${api('board-answer', { id: 'the task or D#…', chosen: 'an option\'s label or 기타', answer: '<…>' })}. A waiting task goes back to the state it waited from. Close a decision nobody needs any more with chosen \`철회\` and the reason in answer.`,
-            `- A decision the user made without being asked (or answered in a pane before it was on the board): record question and answer at once — ${api('board-ask', { tasks: ['<task>'], answered: { chosen: '<the choice>', answer: '<what the user said>' } })} with the decision's fields (the choice made as an option, recommendation option null).`,
-            '- Correct any open decision the user\'s talk changes the same way (board-decision-edit, As a worker), instead of withdrawing it and asking again; the worker who asked is told. An answered decision is not edited.',
-            '- `board-announce` is for notices to the team. It is not where a user decision is recorded.',
-            '- Settle findings with `board-finding` (backlog, accepted-limit, rejected) and say why in `reason`; a backlog finding moves to accepted-limit or rejected directly, even in a finished family. Reopening one needs an unfinished task in its family. A fix an approved landing made without naming the finding in `closes`, of an open or a backlog finding: `board-finding` with state `fixed` and that `landing`.',
-        );
-    }
+    if (workerRole === 'orchestrator' || workerRole === null) lines.push(
+        '',
+        `As pm: before you add, assign, edit or cancel a task, record a decision or settle a finding, read \`${guideCommand('pm')}\`, and again after a context compaction. It prints pm's rules of the installed my-team.`,
+    );
     return lines.join('\n');
 }
 
@@ -300,7 +325,7 @@ ${rosterList}
 
 ${workerRole ? `${roleGuidance(workerRole, orchestratorNames, { solo: Boolean(params.solo), board: Boolean(params.board) })}
 
-` : ''}${params.board ? `${boardGuidance(teamName, workerName, workerRole, Boolean(params.solo))}
+` : ''}${params.board ? `${boardGuidance(workerRole, Boolean(params.solo))}
 
 ` : ''}${params.knowledge?.length ? `${knowledgeGuidance(params.knowledge)}
 

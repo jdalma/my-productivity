@@ -11,7 +11,7 @@ func newlyMyTurn(prev: Board?, next: Board) -> [Session] {
     return sessions(next).filter { $0.myTurn && was[$0.handle] == false }
 }
 
-/// Posts one notification per my_turn transition; clicking one focuses that session.
+/// Posts one notification per my_turn transition; clicking one shows that session (`Tower.show`).
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private let onClick: (String) -> Void

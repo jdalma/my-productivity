@@ -100,7 +100,9 @@ struct BoardView: View {
             openTaskBoard: model.flatMap { taskBoardTeam(of: nav.current.row, $0) }.map { team in { openTaskBoard(team) } },
             showTerminal: viewSwitchHere.map { s in { ide.screens.show(editor: false, on: s.screen) } },
             showEditor: viewSwitchHere.map { s in { ide.screens.show(editor: true, on: s.screen) } },
-            lines: (model.map(topLevelLines) ?? []).map { row in { pick(Screen(row)) } }))
+            // the whole sidebar's lines, not a search's: a search would renumber them
+            lines: (tower.board.map { numberedLines(sidebarModel(board: $0, history: [], query: "", filter: .claude, historyLimit: 0, home: home)) } ?? [])
+                .map { line in (title: line.title, go: { pick(Screen(line.id)) }) }))
         .environment(\.boardFontScale, scale.value)
         .background(BoardWindowBehavior())
         .alert(tower.failure?.title ?? "", isPresented: Binding { tower.failure != nil } set: { if !$0 { tower.failure = nil } },
@@ -280,6 +282,15 @@ struct BoardView: View {
         .contextMenu(forSelectionType: RowID.self) { rowMenu($0, model) } primaryAction: { rowAction($0, model) }
         .onKeyPress(.rightArrow) { arrow(unfold: true, model) }
         .onKeyPress(.leftArrow) { arrow(unfold: false, model) }
+        .onKeyPress(.upArrow) { teamStep(up: true, model) }
+        .onKeyPress(.downArrow) { teamStep(up: false, model) }
+    }
+
+    private func teamStep(up: Bool, _ model: SidebarModel) -> KeyPress.Result {
+        guard let to = teamArrowStep(up: up, selection: selection, teams: model.teams,
+                                     expanded: { opened.isExpanded($0, query: query) }) else { return .ignored }
+        pick(Screen(to))
+        return .handled
     }
 
     private func arrow(unfold: Bool, _ model: SidebarModel) -> KeyPress.Result {
@@ -323,6 +334,11 @@ struct BoardView: View {
     private func perform(_ item: RowMenuItem, on id: RowID, _ model: SidebarModel) {
         let row = model.liveRows.first { $0.id == id }
         switch item {
+        case .open:
+            // its screen, its terminal taking the keyboard: Return and a double click type straight into the session
+            pick(Screen(id))
+            keyboardScreen = Screen(id)
+            keyboardRequests += 1
         case .focus: if let row { tower.focus(row.session.handle) }
         case .diff: if let row { openWindow(id: "diff", value: DiffTarget(workspace: row.session.cwd)) }
         case .copyPath: if let row { copy(row.session.cwd) }
@@ -581,6 +597,7 @@ struct TeamHeader: View {
                 .accessibilityLabel(shuttingDown ? "\(team.name), 팀을 종료하는 중"
                                                  : teamLineLabel(team) + (team.hasTaskBoard ? ", " + board.spoken : ""))
                 .accessibilityValue(expanded ? "펼침" : "접힘")
+                .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityAction(named: expanded ? "접기" : "펴기", toggle)
                 .accessibilityAction(named: "팀 화면 열기", pick)
                 .accessibilityActions {
@@ -820,7 +837,7 @@ private struct DetailView: View {
         if let team = row.teamName.flatMap({ n in board.teams.first { $0.name == n } }),
            let target = attachTarget(worker: row.session, team: team), let pane = target.pane {
             IdeArea(root: row.session.cwd, worker: row.worker?.workerName, at: board.at, state: ide, screen: ViewSwitch.pane(pane),
-                    terminal: AnyView(TerminalArea(target: target, picked: openPane, repick: repick)))
+                    terminal: AnyView(TerminalArea(target: target, picked: openPane, repick: repick, keyboard: keyboard)))
                 .padding(16)
         } else {
             sessionDetail(row)
@@ -915,7 +932,7 @@ private struct DetailView: View {
                     head
                     IdeArea(root: workspace, worker: worker, at: board.at, state: self.ide,
                             screen: attach.map(ViewSwitch.session),
-                            terminal: attach.map { AnyView(TerminalArea(target: $0)) })
+                            terminal: attach.map { AnyView(TerminalArea(target: $0, repick: repick, keyboard: keyboard)) })
                         .frame(maxHeight: .infinity)
                 }
                 .padding(16)

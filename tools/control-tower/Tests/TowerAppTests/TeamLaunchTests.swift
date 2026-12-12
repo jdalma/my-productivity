@@ -597,7 +597,6 @@ private final class Stubs {
     #expect(!FileManager.default.fileExists(atPath: path), "a config is started as it is")
 }
 
-/// A resumed run's config goes to ~/teams, which may not be there yet, before my-team starts it.
 /// T164 U31: my-team start returned, and the board never saw the team: that is a failure to say, not a line that goes.
 /// A start still running is not one: its own timeout reports it.
 @Test func aStartThatReturnedButNeverShowedTheTeamIsReported() {
@@ -625,6 +624,21 @@ private final class Stubs {
     #expect(stayed && !movedOn)
 }
 
+/// R158 S1: the board may see the team before its my-team start returns. Its 띄우는 중 line goes then, and the screen
+/// still opens when the start returns, if the user stayed.
+@Test func aTeamSeenBeforeItsStartReturnedStillOpensItsScreen() {
+    let t0 = Date(timeIntervalSince1970: 1_000)
+    var launches = TeamLaunches()
+    _ = launches.begin("shop", at: t0, picks: 0)
+    #expect(launches.settle(running: ["shop"], now: t0.addingTimeInterval(5)).isEmpty)
+    #expect(launches.teams.isEmpty, "running now: no 띄우는 중 line")
+    let opens = launches.ran("shop", config: "/t/shop.json", at: t0.addingTimeInterval(8), picks: 0)
+    #expect(opens)
+    #expect(!launches.pending("shop"))
+    #expect(launches.settle(running: [], now: t0.addingTimeInterval(8 + TeamLaunches.wait + 1)).isEmpty, "seen run: no failure")
+}
+
+/// A resumed run's config goes to ~/teams, which may not be there yet, before my-team starts it.
 @Test func aResumedRunsConfigIsWrittenInAFolderMadeForIt() throws {
     let root = NSTemporaryDirectory() + "resume-\(UUID().uuidString)"
     defer { try? FileManager.default.removeItem(atPath: root) }

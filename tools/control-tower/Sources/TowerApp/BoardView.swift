@@ -56,6 +56,13 @@ struct BoardView: View {
             go(Screen(request))
             tower.boardSelectRequest = nil
         }
+        .onChange(of: tower.appSelectRequest, initial: true) { _, request in
+            guard let request else { return }
+            let picks = tower.screenPicks
+            go(Screen(request))
+            tower.screenPicks = picks  // the app's own move: another started team's screen still opens after it
+            tower.appSelectRequest = nil
+        }
         .onChange(of: tower.ideOpenRequest, initial: true) { _, request in
             guard let request else { return }
             tower.ideOpenRequest = nil

@@ -14,6 +14,8 @@ final class Tower {
     private(set) var historyRead = false
     /// A row the dropdown asked the board to select; the board takes it, open already or opening now.
     var boardSelectRequest: RowID?
+    /// A screen the app opens by itself (a started team's): not counted in `screenPicks`, which are the user's (R158 L1).
+    var appSelectRequest: RowID?
     /// Screens the board has gone to: a 팀 실행 opens its team's screen only when none was picked since (T164 U32).
     var screenPicks = 0
     /// A task board link's file for the board window's editor (D#17); the board takes it with the row it selects.
@@ -266,7 +268,8 @@ final class Tower {
         let path = "\(teamsDir)/\(teamRun.team).resume.json"
         do { try writeTeamConfig(data, to: path) } catch {
             launches.cancel(teamRun.team)
-            return show(teamStartFailure(team: teamRun.team, config: path, error))
+            // the resume file was not written: the command to try is the team's own config's (R158 L2)
+            return show(teamStartFailure(team: teamRun.team, config: teamConfigPath(named: teamRun.team, in: teamsDir) ?? path, error))
         }
         startTeam(teamRun.team, config: path)
     }
@@ -292,7 +295,7 @@ final class Tower {
             do {
                 try await FocusRunner.run([teamStartArgv(config: config, myTeam: myTeamBin)], env: myTeamEnvironment(),
                                           timeout: teamStartTimeout)
-                if launches.ran(team, config: config, at: Date(), picks: screenPicks) { showTeam(team) }
+                if launches.ran(team, config: config, at: Date(), picks: screenPicks) { appSelectRequest = .team(team) }
             } catch {
                 launches.cancel(team)
                 show(teamStartFailure(team: team, config: config, error))

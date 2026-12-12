@@ -126,10 +126,13 @@ struct TeamLaunches {
         var picks: Int
         /// Set once `my-team start` returned, with the config it started from.
         var config: String?
+        /// The board saw it run before its start returned: no 띄우는 중 line, kept for `ran` to open its screen.
+        var seen = false
     }
     private var started: [String: Launch] = [:]
 
-    func pending(_ team: String) -> Bool { started[team] != nil }
+    /// Being started and not yet seen running.
+    func pending(_ team: String) -> Bool { started[team].map { !$0.seen } ?? false }
 
     /// false while `team` is already being started.
     mutating func begin(_ team: String, at now: Date, picks: Int = 0) -> Bool {
@@ -140,25 +143,32 @@ struct TeamLaunches {
 
     mutating func cancel(_ team: String) { started[team] = nil }
 
-    /// The teams being started, by name.
-    var teams: [String] { started.keys.sorted() }
+    /// The teams being started and not yet seen running, by name.
+    var teams: [String] { started.filter { !$0.value.seen }.keys.sorted() }
 
     /// `my-team start` of `team` returned: the board has `wait` from now to see it run. true when the user picked no
     /// other screen since the click, so the team's screen may open; false leaves them where they went (T164 U32).
     mutating func ran(_ team: String, config: String, at now: Date, picks: Int) -> Bool {
         guard var l = started[team] else { return false }
         let stayed = l.picks == picks
-        (l.at, l.config) = (now, config)
-        started[team] = l
+        if l.seen {
+            started[team] = nil
+        } else {
+            (l.at, l.config) = (now, config)
+            started[team] = l
+        }
         return stayed
     }
 
     /// Drops the teams that run now, and returns the ones whose start returned `wait` ago with no team on the board:
-    /// a failure to say, not a line that goes (T164 U31). A start still running is left to its own timeout.
+    /// a failure to say, not a line that goes (T164 U31). A start still running is left to its own timeout; one whose
+    /// team already runs is kept as seen until it returns, which opens its screen (R158 S1).
     mutating func settle(running: Set<String>, now: Date) -> [(team: String, config: String)] {
         var late: [(team: String, config: String)] = []
+        for team in running where started[team]?.config == nil { started[team]?.seen = true }
         started = started.filter { team, l in
-            if running.contains(team) { return false }
+            if running.contains(team) { return l.config == nil }
+            if l.seen { return true }
             guard let config = l.config, now.timeIntervalSince(l.at) >= Self.wait else { return true }
             late.append((team, config))
             return false

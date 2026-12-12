@@ -275,7 +275,9 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     #expect(menu.agents[1].rows.map(\.id) == [.live("pid:7#1")])
 }
 
-@Test func theDropdownListsOnlyWhatIsOpenInATerminal() {
+/// A single session outside a terminal is left out; every running team is listed, one with no terminal attached too
+/// (T154 U4: the app starts teams with --detached, and their screens are on the board).
+@Test func theDropdownListsEveryTeamAndOnlySessionsOpenInATerminal() {
     var detachedTeam = team("u", [worker("d", session: session("pane:u:%1"))])
     detachedTeam.attached = false
     var closed = session("pid:2", cwd: "/Users/me/closed")
@@ -285,7 +287,7 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     let board = Board(at: at, teams: [team("t", [worker("a", session: session("pane:t:%1"))]), detachedTeam],
                       loose: [session("pid:1", cwd: "/Users/me/open"), closed, closedCodex])
     let menu = menuModel(board, history: [], home: "/Users/me")
-    #expect(menu.teams.map(\.name) == ["t"])
+    #expect(menu.teams.map(\.name) == ["t", "u"])
     // the codex group held only a closed session, so it is gone with its header
     #expect(menu.agents.map(\.agent) == [.claude])
     #expect(menu.agents[0].rows.map(\.folder) == ["open"])
@@ -296,7 +298,7 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     var allClosed = board
     allClosed.teams = [detachedTeam]
     allClosed.loose = [closed, closedCodex]
-    #expect(menuSections(menuModel(allClosed, history: [], home: "/Users/me")).isEmpty)
+    #expect(menuSections(menuModel(allClosed, history: [], home: "/Users/me")).map(\.title) == ["my-team · 보드에서 열기"])
 }
 
 @Test func aTeamLineSelectsItsWaitingWorkerElseItsFirst() {
@@ -892,7 +894,7 @@ private func teamHistory(_ id: String, team: String?, worker: String, at: String
     let menu = menuModel(board, history: [], home: "/Users/me")
     #expect(menu.myTurn.map(\.id) == model(board).queue.map(\.id), "the board's 내 차례 list")
     let sections = menuSections(menu)
-    #expect(sections.map(\.title) == ["내 차례 2 · 보드에서 열기", "my-team · 보드에서 열기", "Claude · 내 차례 1 · 터미널로 이동", "Codex · 터미널로 이동"])
+    #expect(sections.map(\.title) == ["내 차례 2 · 보드에서 열기", "my-team · 보드에서 열기", "Claude · 내 차례 1", "Codex"])
 
     let mine = sections[0].lines
     #expect(mine.map(\.target) == [.board(.live("pid:9#1")), .board(.live("pane:t:%2#1"))], "the longer wait first, on the board")

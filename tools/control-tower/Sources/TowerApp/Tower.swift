@@ -58,7 +58,7 @@ final class Tower {
     let advisor = UsageAdvisor(defaults: .standard, store: UsageAdviceStore(), run: towerDryRun.map(dryAdviceRun) ?? claudeAdviceRun)
 
     init() {
-        notifier = Notifier(onClick: { [weak self] in self?.focus($0) },
+        notifier = Notifier(onClick: { [weak self] in self?.show($0) },
                             onDecision: { [weak self] team, id in self?.openDecision(team: team, id: id) })
         // the terminals' sessions an app killed before it could end its tmux clients
         Task.detached {
@@ -173,6 +173,16 @@ final class Tower {
         if !all.isEmpty, next != stored { UserDefaults.standard.set(next, forKey: taskPanelPrefsKey) }
     }
 
+    /// Shows `handle`'s session: its screen on the board when it is in tmux, else its own terminal (`focus`).
+    func show(_ handle: String) {
+        if let board, let row = appScreen(of: handle, in: board, home: homeDirectory()) {
+            boardSelectRequest = row
+            boardOpenRequested = true
+        } else {
+            focus(handle)
+        }
+    }
+
     /// Moves focus to `handle`. Failures surface as an alert or a notification; the app never crashes on them.
     func focus(_ handle: String) {
         guard let board else { return }
@@ -202,10 +212,11 @@ final class Tower {
         }
     }
 
-    /// Double click on a history row: focus the running session that reads it, else resume it in a new Ghostty window.
+    /// Double click on a history row: show the running session that reads it (`show`), else resume it in a new Ghostty
+    /// window.
     func open(_ h: HistorySession) {
         if let s = sessions(board ?? Board(at: "", teams: [], loose: [])).first(where: { $0.transcript == h.transcriptPath }) {
-            focus(s.handle)
+            show(s.handle)
             return
         }
         var ended = h

@@ -53,6 +53,7 @@ private struct MenuBarLabel: View {
     var body: some View {
         let n = tower.myTurn
         Image(systemName: "antenna.radiowaves.left.and.right")
+            .accessibilityLabel(menuBarAccessibilityLabel(myTurn: n))
             .onChange(of: tower.boardOpenRequested, initial: true) { _, requested in
                 guard requested else { return }
                 tower.boardOpenRequested = false
@@ -64,7 +65,7 @@ private struct MenuBarLabel: View {
                 tower.taskBoardOpenRequest = nil
                 OpenWindows.show { openWindow(id: "taskBoard", value: target) }
             }
-        if n > 0 { Text("\(n)") }
+        if n > 0 { Text("\(n)").accessibilityHidden(true) }
     }
 }
 
@@ -165,7 +166,7 @@ struct WindowNavigation {
     var showTerminal: (() -> Void)?
     var showEditor: (() -> Void)?
     /// The sidebar's teams and single terminals in order (`topLevelLines`): the number keys go to the Nth.
-    var lines: [() -> Void] = []
+    var lines: [(title: String, go: () -> Void)] = []
 
     /// A back or forward that is there only when the history has somewhere to go, so its menu item is off when the
     /// window's toolbar button is (R3 L1).
@@ -266,7 +267,7 @@ struct TowerCommands: Commands {
         CommandMenu("이동") {
             // the sidebar's teams and single terminals, skipping a team's workers
             ForEach(1...9, id: \.self) { n in
-                Button("\(n)번째 팀·터미널") { nav?.lines[n - 1]() }
+                Button(nav.flatMap { n <= $0.lines.count ? "\(n). \($0.lines[n - 1].title)" : nil } ?? "\(n)번째 팀·터미널") { nav?.lines[n - 1].go() }
                     .keyboardShortcut(Shortcut.line(n))
                     .disabled((nav?.lines.count ?? 0) < n)
             }

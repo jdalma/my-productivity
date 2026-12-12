@@ -1529,3 +1529,22 @@ both('T160: adding a root task with the ticket of a done root task warns to deri
     const other = await b.as('pm').add({ id: 'T3', title: 'o', ticket: '/t/T3.md', assignee: 'core', reviewer: 'rv' });
     assert.equal(other.warnings, undefined);
 });
+
+both('T173: the user records an answer as "user" and the asker and pm hear of it; the user runs no other command', async (setup) => {
+    const b = await setup();
+    await b.as('pm').add({ id: 'T1', title: 't', assignee: 'core', reviewer: 'rv', base: BASE });
+    await b.as('core').take({ id: 'T1' });
+    await b.as('core').wait(ask());
+    b.sent.length = 0;
+    const r = await b.as('user').answer(chose('B', 'B, said in the app'));
+    assert.deepEqual([r.task.state, r.decision.answered_by], ['doing', 'user']);
+    assert.deepEqual(b.sent.at(-1).to, ['core', 'pm', 'rv']);
+    await rejects(b.as('user').take({ id: 'T1' }), 'forbidden');
+    await rejects(b.as('user').ask({ ...ask(), id: undefined }), 'forbidden');
+
+    await b.as('core').wait(ask('T1', 'Which again?'));
+    b.sent.length = 0;
+    const p = await b.as('pm').answer(chose('A', 'A'));
+    assert.equal(p.decision.answered_by, 'pm');
+    assert.deepEqual(b.sent.at(-1).to, ['core', 'rv'], 'pm records as before');
+});

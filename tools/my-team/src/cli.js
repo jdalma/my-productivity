@@ -288,7 +288,7 @@ async function main() {
         cancel: 'Cancel a task (pm): id; findings (backlog|accepted-limit|rejected) for its unsettled ones',
         announce: 'Tell the whole team (pm): body',
         wait: 'Wait for the user\'s decision (pm or the assignee): id, question, context, options [{label, detail, pros, cons}, two or more], recommendation {option (a label or null), reason}, impact; refs',
-        answer: 'Record the user\'s decision (pm): id (a waiting task, or a decision D#…), chosen (an option\'s label or 기타; 철회 closes a decision no longer needed), answer; a task goes back to the state it waited from',
+        answer: 'Record the user\'s decision (pm; the user with by "user", from no worker\'s process): id (a waiting task, or a decision D#…), chosen (an option\'s label or 기타; 철회 closes a decision no longer needed), answer; a task goes back to the state it waited from',
         ask: 'Ask the user a decision that stops no task (anyone): question, context, options, recommendation, impact; refs, tasks (the tasks it serves). pm records one already made with answered {chosen, answer}',
         'decision-edit': 'Correct an open decision (pm or the worker who asked): id (a decision D#…, or a waiting task), and what changed of question, context, options, recommendation, impact, refs; tasks (a D#… only)',
         progress: 'Say where your task is (the assignee, doing or changes): id, item (the ticket\'s numbered item, 0 for work outside them), note, done',

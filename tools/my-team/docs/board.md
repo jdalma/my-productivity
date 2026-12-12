@@ -55,7 +55,7 @@ shell (no `MY_TEAM_WORKER`), a write command names its worker in `by` and a read
 | `board-note` | anyone | **`body`**; `id` (task), `to` (workers to tell) | `note` |
 | `board-announce` | pm | **`body`** | `announcement` |
 | `board-wait` | pm or the task's assignee | **`id`**, **`question`**, **`context`**, **`options`** (two or more, each **`label`**, **`pros`**, **`cons`**; `detail`), **`recommendation`** `{option (a label or null), reason}`, **`impact`**; `refs` | `task` |
-| `board-answer` | pm | **`id`** (a waiting task, or a decision `D#…`), **`chosen`** (an option's `label`, or `기타`; on a decision also `철회`; spaces around it ignored), **`answer`** | `task` and `decision` for a task; `decision` for a `D#…` |
+| `board-answer` | pm; the user, with `by` `user` from a process that is no worker's (below) | **`id`** (a waiting task, or a decision `D#…`), **`chosen`** (an option's `label`, or `기타`; on a decision also `철회`; spaces around it ignored), **`answer`** | `task` and `decision` for a task; `decision` for a `D#…` |
 | `board-ask` | anyone; with `answered`, pm | **`question`**, **`context`**, **`options`** (two or more, or one with `answered`; each **`label`**, **`pros`**, **`cons`**; `detail`), **`recommendation`**, **`impact`**; `refs`, `tasks` (the tasks it serves), `answered` `{chosen, answer}` | `decision` |
 | `board-decision-edit` | pm or the worker who asked | **`id`** (an open decision `D#…`, or a waiting task), and one or more of `question`, `context`, `options`, `recommendation`, `impact`, `refs`; `tasks` (a `D#…` only) | `decision` for a `D#…`, `task` for a waiting task; `changed` (the fields that changed) |
 | `board-progress` | the task's assignee, in `doing` or `changes` | **`id`**, **`item`** (the ticket's numbered item, 1 up; 0 for work outside them), **`note`**, **`done`** (true or false) | `progress` |
@@ -134,6 +134,14 @@ more, with the reason in `answer`; it is no option's label. A decision the user 
 in a pane) is recorded by pm in one call: `board-ask` with `answered` `{chosen, answer}`, one option or more.
 An `answer` that starts with `[pm 위임]` is a decision pm made itself (the pm part of AGENTS.md says which ones it
 may); the answer to a decision the user made never starts with it.
+
+**The user's own answer.** The user records an answer outside any worker, from control-tower or the user's shell:
+`my-team api board-answer --input '{"team_name":"<team>","by":"user","id":"<task or D#…>","chosen":"<label>","answer":"<the user's words>"}' --json`.
+It is `board-answer` with `answered_by` `user`, and the same rules: an answered decision, a task that no longer
+waits and a `chosen` that is no option's label are refused. A waiting task goes back to the state it waited from.
+The asker (a waiting task's `asked_by`, a decision's asker), the task's assignee and reviewer, and pm are told,
+with `user` as the notice's sender. Only `board-answer` takes `by` `user`, and only in a process without
+`MY_TEAM_WORKER`: a worker's process is refused (`forbidden`). pm does not record such an answer again.
 
 **Editing an open decision.** Talk about a decision changes its question, its options or what is recommended.
 `board-decision-edit` changes the decision in place, so its one entry says what is asked now:

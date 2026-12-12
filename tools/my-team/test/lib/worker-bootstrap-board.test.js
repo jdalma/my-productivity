@@ -340,3 +340,10 @@ test('T166: pm is told how a new announcement retires earlier ones by its head',
     }
     assert.doesNotMatch(overlay('dev', 'worker', board), /\[접힘/);
 });
+
+test('T173: pm is told an answer the user recorded in the app is not recorded again', () => {
+    const board = { board: { store: 'sqlite' } };
+    for (const pm of [overlay('pm', 'orchestrator', board), overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('solo', null, board)]) {
+        assert.match(pm, /answered_by` `user`[^\n]*the user recorded it[^\n]*do not record it again/);
+    }
+});

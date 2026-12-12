@@ -190,3 +190,47 @@ test('through the CLI: pm edits a task; a document task lands from a folder that
     assert.deepEqual(status.recent.map((e) => e.action), ['add', 'take', 'edit', 'land', 'verdict']);
     assert.deepEqual(status.recent[2].detail.changed.deliverable, { from: null, to: 'document' });
 });
+
+/** The user's shell (control-tower runs the CLI this way): no MY_TEAM_WORKER. */
+function asUser(base, command, input) {
+    const env = { ...process.env, MY_TEAM_STATE_ROOT_BASE: base };
+    for (const k of ['MY_TEAM_WORKER', 'OMC_TEAM_WORKER', 'MY_TEAM_STATE_ROOT', 'TMUX', 'TMUX_PANE']) delete env[k];
+    const r = spawnSync(process.execPath, [MY_TEAM, 'api', command, '--input', JSON.stringify({ team_name: TEAM, ...input }), '--json'], { env, encoding: 'utf-8' });
+    return { code: r.status, json: JSON.parse(r.stdout) };
+}
+
+test('T173: the user records an answer from outside any worker with by "user"; a worker process cannot answer as the user', { skip: hasSqlite ? false : 'node:sqlite needs Node >= 22.13' }, async (t) => {
+    const repo = scratchRepo(t);
+    const { base, root } = scratchTeam(t, repo.dir);
+    const option = (label) => ({ label, detail: `${label} in full`, pros: [`${label} is quick`], cons: [`${label} is narrow`] });
+    const brief = { question: 'A or B?', context: 'why now', options: [option('A'), option('B')], recommendation: { option: 'A', reason: 'quick' }, impact: 'what changes' };
+    as(base, 'pm', 'board-add', { id: 'T1', title: 'first', single: true, assignee: 'core', reviewer: 'rv', base: repo.commit('base') });
+    as(base, 'core', 'board-take', { id: 'T1' });
+    as(base, 'core', 'board-wait', { id: 'T1', ...brief });
+    const asked = as(base, 'core', 'board-ask', { tasks: ['T1'], ...brief, question: 'C or D?' });
+    const before = { core: spool(root, 'core').length, pm: spool(root, 'pm').length };
+
+    const refused = (() => {
+        const env = { ...process.env, MY_TEAM_STATE_ROOT_BASE: base, MY_TEAM_WORKER: `${TEAM}/pm` };
+        for (const k of ['OMC_TEAM_WORKER', 'MY_TEAM_STATE_ROOT', 'TMUX', 'TMUX_PANE']) delete env[k];
+        const r = spawnSync(process.execPath, [MY_TEAM, 'api', 'board-answer', '--input', JSON.stringify({ team_name: TEAM, by: 'user', id: 'T1', chosen: 'A', answer: 'x' }), '--json'], { env, encoding: 'utf-8' });
+        return { code: r.status, json: JSON.parse(r.stdout) };
+    })();
+    assert.equal(refused.code, 1);
+    assert.equal(refused.json.code, 'forbidden');
+    assert.match(refused.json.message, /user/);
+
+    const task = asUser(base, 'board-answer', { by: 'user', id: 'T1', chosen: 'B', answer: 'B, from the app' });
+    assert.equal(task.code, 0, JSON.stringify(task.json));
+    assert.deepEqual([task.json.task.state, task.json.decision.answered_by], ['doing', 'user']);
+    const dec = asUser(base, 'board-answer', { by: 'user', id: asked.decision.id, chosen: 'A', answer: 'A' });
+    assert.deepEqual([dec.code, dec.json.decision.answer.answered_by], [0, 'user']);
+    assert.equal(spool(root, 'core').length - before.core, 2, 'the asker hears of both');
+    assert.equal(spool(root, 'pm').length - before.pm, 2, 'pm hears of both');
+    assert.equal(spool(root, 'core').at(-1).from_worker, 'user');
+
+    const again = asUser(base, 'board-answer', { by: 'user', id: asked.decision.id, chosen: 'A', answer: 'A' });
+    assert.deepEqual([again.code, again.json.code], [1, 'invalid-transition']);
+    const wrong = asUser(base, 'board-answer', { by: 'user', id: 'T1', chosen: 'Z', answer: 'z' });
+    assert.equal(wrong.code, 1, 'T1 waits no more');
+});

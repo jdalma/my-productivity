@@ -21,7 +21,7 @@
  */
 
 import {
-    BoardError, COMMIT, DELIVERABLES, FINDING_CODE, FINDING_MOVES, FIXABLE, IN_HAND, SETTLED, SEVERITIES, TASK_ID, TERMINAL, VERDICTS,
+    BoardError, COMMIT, DELIVERABLES, FINDING_CODE, FINDING_MOVES, FIXABLE, IN_HAND, SETTLED, SEVERITIES, TASK_ID, TERMINAL, USER, VERDICTS,
     briefWarnings, fail, isDocument, loadWarning, pathWarning, move, nextDerived, nextNumbered, nextVerdictId, pmsOf,
 } from './rules.js';
 import { pendingBacklogCloses, waitId } from './queries.js';
@@ -179,9 +179,9 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
         }
     }
 
-    /** Applies a planned command, then notifies and logs the event; failures there are warnings. */
-    async function run(build) {
-        if (!names().includes(actor)) fail('forbidden', `${actor} is not in the team`);
+    /** Applies a planned command, then notifies and logs the event; failures there are warnings. `userMay`: USER may run it. */
+    async function run(build, { userMay = false } = {}) {
+        if (!names().includes(actor) && !(userMay && actor === USER)) fail('forbidden', `${actor} is not in the team`);
         const { plan, applied } = await attempt(build);
         const warnings = plan.warning ? [plan.warning] : [];
         const to = [...new Set(plan.notify ?? [])].filter((n) => n && n !== actor);
@@ -219,7 +219,7 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
                 updates: [touch('decision', d, { state: 'answered', answer })],
                 log: [log('answer', 'decision', d.id, { detail: { question: d.brief.question, chosen: answer.chosen, answer: answer.answer } })],
             },
-            notify: [d.created_by],
+            notify: [d.created_by, ...(actor === USER ? pms() : [])],
             result: () => ({ decision: { ...d, state: 'answered', answer, ...stamp(), version: d.version + 1 } }),
         };
     }
@@ -411,10 +411,10 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
 
         /**
          * board-answer: pm records the user's decision, the option chosen (or 기타) and the user's words; the task
-         * goes back to the state it waited from (T115).
+         * goes back to the state it waited from (T115). The user records it too, as USER: the asker and pm hear of it.
          */
         answer: (input = {}) => run(async () => {
-            needPm();
+            if (actor !== USER) needPm();
             if (DECISION_ID.test(input.id ?? '')) return answerDecision(input);
             const task = await getTask(input.id);
             move('answer', task);
@@ -428,10 +428,10 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
             return {
                 action: 'answer', kind: 'task', ref: task.id, states,
                 changes: { updates: [touch('task', task, { state, waiting: null })], log: [log('answer', 'task', task.id, { ...states, detail: decision })] },
-                notify: [task.assignee, task.reviewer],
+                notify: [task.assignee, task.reviewer, ...(actor === USER ? [task.waiting.asked_by, ...pms()] : [])],
                 result: () => ({ task: { ...task, state, waiting: null, ...stamp(), version: task.version + 1 }, decision }),
             };
-        }),
+        }, { userMay: true }),
 
         /**
          * board-progress: the assignee says where the work is (T127): ticket item `item` (1 up, 0 for work outside

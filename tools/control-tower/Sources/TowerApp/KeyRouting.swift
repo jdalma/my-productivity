@@ -54,6 +54,12 @@ func keyConsumer(_ key: SharedKey, focus: KeyFocus) -> KeyConsumer {
     }
 }
 
+/// Whether a terminal that was asked for the keyboard before it was in its window takes it on arriving there: not
+/// when the user put the keys in a text field (its field editor) or the editor meanwhile.
+@MainActor func arrivingTerminalTakesKeyboard(from responder: NSResponder?) -> Bool {
+    !(responder is NSText) && KeyFocus(responder: responder) != .editor
+}
+
 /// Whether F1 to F12 go to the team's terminal (its worker panes): wherever the keyboard is in its window, but not
 /// from an editor, which has its own F keys (Monaco's F1 command palette, F2 rename, F8 next problem, F12 definition).
 func terminalTakesPaneKeys(focus: KeyFocus) -> Bool { focus != .editor }

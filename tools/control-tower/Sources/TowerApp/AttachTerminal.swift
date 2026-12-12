@@ -289,7 +289,10 @@ final class AttachTerminalView: LocalProcessTerminalView {
         guard let window else { return }
         if takesKeyboardInWindow {
             takesKeyboardInWindow = false
-            DispatchQueue.main.async { [weak self] in if let self { self.window?.makeFirstResponder(self) } }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window, arrivingTerminalTakesKeyboard(from: window.firstResponder) else { return }
+                window.makeFirstResponder(self)
+            }
         }
         // SwiftTerm's own first responder overrides are closed to subclasses; the window says who has the keyboard,
         // and only while it is the key window: another app in front takes the keys

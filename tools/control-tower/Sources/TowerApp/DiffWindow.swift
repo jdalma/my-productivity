@@ -219,6 +219,21 @@ struct FolderTreeList<Rows: View>: View {
     }
 }
 
+/// The IDE tree's click on a file line, the line picked already too; the diff window's lines get nothing.
+private struct TreeClickArea: ViewModifier {
+    let line: TreeLine
+    let click: ((TreeLine) -> Void)?
+
+    func body(content: Content) -> some View {
+        if let click {
+            // the whole line, the space between the name and the marks too
+            content.contentShape(.rect).simultaneousGesture(TapGesture().onEnded { click(line) })
+        } else {
+            content
+        }
+    }
+}
+
 /// A tree line and, while it is an open folder, the lines under it; a closed folder builds nothing below it.
 extension EnvironmentValues {
     /// The IDE tree's paths (from its top) of files a worker wrote lately (G4 I14 W3); empty in the diff window.
@@ -266,9 +281,7 @@ struct TreeNodeRow: View {
             }
             .scaledFont(.caption1, design: .monospaced)
             .help(node.path)
-            // the whole line, the space between the name and the marks too
-            .contentShape(.rect)
-            .simultaneousGesture(TapGesture().onEnded { treeClick?(line) })
+            .modifier(TreeClickArea(line: line, click: treeClick))
             .tag(line)
         }
     }

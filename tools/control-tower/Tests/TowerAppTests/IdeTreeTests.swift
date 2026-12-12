@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 import TowerCore
@@ -40,4 +41,22 @@ import TowerCore
     #expect(changeMarkLabel(.binary) == "바이너리 파일")
     #expect(changeMarkLabel(.lines(added: 3, removed: 1)) == "3줄 추가, 1줄 삭제")
     #expect(changeMarkLabel(.unchanged) == nil)
+}
+
+/// A double click is two clicks and a primary action: the same file asked again this soon opens once.
+@Test func aFileAskedAgainAtOnceOpensOnce() {
+    var g = RepeatGuard()
+    let t = Date(timeIntervalSince1970: 100)
+    let asked = [g.allows("a.swift", at: t), g.allows("a.swift", at: t.addingTimeInterval(0.2)),
+                 g.allows("b.swift", at: t.addingTimeInterval(0.3)), g.allows("b.swift", at: t.addingTimeInterval(1.0))]
+    // the last: a later click opens it again
+    #expect(asked == [true, false, true, true])
+}
+
+/// A terminal asked for the keyboard before it was in its window takes it on arriving, unless the user put the keys
+/// in a text field or the editor meanwhile.
+@MainActor @Test func aLateTerminalLeavesTheKeyboardInAFieldTheUserChose() {
+    #expect(arrivingTerminalTakesKeyboard(from: NSResponder?.none))
+    #expect(arrivingTerminalTakesKeyboard(from: NSOutlineView()))
+    #expect(!arrivingTerminalTakesKeyboard(from: NSTextView()))
 }

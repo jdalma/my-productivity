@@ -125,9 +125,12 @@ final class IdeState {
         if !IdeParking.park(session) { session.editor?.close() }
     }
 
+    @ObservationIgnored private var repeats = RepeatGuard()
+
     /// A tree line picked: a file opens in the editor, a folder does nothing.
     func pick(_ line: TreeLine) {
-        guard !line.isFolder, let session, let top = changes.diff(for: session.root)?.toplevel else { return }
+        guard !line.isFolder, let session, let top = changes.diff(for: session.root)?.toplevel,
+              repeats.allows(top + "/" + line.path) else { return }
         log(.editorFileOpened)
         opened()
         Task {
@@ -497,4 +500,17 @@ extension EnvironmentValues {
 /// The empty editor's line: where to find a file, the tree folded or not.
 func editorPlaceholder(treeShown: Bool) -> String {
     treeShown ? "오른쪽 트리에서 파일을 고르세요" : "오른쪽의 트리 펴기 버튼으로 트리를 열어 파일을 고르세요 (⌘P로 이름 찾기)"
+}
+
+/// A double click on a tree line is two clicks and a primary action: the same key asked again within `window`
+/// seconds is let through once.
+struct RepeatGuard {
+    static let window = 0.5
+    private var last: (key: String, at: Date)?
+
+    mutating func allows(_ key: String, at now: Date = Date()) -> Bool {
+        if let last, last.key == key, now.timeIntervalSince(last.at) < Self.window { return false }
+        last = (key, now)
+        return true
+    }
 }

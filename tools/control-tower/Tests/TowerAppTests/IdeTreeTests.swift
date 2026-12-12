@@ -45,7 +45,7 @@ import TowerCore
 
 /// A double click is two clicks and a primary action: the same file asked again this soon opens once.
 @Test func aFileAskedAgainAtOnceOpensOnce() {
-    var g = RepeatGuard()
+    var g = RepeatGuard(window: 0.5)
     let t = Date(timeIntervalSince1970: 100)
     let asked = [g.allows("a.swift", at: t), g.allows("a.swift", at: t.addingTimeInterval(0.2)),
                  g.allows("b.swift", at: t.addingTimeInterval(0.3)), g.allows("b.swift", at: t.addingTimeInterval(1.0))]
@@ -56,7 +56,10 @@ import TowerCore
 /// A terminal asked for the keyboard before it was in its window takes it on arriving, unless the user put the keys
 /// in a text field or the editor meanwhile.
 @MainActor @Test func aLateTerminalLeavesTheKeyboardInAFieldTheUserChose() {
-    #expect(arrivingTerminalTakesKeyboard(from: NSResponder?.none))
-    #expect(arrivingTerminalTakesKeyboard(from: NSOutlineView()))
-    #expect(!arrivingTerminalTakesKeyboard(from: NSTextView()))
+    let field = NSTextView()
+    #expect(arrivingTerminalTakesKeyboard(from: NSResponder?.none, askedFrom: nil))
+    #expect(arrivingTerminalTakesKeyboard(from: NSOutlineView(), askedFrom: nil))
+    #expect(!arrivingTerminalTakesKeyboard(from: field, askedFrom: nil), "the user went to the field after the request")
+    #expect(arrivingTerminalTakesKeyboard(from: field, askedFrom: ObjectIdentifier(field)),
+            "the keys were in the field when the request came: the user asked to leave it")
 }

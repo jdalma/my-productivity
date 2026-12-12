@@ -54,10 +54,12 @@ func keyConsumer(_ key: SharedKey, focus: KeyFocus) -> KeyConsumer {
     }
 }
 
-/// Whether a terminal that was asked for the keyboard before it was in its window takes it on arriving there: not
-/// when the user put the keys in a text field (its field editor) or the editor meanwhile.
-@MainActor func arrivingTerminalTakesKeyboard(from responder: NSResponder?) -> Bool {
-    !(responder is NSText) && KeyFocus(responder: responder) != .editor
+/// Whether a terminal that was asked for the keyboard before it was in its window takes it on arriving there.
+/// `askedFrom`: what had the keys when it was asked. Still there, the user asked to leave it; elsewhere, it is not
+/// taken from a text field (its field editor) or the editor the user went to meanwhile.
+@MainActor func arrivingTerminalTakesKeyboard(from responder: NSResponder?, askedFrom: ObjectIdentifier?) -> Bool {
+    if let responder, ObjectIdentifier(responder) == askedFrom { return true }
+    return !(responder is NSText) && KeyFocus(responder: responder) != .editor
 }
 
 /// Whether F1 to F12 go to the team's terminal (its worker panes): wherever the keyboard is in its window, but not

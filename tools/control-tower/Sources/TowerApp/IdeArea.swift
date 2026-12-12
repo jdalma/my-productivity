@@ -503,13 +503,15 @@ func editorPlaceholder(treeShown: Bool) -> String {
 }
 
 /// A double click on a tree line is two clicks and a primary action: the same key asked again within `window`
-/// seconds is let through once.
+/// seconds (the system's double click interval) is let through once.
 struct RepeatGuard {
-    static let window = 0.5
+    let window: TimeInterval
     private var last: (key: String, at: Date)?
 
+    init(window: TimeInterval = NSEvent.doubleClickInterval) { self.window = window }
+
     mutating func allows(_ key: String, at now: Date = Date()) -> Bool {
-        if let last, last.key == key, now.timeIntervalSince(last.at) < Self.window { return false }
+        if let last, last.key == key, now.timeIntervalSince(last.at) < window { return false }
         last = (key, now)
         return true
     }

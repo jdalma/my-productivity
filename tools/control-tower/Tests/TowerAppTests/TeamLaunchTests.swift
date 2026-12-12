@@ -416,6 +416,14 @@ private final class Stubs {
     #expect(env["MY_TEAM_WORKER"] == nil && env["MY_TEAM_STATE_ROOT"] == nil && env["OMC_TEAM_WORKER"] == nil)
 }
 
+@Test func myTeamFindsClaudeWhereItInstallsItself() {
+    // `my-team start` looks up each worker's command: claude installs itself in ~/.local/bin, which launchd's PATH lacks
+    let env = myTeamEnvironment(["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"], home: "/h")
+    let path = env["PATH"]?.split(separator: ":").map(String.init) ?? []
+    #expect(path.contains("/h/.local/bin"))
+    #expect(path.firstIndex(of: "/opt/homebrew/bin")! < path.firstIndex(of: "/h/.local/bin")!, "Homebrew's come first, as in resumePath")
+}
+
 @Test func theShutdownRunsInTheEnvironmentItIsGiven() async throws {
     // a stand-in my-team that logs the PATH and worker it sees; the app's own environment is not what it gets
     let dir = NSTemporaryDirectory() + "env-\(UUID().uuidString)"

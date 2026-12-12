@@ -277,7 +277,7 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
 
 /// A single session outside a terminal is left out; every running team is listed, one with no terminal attached too
 /// (T154 U4: the app starts teams with --detached, and their screens are on the board).
-@Test func theDropdownListsOnlyWhatIsOpenInATerminal() {
+@Test func theDropdownListsEveryTeamAndOnlySessionsOpenInATerminal() {
     var detachedTeam = team("u", [worker("d", session: session("pane:u:%1"))])
     detachedTeam.attached = false
     var closed = session("pid:2", cwd: "/Users/me/closed")

@@ -102,7 +102,8 @@ struct BoardView: View {
             showEditor: viewSwitchHere.map { s in { ide.screens.show(editor: true, on: s.screen) } },
             // the whole sidebar's lines, not a search's: a search would renumber them
             lines: (tower.board.map { numberedLines(sidebarModel(board: $0, history: [], query: "", filter: .claude, historyLimit: 0, home: home)) } ?? [])
-                .map { line in (title: line.title, go: { pick(Screen(line.id)) }) }))
+                // go, not pick: a search would hide the line it goes to, so it ends
+                .map { line in (title: line.title, go: { go(Screen(line.id)) }) }))
         .environment(\.boardFontScale, scale.value)
         .background(BoardWindowBehavior())
         .alert(tower.failure?.title ?? "", isPresented: Binding { tower.failure != nil } set: { if !$0 { tower.failure = nil } },

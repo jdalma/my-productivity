@@ -16,6 +16,20 @@ public func decisionDetailFormatPath(base: String = stateRootBase()) -> String {
     URL(fileURLWithPath: base).deletingLastPathComponent().appendingPathComponent("docs/formats/decision.md").path
 }
 
+/// The decision format my-team gives (`doc-format`, kind decision: the repo's one copy, T165), when it defines the
+/// `아주 자세히` level; nil when the call fails or an older my-team gives a format without it.
+public func myTeamDecisionFormat() -> String? {
+    let argv = [myTeamBin, "api", "doc-format", "--input", #"{"kind":"decision"}"#, "--json"]
+    return decisionFormat(answer: try? liveTaskBoardRunner(argv, taskBoardTimeout, Set(taskBoardUnset)))
+}
+
+func decisionFormat(answer r: CommandResult?) -> String? {
+    struct Answer: Decodable { var ok: Bool; var format: String? }
+    guard let r, r.status == 0, let a = try? JSONDecoder().decode(Answer.self, from: Data(r.stdout.utf8)), a.ok,
+          let format = a.format, format.contains(ReportDetailLevel.full.rawValue) else { return nil }
+    return format
+}
+
 /// When the decision last changed: asked, edited (board-decision-edit) or answered (board-answer), the latest.
 public func decisionChangedAt(_ d: BoardDecision) -> Date? {
     [d.brief.askedAt, d.editedAt, d.answeredAt].compactMap(parseISO).max().map { Date(timeIntervalSince1970: $0 / 1000) }
@@ -73,9 +87,9 @@ public func decisionDetailRequest(_ input: DecisionDetailInput, format: String) 
 }
 
 /// The kept file's path: read from disk while it is newer than the decision's last change (`run` is not called),
-/// written by `run` otherwise.
+/// written by `run` otherwise. The format is `format`'s (my-team's), else the file beside the teams' docs folders.
 public func decisionDetail(team: String, decision: BoardDecision, ticketPaths: [String], base: String = stateRootBase(),
-                           home: String = homeDirectory(),
+                           home: String = homeDirectory(), format: () -> String? = myTeamDecisionFormat,
                            run: (String) -> Result<String, UsageAdviceFailure> = runReportDetail) -> Result<String, UsageAdviceFailure> {
     guard let path = decisionDetailPath(team: team, decision: decision.id, base: base) else {
         return .failure(UsageAdviceFailure(reason: "저장할 경로를 정하지 못했습니다: \(team) \(decision.id)"))
@@ -83,9 +97,14 @@ public func decisionDetail(team: String, decision: BoardDecision, ticketPaths: [
     let kept = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
     if let kept, kept >= decisionChangedAt(decision) ?? .distantPast { return .success(path) }
     let formatPath = decisionDetailFormatPath(base: base)
-    guard case .read(let format) = readPage(formatPath, what: "포맷") else {
-        return .failure(UsageAdviceFailure(reason: "포맷 파일을 읽지 못했습니다: \(formatPath)"))
+    let text: String
+    if let given = format() {
+        text = given
+    } else if case .read(let file) = readPage(formatPath, what: "포맷") {
+        text = file
+    } else {
+        return .failure(UsageAdviceFailure(reason: "포맷을 읽지 못했습니다: my-team doc-format, \(formatPath)"))
     }
     let input = decisionDetailInput(decision, ticketPaths: ticketPaths, home: home)
-    return run(decisionDetailRequest(input, format: format)).flatMap { keep($0, at: path) }
+    return run(decisionDetailRequest(input, format: text)).flatMap { keep($0, at: path) }
 }

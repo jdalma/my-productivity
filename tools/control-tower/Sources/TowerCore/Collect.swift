@@ -5,7 +5,7 @@ struct CollectDeps {
     var psSnapshot: () -> [PsRow]
     var loadTeams: ([Pane]) throws -> [RawTeam]
     var loadCodexSessions: ([PsRow]) -> [CodexRecord]
-    var listPanes: () -> [Pane]
+    var listPanes: () -> [Pane]?
     var listClients: () -> [TmuxClient]
     var loadClaudeSessions: () -> [ClaudeRecord]
     var capturePane: (String) -> String
@@ -182,29 +182,50 @@ func enrich(_ board: Board, deps: CollectDeps) -> Board {
 /// `--once` keeps its JSON shape.
 public struct Snapshot: Sendable {
     public var board: Board
-    /// Set when my-team's state files could not be read and `board.teams` is empty for that reason.
+    /// Why the board's teams are not all read this time, one line per failure: tmux or my-team's state folder (the
+    /// previous board kept whole), a team's manifest (that team left out), a worker's mailbox (its last counts kept).
     public var myTeamError: String?
 }
 
-/// One full collection pass. Unreadable my-team state degrades to no teams instead of failing the board.
-func snapshot(deps: CollectDeps, now: Date = Date()) -> Snapshot {
+/// One full collection pass. A read the teams rest on that fails keeps `previous` whole until a read succeeds: a
+/// team gone for one read would close its terminal (T157). With no previous board, unreadable my-team state degrades
+/// to no teams instead of failing the board.
+func snapshot(deps: CollectDeps, previous: Board? = nil, now: Date = Date()) -> Snapshot {
+    let paneRead = deps.listPanes()
+    let tmuxFailed = "tmux가 pane 목록에 답하지 않음" + (previous == nil ? "" : " · 직전 목록을 보입니다")
+    if paneRead == nil, let previous { return Snapshot(board: previous, myTeamError: tmuxFailed) }
     let rows = deps.psSnapshot()
-    let panes = deps.listPanes()
-    let rawTeams: [RawTeam]
-    var myTeamError: String?
+    let panes = paneRead ?? []
+    var errors = paneRead == nil ? [tmuxFailed] : []
+    let read: [RawTeam]
     do {
-        rawTeams = try deps.loadTeams(panes).filter(\.teamAlive)
+        read = try deps.loadTeams(panes)
     } catch {
-        myTeamError = "\(error)"
         warn("\(error)")
-        rawTeams = []
+        if let previous { return Snapshot(board: previous, myTeamError: "\(error) · 직전 목록을 보입니다") }
+        errors.append("\(error)")
+        read = []
+    }
+    errors += read.compactMap { t in t.unreadable.map { "\(t.teamName) 팀을 보이지 못함: \($0)" } }
+    let rawTeams = read.filter { $0.unreadable == nil && $0.teamAlive }.map { t in
+        var t = t
+        let before = previous?.teams.first { $0.name == t.teamName }
+        for i in t.workers.indices {
+            guard let failed = t.workers[i].mailboxError else { continue }
+            errors.append("\(t.teamName)/\(t.workers[i].name) mailbox: \(failed)")
+            if let w = before?.workers.first(where: { $0.workerName == t.workers[i].name }) {
+                (t.workers[i].unread, t.workers[i].sentPending, t.workers[i].oldestPendingAt) = (w.inbox, w.sentPending, w.oldestPendingAt)
+            }
+        }
+        return t
     }
     let codex = deps.loadCodexSessions(rows)
     let clients = deps.listClients()
     let teams = rawTeams.map { toTeam($0, clients: clients) }
     let board = join(teams: teams, panes: panes, claude: deps.loadClaudeSessions(), codex: codex, rows: rows,
                      at: isoString(now))
-    return Snapshot(board: enrich(markTerminals(board, rows: rows, clients: clients), deps: deps), myTeamError: myTeamError)
+    return Snapshot(board: enrich(markTerminals(board, rows: rows, clients: clients), deps: deps),
+                    myTeamError: errors.isEmpty ? nil : errors.joined(separator: "\n"))
 }
 
 /// Fills `inTerminal` of loose sessions from reads collect already made.
@@ -225,7 +246,7 @@ public func collect() async -> Board {
     snapshot(deps: .live).board
 }
 
-/// `collect()` plus the my-team failure reason, for a UI that has no stderr to show.
-public func collectSnapshot() async -> Snapshot {
-    snapshot(deps: .live)
+/// `collect()` plus the read failures, for a UI that has no stderr to show; a failed read keeps `previous`.
+public func collectSnapshot(previous: Board? = nil) async -> Snapshot {
+    snapshot(deps: .live, previous: previous)
 }

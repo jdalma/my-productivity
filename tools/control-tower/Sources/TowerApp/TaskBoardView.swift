@@ -478,7 +478,7 @@ struct TaskBoardView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .help(mode == .panels ? "순서로 보기 (⌘2)" : "상태별로 보기 (⌘1)")
+                    .help(mode == .panels ? "순서로 보기 (\(Shortcut.order.label))" : "상태별로 보기 (\(Shortcut.panels.label))")
                 }
                 if open > 0 {
                     Button { showDecisions() } label: {

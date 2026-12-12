@@ -91,11 +91,14 @@ func childEnvironment(base: [String: String], extra: [String: String]) -> [Strin
     return env.merging(extra) { $1 }
 }
 
-/// The environment the app runs `my-team` with outside `runCommand` (T207 팀 종료): the search dirs on PATH, since
-/// my-team is a `#!/usr/bin/env node` script and launchd gives a GUI app no Homebrew on PATH, and none of a worker's
-/// variables, which would point my-team at that worker's team.
-public func myTeamEnvironment(_ base: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
-    childEnvironment(base: base, extra: [:]).filter { !taskBoardUnset.contains($0.key) }
+/// The environment the app runs `my-team` with outside `runCommand` (T207 팀 종료): the search dirs and `~/.local/bin`
+/// on PATH, since my-team is a `#!/usr/bin/env node` script, `my-team start` looks up each worker's `claude` there,
+/// and launchd gives a GUI app neither; and none of a worker's variables, which would point my-team at that worker's team.
+public func myTeamEnvironment(_ base: [String: String] = ProcessInfo.processInfo.environment,
+                              home: String = homeDirectory()) -> [String: String] {
+    var env = childEnvironment(base: base, extra: [:]).filter { !taskBoardUnset.contains($0.key) }
+    env["PATH"] = pathWithClaude(env["PATH"] ?? "", home: home)
+    return env
 }
 
 /// Runs `argv` directly, never through a shell. A non-zero exit is a result, not a
@@ -106,7 +109,10 @@ public func myTeamEnvironment(_ base: [String: String] = ProcessInfo.processInfo
 /// `maxOutput` stops reading once that many bytes of output are in (a few more may come with the last read): the
 /// output is then closed, the child's next write fails and it ends by itself, with whatever status that gives.
 /// `startKiller` starts the timeout's killer and `signal` sends its signals; tests start it late and record them.
-func runCommand(_ argv: [String], timeout: TimeInterval, env: [String: String] = [:], unset: Set<String> = [],
+/// `base` is the environment `env` and `unset` change: the app's own; tests give theirs instead of setenv, which races
+/// with the other tests' reads of the process environment.
+func runCommand(_ argv: [String], timeout: TimeInterval, base: [String: String] = ProcessInfo.processInfo.environment,
+                env: [String: String] = [:], unset: Set<String> = [],
                 input: Data? = nil, cwd: String? = nil, maxOutput: Int? = nil,
                 startKiller: (@escaping @Sendable () -> Void) -> Void = { Thread(block: $0).start() },
                 signal: @escaping @Sendable (pid_t, Int32) -> Void = { _ = kill($0, $1) }) throws -> CommandResult {
@@ -114,7 +120,7 @@ func runCommand(_ argv: [String], timeout: TimeInterval, env: [String: String] =
     let p = Process()
     p.executableURL = URL(fileURLWithPath: exe)
     p.arguments = Array(argv.dropFirst())
-    p.environment = childEnvironment(base: ProcessInfo.processInfo.environment, extra: env).filter { !unset.contains($0.key) }
+    p.environment = childEnvironment(base: base, extra: env).filter { !unset.contains($0.key) }
     // stderr goes to a file so a chatty child can never fill a second pipe while we drain stdout
     let errURL = FileManager.default.temporaryDirectory.appending(path: "tower-\(UUID().uuidString).err")
     FileManager.default.createFile(atPath: errURL.path, contents: nil)

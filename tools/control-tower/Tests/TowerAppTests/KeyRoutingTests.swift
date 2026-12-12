@@ -38,3 +38,11 @@ import WebKit
     #expect(KeyFocus(responder: nil) == .other)
     #expect(KeyFocus(responder: NSWindow()) == .other)
 }
+
+/// F1 to F12 pick a worker's pane wherever the keyboard is in the window (the sidebar, a field, the terminal), but an
+/// editor keeps them: Monaco's F1 command palette, F2 rename, F8 next problem and F12 go to definition.
+@Test func theTerminalTakesFKeysUnlessAnEditorHasTheKeyboard() {
+    #expect(terminalTakesPaneKeys(focus: .terminal))
+    #expect(terminalTakesPaneKeys(focus: .other))
+    #expect(!terminalTakesPaneKeys(focus: .editor))
+}

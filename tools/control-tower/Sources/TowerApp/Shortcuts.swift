@@ -24,7 +24,7 @@ enum Shortcut: CaseIterable {
         case .fontReset: "기본 크기"
         case .openDiff: "변경 보기"
         case .openTaskBoard: "작업판 보기"
-        case .terminal: "터미널 (워커 화면: 팀 화면의 그 pane)"
+        case .terminal: "터미널"
         case .terminalFontBigger: "터미널 글자 크게"
         case .terminalFontSmaller: "터미널 글자 작게"
         case .terminalFontReset: "터미널 글자 기본 크기"
@@ -86,8 +86,9 @@ enum Shortcut: CaseIterable {
         case .editor: KeyboardShortcut("e", modifiers: [.command, .shift])
         case .quickOpen: KeyboardShortcut("p")
         case .findInFiles: KeyboardShortcut("f", modifiers: [.command, .shift])
-        case .panels: KeyboardShortcut("1")
-        case .order: KeyboardShortcut("2")
+        // ⌘1 and ⌘2 are the sidebar's lines (`line`); ⌥ beside them, as the task board's 묶음 keys have
+        case .panels: KeyboardShortcut("1", modifiers: [.command, .option])
+        case .order: KeyboardShortcut("2", modifiers: [.command, .option])
         case .groupUp: KeyboardShortcut(.upArrow, modifiers: [.command, .option])
         case .groupDown: KeyboardShortcut(.downArrow, modifiers: [.command, .option])
         case .groupLeft: KeyboardShortcut(.leftArrow, modifiers: [.command, .option])
@@ -100,9 +101,9 @@ enum Shortcut: CaseIterable {
         }
     }
 
-    /// The N-th of the sidebar's teams and single terminals, 1 to 9. ⌘⇧3, 4 and 5 are macOS's screenshots.
+    /// The N-th of the sidebar's teams and single terminals, 1 to 9.
     static func line(_ n: Int) -> KeyboardShortcut {
-        KeyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: [.command, .option])
+        KeyboardShortcut(KeyEquivalent(Character("\(n)")))
     }
 
     static func mode(_ m: TaskBoardMode) -> Shortcut { m == .panels ? .panels : .order }
@@ -119,7 +120,7 @@ enum Shortcut: CaseIterable {
 
     /// Keys taken outside the menus, by the terminal and the editor themselves.
     static let outsideMenus: [(key: String, title: String)] = [
-        ("F1–F12", "터미널: N번째 워커 pane을 고르고 확대 (터미널에 키보드가 있을 때)"),
+        ("F1–F12", "팀·워커 화면: N번째 워커의 터미널로 (편집기에 키보드가 있을 때는 편집기의 키)"),
         ("클릭", "터미널: 누른 pane을 고르고 확대"),
         ("⌘클릭", "변경 창·파일 보기: 누른 이름의 정의로 이동"),
         ("⇧⌘P", "편집기: 명령 팔레트"),

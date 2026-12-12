@@ -57,7 +57,10 @@ private func pane(_ session: String, _ id: String, _ worker: String?) -> Pane {
     try FileManager.default.createDirectory(atPath: "\(base)/no-manifest", withIntermediateDirectories: true)
     try write("\(base)/broken/manifest.json", "{not json")
     try write("\(base)/no-session/manifest.json", #"{"team_name":"x","state_root":"/x","workers":[]}"#)
-    #expect(try loadTeams(base: base, panes: []).map(\.teamName) == ["ok"])
+    // a manifest that does not read is a team the board names in its error (T157), not one left out unseen
+    let teams = try loadTeams(base: base, panes: [])
+    #expect(teams.map(\.teamName) == ["broken", "no-session", "ok"])
+    #expect(teams[0].unreadable != nil && teams[1].unreadable != nil && teams[2].unreadable == nil)
 }
 
 @Test func noBaseMeansNoTeamsButAnUnreadableBaseThrows() throws {
@@ -106,7 +109,7 @@ private func pane(_ session: String, _ id: String, _ worker: String?) -> Pane {
     #expect(w.state == nil && w.reason == nil)
 }
 
-@Test func anUnreadableMailboxBecomesTheReasonUnlessStatusGaveOne() throws {
+@Test func anUnreadableMailboxIsAnErrorOfItsOwnAndLeavesTheReason() throws {
     let base = try myTeamBase()
     defer { try? FileManager.default.removeItem(atPath: base) }
     let root = try writeTeam(base, "t", workers: ["old", "bad", "said"])
@@ -115,11 +118,12 @@ private func pane(_ session: String, _ id: String, _ worker: String?) -> Pane {
     try write("\(root)/mailbox/said.json", "[]")
     try write("\(root)/workers/said/status.json", #"{"state":"blocked","reason":"waiting on pm"}"#)
     let w = try loadTeams(base: base, panes: [])[0].workers
-    #expect(w[0].reason == "mailbox unreadable: Mailbox at \(root)/mailbox/old.json has schema_version=2, expected 3. "
+    #expect(w[0].mailboxError == "Mailbox at \(root)/mailbox/old.json has schema_version=2, expected 3. "
         + "Shutdown the team (my-team shutdown) and restart to begin with a fresh schema; automatic migration is not supported.")
-    #expect(w[0].unread == 0)
-    #expect(w[1].reason?.hasPrefix("mailbox unreadable: Mailbox at \(root)/mailbox/bad.json is not valid JSON") == true)
-    #expect(w[2].reason == "waiting on pm")
+    #expect(w[0].reason == nil && w[0].unread == 0)
+    #expect(w[1].mailboxError?.hasPrefix("Mailbox at \(root)/mailbox/bad.json is not valid JSON") == true)
+    // a status reason no longer hides the mailbox's failure, nor the failure the reason
+    #expect(w[2].reason == "waiting on pm" && w[2].mailboxError?.contains("schema_version=missing") == true)
 }
 
 @Test func aTeamIsAliveWhileOneOfItsWorkersIsLikeMyTeam() throws {

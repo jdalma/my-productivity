@@ -58,7 +58,7 @@ final class Tower {
     let advisor = UsageAdvisor(defaults: .standard, store: UsageAdviceStore(), run: towerDryRun.map(dryAdviceRun) ?? claudeAdviceRun)
 
     init() {
-        notifier = Notifier(onClick: { [weak self] in self?.focus($0) },
+        notifier = Notifier(onClick: { [weak self] in self?.show($0) },
                             onDecision: { [weak self] team, id in self?.openDecision(team: team, id: id) })
         // the terminals' sessions an app killed before it could end its tmux clients
         Task.detached {
@@ -101,7 +101,8 @@ final class Tower {
 
     private func refresh() async {
         // collect blocks for about a second; keep it off the main actor.
-        let snap = await Task.detached { await collectSnapshot() }.value
+        let previous = board
+        let snap = await Task.detached { await collectSnapshot(previous: previous) }.value
         let next = snap.board
         myTeamError = snap.myTeamError
         for s in newlyMyTurn(prev: board, next: next) {
@@ -173,6 +174,16 @@ final class Tower {
         if !all.isEmpty, next != stored { UserDefaults.standard.set(next, forKey: taskPanelPrefsKey) }
     }
 
+    /// Shows `handle`'s session: its screen on the board when it is in tmux, else its own terminal (`focus`).
+    func show(_ handle: String) {
+        if let board, let row = appScreen(of: handle, in: board, home: homeDirectory()) {
+            boardSelectRequest = row
+            boardOpenRequested = true
+        } else {
+            focus(handle)
+        }
+    }
+
     /// Moves focus to `handle`. Failures surface as an alert or a notification; the app never crashes on them.
     func focus(_ handle: String) {
         guard let board else { return }
@@ -202,10 +213,11 @@ final class Tower {
         }
     }
 
-    /// Double click on a history row: focus the running session that reads it, else resume it in a new Ghostty window.
+    /// Double click on a history row: show the running session that reads it (`show`), else resume it in a new Ghostty
+    /// window.
     func open(_ h: HistorySession) {
         if let s = sessions(board ?? Board(at: "", teams: [], loose: [])).first(where: { $0.transcript == h.transcriptPath }) {
-            focus(s.handle)
+            show(s.handle)
             return
         }
         var ended = h
@@ -228,8 +240,9 @@ final class Tower {
         run("새 팀 터미널을 열지 못함", [planTerminal(in: homeDirectory(), commandLine: shellCommandLine(command))])
     }
 
-    /// Opens a terminal that starts one run of a stopped team again, each claude worker resuming its last session.
+    /// Starts one run of a stopped team again, each claude worker resuming its last session.
     func resumeTeam(_ teamRun: TeamRun) {
+        if isRunning(teamRun.team) { return showTeam(teamRun.team) }
         guard launches.begin(teamRun.team, at: Date()) else { return }
         guard let resumed = resumeConfig(for: teamRun, history: history),
               let data = try? JSONSerialization.data(withJSONObject: resumed.config,
@@ -242,22 +255,40 @@ final class Tower {
             show(problem.failure)
             if problem.stops { return launches.cancel(teamRun.team) }
         }
-        let command = resumeTeamCommand(team: teamRun.team, config: String(decoding: data, as: UTF8.self),
-                                        path: "\(teamsDir)/\(teamRun.team).resume.json", myTeam: myTeamBin, tmux: towerTmuxBin)
-        run("팀을 이어서 띄우지 못함", [planTerminal(in: teamsDir, commandLine: shellCommandLine(command))]) { [weak self] in
-            self?.launches.cancel(teamRun.team)
+        let path = "\(teamsDir)/\(teamRun.team).resume.json"
+        do { try writeTeamConfig(data, to: path) } catch {
+            launches.cancel(teamRun.team)
+            return show(teamStartFailure(team: teamRun.team, error))
         }
+        startTeam(teamRun.team, config: path)
     }
 
     /// 팀 실행: a team with a stopped run in the history comes back as that run, each worker resuming its last
-    /// conversation; one with none starts from `config` with `--continue` (T208). Either way a terminal attaches to it.
+    /// conversation; one with none starts from `config` with `--continue` (T208). Either way it starts in the background,
+    /// with no terminal window, and its screen opens; a team that already runs only has its screen opened.
     func launchTeam(_ config: TeamConfig) {
         guard historyRead else { return }
         if case .resume(let run) = launchPlan(config, last: lastRuns(history)) { return resumeTeam(run) }
+        if isRunning(config.team) { return showTeam(config.team) }
         guard launches.begin(config.team, at: Date()) else { return }
-        let command = launchTeamCommand(team: config.team, path: config.path, myTeam: myTeamBin, tmux: towerTmuxBin)
-        run("“\(config.team)” 팀을 띄우지 못함", [planTerminal(in: teamsDir, commandLine: shellCommandLine(command))]) { [weak self] in
-            self?.launches.cancel(config.team)
+        startTeam(config.team, config: config.path)
+    }
+
+    private func isRunning(_ team: String) -> Bool { board.map { runningTeams($0).contains(team) } ?? false }
+
+    private func showTeam(_ team: String) { boardSelectRequest = .team(team) }
+
+    /// `my-team start --detached` in the background; the sidebar shows the team as starting meanwhile (`launches`).
+    private func startTeam(_ team: String, config: String) {
+        Task {
+            do {
+                try await FocusRunner.run([teamStartArgv(config: config, myTeam: myTeamBin)], env: myTeamEnvironment(),
+                                          timeout: teamStartTimeout)
+                showTeam(team)
+            } catch {
+                launches.cancel(team)
+                show(teamStartFailure(team: team, error))
+            }
         }
     }
 

@@ -1,7 +1,11 @@
 import Foundation
 import os
 
-/// One holder at a time in the whole test process: both test targets run in one, side by side, and two holders'
+/// The tests that block every GCD worker run only with CT_GCD_BLOCKING_TESTS=1, by themselves (README "Test"): in
+/// the whole run they held for 20 s the work off the main actor that other tests wait on (T48, T49).
+public let gcdBlockingTestsOn = ProcessInfo.processInfo.environment["CT_GCD_BLOCKING_TESTS"] == "1"
+
+/// One holder at a time: the blocking tests of both test targets run side by side in one process, and two holders'
 /// workers held each other's GCD jobs past 30 s on a 3-core CI runner. A suite's `.serialized` covers one suite only.
 /// The next holder waits suspended, not blocked: a blocked waiter took a cooperative thread from the holder, whose
 /// async test then resumed only when its workers were let go, 20 s later (T228, R19 L2).
@@ -24,14 +28,6 @@ private func passHolder() {
         return h.waiting.removeFirst()
     }
     next?.resume()
-}
-
-/// Runs `body` while no test blocks the GCD workers (T48): a test that waits on work off the main actor (a detached
-/// task, a file watch) waits for a holder's 20 s first, instead of counting them against its own deadline.
-public func withGCDWorkersFree<T>(isolation: isolated (any Actor)? = #isolation, _ body: () async throws -> T) async rethrows -> T {
-    await takeHolder()
-    defer { passHolder() }
-    return try await body()
 }
 
 /// Blocks every GCD worker until the returned function is called, or 20 s pass (R51 L2); calling it again does nothing.

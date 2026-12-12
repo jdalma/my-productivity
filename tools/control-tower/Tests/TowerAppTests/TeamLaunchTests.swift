@@ -126,15 +126,6 @@ private func session(_ id: String, team: String?, worker: String, at: String, ag
     #expect(teamConfigPath(named: "none", in: dir) == nil)
 }
 
-@Test func resumingATeamWritesItsConfigStartsItAndAttaches() {
-    let argv = resumeTeamCommand(team: "t", config: #"{"team_name":"t"}"#, path: "/h/teams/t.resume.json",
-                                 myTeam: "/bin/my-team", tmux: "/bin/tmux")
-    // the shell script is fixed; the config, path and team go in as arguments, never into the script text
-    #expect(argv.first == "/bin/sh" && argv[1] == "-c")
-    #expect(!argv[2].contains("t.resume.json") && !argv[2].contains("team_name"))
-    #expect(Array(argv[3...]) == ["sh", #"{"team_name":"t"}"#, "/h/teams/t.resume.json", "/bin/my-team", "/bin/tmux", "t"])
-}
-
 @Test func aTeamWithoutAConfigStartsFromItsLastManifest() throws {
     let root = NSTemporaryDirectory() + "launch-\(UUID().uuidString)"
     let teams = "\(root)/teams", state = "\(root)/sessions"
@@ -236,27 +227,6 @@ private final class Stubs {
     }
 
     deinit { try? FileManager.default.removeItem(atPath: dir) }
-}
-
-@Test func aTeamWhoseSessionCannotBeFoundIsNotAttachedToAnother() throws {
-    // `tmux attach -t ""` attaches to the most recent session: another team's (R48)
-    let stubs = try Stubs(status: #"{"team_alive":false}"#)
-    let path = "\(stubs.dir)/teams/t.resume.json"  // ~/teams may not exist yet
-    let status = try stubs.run(resumeTeamCommand(team: "t", config: #"{"team_name":"t"}"#, path: path,
-                                                 myTeam: "\(stubs.dir)/my-team", tmux: "\(stubs.dir)/tmux"))
-    #expect(status != 0)
-    // the folder was made and the config written; --continue keeps the stopped team's mail and work files (T51)
-    #expect(stubs.log.contains("my-team start --continue --config \(path)"))
-    #expect(FileManager.default.fileExists(atPath: path))
-    #expect(!stubs.log.contains("tmux attach"))
-}
-
-@Test func aStartedTeamIsAttachedByItsSessionName() throws {
-    let stubs = try Stubs(status: #"{"team_alive":false,"session":"my-team-t-abc:0"}"#)
-    let status = try stubs.run(resumeTeamCommand(team: "t", config: "{}", path: "\(stubs.dir)/t.resume.json",
-                                                 myTeam: "\(stubs.dir)/my-team", tmux: "\(stubs.dir)/tmux"))
-    #expect(status == 0)
-    #expect(stubs.log.contains("tmux attach -t my-team-t-abc:0"))
 }
 
 @Test func aNewTeamTerminalMakesTheTeamsFolderAndStartsThere() throws {
@@ -384,7 +354,7 @@ private final class Stubs {
     let shop = TeamConfig(team: "shop", path: "/h/teams/shop.json", workers: 2, modified: .distantPast)
     let lab = TeamConfig(team: "lab", path: "/h/teams/lab.json", workers: 1, modified: .distantPast)
     #expect(launchPlan(shop, last: last) == .resume(run))  // Tower.resumeTeam: each worker back in its conversation
-    #expect(launchPlan(lab, last: last) == .start)          // launchTeamCommand: start --continue
+    #expect(launchPlan(lab, last: last) == .start)          // teamStartArgv: start --continue
 }
 
 @Test func aFailedShutdownSaysMyTeamsLastLineOrItsExitCode() {
@@ -394,30 +364,6 @@ private final class Stubs {
     let silent = CommandError(argv: ["my-team"], output: "", status: 2)
     #expect(shutdownFailure(team: "shop", silent).reason.hasPrefix("my-team이 2로 끝났습니다.\n"))
     #expect(shutdownMessage(workers: 4).hasPrefix("워커 4개와 tmux 세션이 바로 끝나고"))
-}
-
-@Test func launchingATeamStartsItsConfigWithoutAShellParsingTheName() throws {
-    let team = #"a b'"c;$(x)"#
-    let argv = launchTeamCommand(team: team, path: "/h/teams/x y.json", myTeam: "/bin/my-team", tmux: "/bin/tmux")
-    #expect(argv.first == "/bin/sh" && argv[1] == "-c")
-    #expect(!argv[2].contains("x y.json") && !argv[2].contains(team))
-    #expect(Array(argv[3...]) == ["sh", "/h/teams/x y.json", "/bin/my-team", "/bin/tmux", team])
-}
-
-@Test func aLaunchedTeamStartsWithContinueAndAttachesWritingNoFile() throws {
-    let stubs = try Stubs(status: #"{"team_alive":false,"session":"my-team-t-abc:0"}"#)
-    let path = "\(stubs.dir)/t.json"
-    #expect(try stubs.run(launchTeamCommand(team: "t", path: path, myTeam: "\(stubs.dir)/my-team", tmux: "\(stubs.dir)/tmux")) == 0)
-    #expect(stubs.log.contains("my-team start --continue --config \(path)"))
-    #expect(stubs.log.contains("tmux attach -t my-team-t-abc:0"))
-    #expect(!FileManager.default.fileExists(atPath: path))
-}
-
-@Test func aRunningTeamIsOnlyAttached() throws {
-    let stubs = try Stubs(status: #"{"team_alive":true,"session":"my-team-t-abc:0"}"#)
-    #expect(try stubs.run(launchTeamCommand(team: "t", path: "/x.json", myTeam: "\(stubs.dir)/my-team", tmux: "\(stubs.dir)/tmux")) == 0)
-    #expect(!stubs.log.contains("my-team start"))
-    #expect(stubs.log.contains("tmux attach -t my-team-t-abc:0"))
 }
 
 @Test func shutdownIsOneArgvPerArgumentAndRunsAsIs() {
@@ -468,6 +414,14 @@ private final class Stubs {
     #expect(env["PATH"]?.split(separator: ":").contains("/opt/homebrew/bin") == true)
     #expect(env["HOME"] == "/h")
     #expect(env["MY_TEAM_WORKER"] == nil && env["MY_TEAM_STATE_ROOT"] == nil && env["OMC_TEAM_WORKER"] == nil)
+}
+
+@Test func myTeamFindsClaudeWhereItInstallsItself() {
+    // `my-team start` looks up each worker's command: claude installs itself in ~/.local/bin, which launchd's PATH lacks
+    let env = myTeamEnvironment(["PATH": "/usr/bin:/bin:/usr/sbin:/sbin"], home: "/h")
+    let path = env["PATH"]?.split(separator: ":").map(String.init) ?? []
+    #expect(path.contains("/h/.local/bin"))
+    #expect(path.firstIndex(of: "/opt/homebrew/bin")! < path.firstIndex(of: "/h/.local/bin")!, "Homebrew's come first, as in resumePath")
 }
 
 @Test func theShutdownRunsInTheEnvironmentItIsGiven() async throws {
@@ -553,16 +507,14 @@ private final class Stubs {
     #expect(resumed.workers.count == counts["shop"])
 }
 
-@Test func theDefaultStateBaseHonoursMyTeamStateRootBase() throws {
+@Test func aStateBaseFromMyTeamStateRootBaseFindsTheManifest() throws {
     let root = NSTemporaryDirectory() + "launch-\(UUID().uuidString)"
     try FileManager.default.createDirectory(atPath: "\(root)/sessions/t", withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: root) }
     try Data(#"{"team_name":"t","workers":[{"name":"pm","cwd":"/w","agent_type":"claude"}]}"#.utf8)
         .write(to: URL(fileURLWithPath: "\(root)/sessions/t/manifest.json"))
-    let previous = getenv("MY_TEAM_STATE_ROOT_BASE").map { String(cString: $0) }
-    setenv("MY_TEAM_STATE_ROOT_BASE", "\(root)/sessions", 1)
-    defer { if let previous { setenv("MY_TEAM_STATE_ROOT_BASE", previous, 1) } else { unsetenv("MY_TEAM_STATE_ROOT_BASE") } }
-    let base = try #require(teamBase("t", teams: "\(root)/no-teams"))
+    let stateBase = stateRootBase(["HOME": "/h", "MY_TEAM_STATE_ROOT_BASE": "\(root)/sessions"])
+    let base = try #require(teamBase("t", teams: "\(root)/no-teams", stateBase: stateBase))
     #expect((base["workers"] as? [[String: Any]])?.count == 1)
 }
 
@@ -630,4 +582,31 @@ private final class Stubs {
     let run = try #require(lastRuns(history)["shop"]?.run)
     let resumed = try #require(resumeConfig(for: run, history: history, teams: teams, stateBase: state))
     #expect(resumed.workers.map { $0["name"] as? String } == ["pm", "critic", "impl"])
+}
+
+/// 팀 실행 starts the team in the background with no terminal window (the user's request): my-team's own argv, no shell.
+@Test func aTeamStartsDetachedFromItsConfigWithNoShell() throws {
+    #expect(teamStartArgv(config: "/h/teams/x y.json", myTeam: "/bin/my-team")
+        == ["/bin/my-team", "start", "--continue", "--config", "/h/teams/x y.json", "--detached"])
+    let stubs = try Stubs(status: "")
+    let path = "\(stubs.dir)/t.json"
+    #expect(try stubs.run(teamStartArgv(config: path, myTeam: "\(stubs.dir)/my-team")) == 0)
+    #expect(stubs.log.contains("my-team start --continue --config \(path) --detached"))
+    #expect(!stubs.log.contains("tmux attach"), "the app's team screen attaches, not a terminal")
+    #expect(!FileManager.default.fileExists(atPath: path), "a config is started as it is")
+}
+
+/// A resumed run's config goes to ~/teams, which may not be there yet, before my-team starts it.
+@Test func aResumedRunsConfigIsWrittenInAFolderMadeForIt() throws {
+    let root = NSTemporaryDirectory() + "resume-\(UUID().uuidString)"
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    let path = "\(root)/teams/t.resume.json"
+    try writeTeamConfig(Data(#"{"team_name":"t"}"#.utf8), to: path)
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == #"{"team_name":"t"}"# + "\n")
+}
+
+@Test func aTeamThatDoesNotStartSaysWhyInTheApp() {
+    let said = teamStartFailure(team: "shop", CommandError(argv: ["my-team"], output: "Starting…\nerror: no such folder /w", status: 1))
+    #expect(said.title == "“shop” 팀을 띄우지 못함")
+    #expect(said.reason.hasPrefix("error: no such folder /w"))
 }

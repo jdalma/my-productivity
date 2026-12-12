@@ -1,7 +1,7 @@
 // The editor's keys stay in the page (G4 I8). WebKit hands a key the page did not take to the app's menu (T14 §5.3),
 // so a key Monaco leaves (⌘[ in a read-only file, Esc with nothing to close) would move the window back, close it or
 // beep. These are SharedKey's editor keys in KeyRouting.swift: keep the two lists equal.
-// The app's own keys (⌘W, ⌘+ ⌘- ⌘0, ⌘R, ⌘1 ⌘2) are left alone and reach the menu.
+// The app's own keys (⌘W, ⌘+ ⌘- ⌘0, ⌘R, ⌘1–⌘9) are left alone and reach the menu.
 // ⌘P and ⌘⇧F are the app's search panel (T39): Monaco's own quick open has no files to list, so they go to Swift.
 import type { editor } from '@codingame/monaco-vscode-editor-api'
 import { fire } from './bridge'

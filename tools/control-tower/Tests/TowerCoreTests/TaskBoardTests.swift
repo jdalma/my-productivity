@@ -138,11 +138,9 @@ private func status(_ json: String) throws -> TaskBoardStatus {
     let fake = "\(dir)/my-team"
     try write(fake, "#!/bin/sh\nenv\n")
     chmod(fake, 0o755)
-    setenv("MY_TEAM_WORKER", "example/w", 1)
-    setenv("MY_TEAM_STATE_ROOT", "/tmp/example", 1)
-    setenv("OMC_TEAM_WORKER", "example/w", 1)
-    defer { unsetenv("MY_TEAM_WORKER"); unsetenv("MY_TEAM_STATE_ROOT"); unsetenv("OMC_TEAM_WORKER") }
-    let r = try liveTaskBoardRunner([fake], 3, Set(taskBoardUnset))
+    let worker = ["PATH": "/usr/bin:/bin", "MY_TEAM_WORKER": "example/w", "MY_TEAM_STATE_ROOT": "/tmp/example",
+                  "OMC_TEAM_WORKER": "example/w"]
+    let r = try runCommand([fake], timeout: 3, base: worker, unset: Set(taskBoardUnset))
     #expect(!r.stdout.contains("MY_TEAM_WORKER="))
     #expect(!r.stdout.contains("MY_TEAM_STATE_ROOT="))
     #expect(!r.stdout.contains("OMC_TEAM_WORKER="))

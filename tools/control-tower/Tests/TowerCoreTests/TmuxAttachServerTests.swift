@@ -311,3 +311,36 @@ func aPaneChosenOutsideTheAppIsNotZoomed() throws {
         #expect(try zoomed(server) == "0 %0")
     }
 }
+
+@Test(.enabled(if: realTmux != nil))
+func aWorkersScreenZoomsItsPaneAndTheTeamsScreenShowsEveryPane() throws {
+    try withServer { server in
+        var worker = team
+        worker.pane = "%1"
+        worker.zoom = true
+        let pty = try Pty(attachCommand(worker, tmux: server.tmux), cols: 120, rows: 40)
+        try eventually("%1 is zoomed") { try zoomed(server) == "1 %1" }
+        pty.end()
+        try eventually("the client is gone") { server.clients().isEmpty }
+        var whole = team
+        whole.zoom = false
+        let again = try Pty(attachCommand(whole, tmux: server.tmux), cols: 120, rows: 40)
+        defer { again.end() }
+        try eventually("every pane shows") { try zoomed(server) == "0 %1" }
+    }
+}
+
+@Test(.enabled(if: realTmux != nil))
+func aTeamsLinePickedAgainUndoesAZoomMadeSince() throws {
+    try withServer { server in
+        var whole = team
+        whole.zoom = false
+        let pty = try Pty(attachCommand(whole, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        try server.run(zoomPaneCommand("%0", tmux: []))   // as a click in the terminal does
+        #expect(try zoomed(server) == "1 %0")
+        for c in zoomCommands(whole, tmux: server.tmux) { _ = try runCommand(c, timeout: 10, unset: ["TMUX", "TMUX_PANE"]) }
+        #expect(try zoomed(server).hasPrefix("0 "))
+    }
+}

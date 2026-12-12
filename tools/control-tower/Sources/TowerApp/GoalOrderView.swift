@@ -4,7 +4,7 @@ import TowerCore
 // The task board's 순서 view (T214; design design/goal-order-view.md §2, §3): a section per goal, a column per wave,
 // a card per node. Read only: a card picks its task as a line of the panels does.
 
-/// The View menu's 상태별로 보기 ⌘1 and 순서로 보기 ⌘2 for the task board window in front (design §1).
+/// The View menu's 상태별로 보기 ⌥⌘1 and 순서로 보기 ⌥⌘2 for the task board window in front (design §1).
 struct BoardModeControl {
     var mode: TaskBoardMode
     /// my-team answers goal-order: an older one has neither item (design §3).

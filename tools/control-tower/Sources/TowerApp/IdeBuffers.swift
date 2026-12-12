@@ -19,6 +19,8 @@ final class IdeSession {
     @ObservationIgnored private var watch: FileWatch?
     private(set) var buffers = EditorBuffers()
     private(set) var status = ""
+    /// A save that failed or was refused, shown as a banner until a save goes through or the user closes it.
+    var saveError: String?
     /// The banner's 비교: the disk's text against the buffer's.
     var comparing: FileDiff?
     /// Making, renaming and trashing from the tree: locked until the user unlocks it for this worktree (D#5 b).
@@ -204,11 +206,13 @@ final class IdeSession {
         case .written(let hash):
             buffers.saved(path, hash: hash)
             status = "저장함"
+            saveError = nil
         case .conflict(let diskHash):
             buffers.conflict(path, diskHash: diskHash)
             status = "저장 안 함: 디스크의 파일이 바뀜"
-        case .refused(let why): status = "저장 안 함: " + saveRefusalText(why.rawValue)
-        case .failed(let message): status = "저장 실패: \(message)"
+        case .refused, .failed:
+            status = saveProblem(reply) ?? ""
+            saveError = saveProblem(reply).map { splitPath(path).name + " · " + $0 }
         case .file, .ok, .lspStarted: break
         }
     }
@@ -218,6 +222,7 @@ final class IdeSession {
         guard reply?["result"] as? String == "refused" else { return }
         let gone = buffers.shown.flatMap { buffers.files[$0]?.disk } == .deleted
         status = "저장 안 함: " + saveRefusalText(gone ? "missing" : reply?["reason"] as? String ?? "")
+        saveError = (buffers.shown.map { splitPath($0).name + " · " } ?? "") + status
     }
 
     /// The page's process ended: its buffers are gone, the edits in them too. The shown file opens again from disk.
@@ -232,6 +237,18 @@ final class IdeSession {
         }
     }
 }
+
+/// What a save's reply says went wrong; nil for a save that went through, and for a conflict (its own banner).
+func saveProblem(_ reply: EditorReply) -> String? {
+    switch reply {
+    case .refused(let why): "저장 안 함: " + saveRefusalText(why.rawValue)
+    case .failed(let message): "저장 실패: \(message)"
+    default: nil
+    }
+}
+
+/// The 편집기 button's word for the edits not saved; nil when there are none.
+func unsavedEditsText(_ n: Int) -> String? { n > 0 ? "저장하지 않은 편집 \(n)개" : nil }
 
 /// Why a save did not happen, from the reason the page or Swift gave (`EditorRefusal`).
 func saveRefusalText(_ reason: String) -> String {
@@ -253,6 +270,17 @@ func fileOpRefusalText(_ why: FileOpRefusal) -> String {
     case .exists: "같은 이름이 이미 있음"
     case .badName: "쓸 수 없는 이름"
     case .notAbsolute: "경로가 올바르지 않음"
+    }
+}
+
+/// Its window's close button shows the dot of unsaved edits while `edited`.
+struct WindowEdited: NSViewRepresentable {
+    let edited: Bool
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+    func updateNSView(_ nsView: NSView, context: Context) {
+        // the first update can come before the view is in its window
+        DispatchQueue.main.async { nsView.window?.isDocumentEdited = edited }
     }
 }
 
@@ -330,12 +358,25 @@ struct IdeTabs: View {
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
-                    .help(path)
+                    .help(([path] + [Self.spoken(buffers.files[path], written: written.contains(path))].filter { !$0.isEmpty })
+                        .joined(separator: "\n"))
+                    .accessibilityValue(Self.spoken(buffers.files[path], written: written.contains(path)))
                     .accessibilityAddTraits(path == buffers.shown ? .isSelected : [])
                 }
             }
             .padding(.horizontal, 6).padding(.vertical, 3)
         }
+    }
+
+    /// The marks of `label` and ✎ in words, for the tooltip and VoiceOver.
+    static func spoken(_ f: EditorBuffer?, written: Bool) -> String {
+        let disk: String? = switch f?.disk {
+        case .changed: "디스크의 파일이 바뀜"
+        case .deleted: "디스크에서 삭제됨"
+        default: nil
+        }
+        return [f?.dirty == true ? "저장하지 않은 편집" : nil, disk, written ? "워커가 최근에 고침" : nil]
+            .compactMap { $0 }.joined(separator: ", ")
     }
 
     static func label(_ path: String, _ f: EditorBuffer?) -> String {

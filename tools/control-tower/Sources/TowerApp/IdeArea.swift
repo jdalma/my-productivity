@@ -193,8 +193,19 @@ struct IdeArea: View {
         GeometryReader { geo in
             HStack(spacing: 0) {
                 mainColumn.frame(maxWidth: .infinity)
-                if layout.treeShown || state.searching != nil {
-                    let width = IdeLayout.treeWidth(layout.treeWidth, total: geo.size.width)
+                switch layout.side(total: geo.size.width, searching: state.searching != nil) {
+                case .folded:
+                    Divider()
+                    VStack {
+                        Button("트리 펴기", systemImage: "sidebar.right") { toggleTree() }
+                            .labelStyle(.iconOnly).buttonStyle(.borderless)
+                            .help("변경된 파일·전체 폴더 트리 펴기")
+                            .padding(.top, 8)
+                        Spacer()
+                    }
+                    .frame(width: IdeLayout.foldedWidth)
+                    .background(.bar)
+                case .tree(let width):
                     DragLine(at: width) { change($0) { $0.treeWidth = $1 } }
                     Group {
                         // the search panel in the tree's place (T39); ⌘P or ⌘⇧F again starts it afresh in that mode
@@ -204,7 +215,8 @@ struct IdeArea: View {
                                 .id(mode)
                         } else {
                             DiffTreeSidebar(workspace: root, state: state.changes, pick: state.pick,
-                                            menu: { line in AnyView(IdeTreeMenu(line: line, state: state)) })
+                                            menu: { line in AnyView(IdeTreeMenu(line: line, state: state)) },
+                                            fold: toggleTree)
                                 .environment(\.workerWritten, state.workerWritten)
                         }
                     }
@@ -223,6 +235,8 @@ struct IdeArea: View {
             if let file = state.session?.comparing { IdeCompare(file: file) { state.session?.comparing = nil } }
         }
     }
+
+    private func toggleTree() { change(0) { l, _ in l.treeShown.toggle() } }
 
     private func change(_ value: Double, _ apply: (inout IdeLayout, Double) -> Void) {
         var layout = IdeLayout(stored: stored)
@@ -258,6 +272,20 @@ struct IdeArea: View {
                 IdeBanner(banner: banner) { choice in Task { await state.session?.choose(choice) } }
                 Divider()
             }
+            if let problem = state.session?.saveError {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                    Text(problem).scaledFont(.callout).lineLimit(2)
+                    Spacer(minLength: 8)
+                    Button("닫기") { state.session?.saveError = nil }
+                }
+                .controlSize(.small)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(Color.yellow.opacity(0.12))
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("저장 실패 알림")
+                Divider()
+            }
             if let editor = state.editor {
                 EditorSlot(editor: editor)
                     .overlay {
@@ -277,8 +305,11 @@ struct IdeArea: View {
     private var bar: some View {
         HStack(spacing: 8) {
             if let shown = state.shown {
+                let words = IdeTabs.spoken(state.buffers.files[shown], written: false)
                 Text(abbreviate(shown, home: homeDirectory()) + (state.buffers.files[shown]?.dirty == true ? " •" : ""))
-                    .scaledFont(.caption1, design: .monospaced).lineLimit(1).truncationMode(.head).help(shown)
+                    .scaledFont(.caption1, design: .monospaced).lineLimit(1).truncationMode(.head)
+                    .help(words.isEmpty ? shown : shown + "\n" + words)
+                    .accessibilityValue(words)
             } else {
                 Text("편집기").scaledFont(.headline, weight: .semibold)
             }
@@ -300,8 +331,13 @@ struct IdeArea: View {
                 .help("저장 (편집기 안에서 ⌘S)")
             Button("검색", systemImage: "magnifyingglass") { state.searching = state.searching == nil ? .files : nil }
                 .help("이 작업 트리에서 파일 이름으로 열기 (⌘P), 내용에서 찾기 (⌘⇧F)")
-            Button("트리", systemImage: "sidebar.right") { change(0) { l, _ in l.treeShown.toggle() } }
+            Button("트리", systemImage: "sidebar.right") { toggleTree() }
                 .help("폴더 트리 보이기/숨기기")
+            // a worker's screen has no head with 터미널 in it: the way back is here
+            if terminal != nil, let screen {
+                Button("터미널", systemImage: "terminal") { state.screens.show(editor: false, on: screen) }
+                    .help("터미널을 봅니다 (⌘⇧T)")
+            }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
@@ -315,11 +351,14 @@ struct TerminalEditorSwitch: View {
 
     var body: some View {
         let editor = state.screens.showsEditor(screen)
+        let unsaved = unsavedEditsText(state.buffers.unsaved.count)
         HStack(spacing: 4) {
             choice("터미널", "terminal", shown: !editor, help: "터미널을 봅니다 (⌘⇧T)") { state.screens.show(editor: false, on: screen) }
-            choice("편집기", "doc.text", shown: editor, help: "편집기를 봅니다 (⌘⇧E). 오른쪽 트리에서 파일을 누르면 열립니다") {
+            choice(unsaved == nil ? "편집기" : "편집기 •", "doc.text", shown: editor,
+                   help: (unsaved.map { $0 + ". " } ?? "") + "편집기를 봅니다 (⌘⇧E). 오른쪽 트리에서 파일을 누르면 열립니다") {
                 state.screens.show(editor: true, on: screen)
             }
+            .accessibilityValue(unsaved ?? "")
         }
     }
 
@@ -330,6 +369,7 @@ struct TerminalEditorSwitch: View {
             .buttonStyle(.bordered)
             .overlay { if shown { RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: 2) } }
             .help(help)
+            .accessibilityAddTraits(shown ? .isSelected : [])
     }
 }
 

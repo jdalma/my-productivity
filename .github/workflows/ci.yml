@@ -50,6 +50,11 @@ jobs:
         run: |
           swift build
           swift test
+          # the tests that block every GCD worker, by themselves: beside the others they held their work 20 s.
+          # A filter that matches no test passes with "0 tests": fail then, or a rename drops them unseen.
+          out=$(CT_GCD_BLOCKING_TESTS=1 swift test --filter EveryGCDWorker 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          echo "$out" | grep -q "Test run with [1-9][0-9]* test" || { echo "no blocking test ran"; exit 1; }
       # the editor page is built, never committed (D#11 b): this is the only place its lockfile is checked to build.
       # After swift test, so the tests above run without Resources/editor/, as on a PC without node.
       - name: control-tower editor page

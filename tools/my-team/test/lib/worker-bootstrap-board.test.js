@@ -300,16 +300,27 @@ test('a document task\'s citations are reopened before it lands; pm turns a repe
     }
 });
 
-test('pm is told its own questions go on the board before its pane, a landed report\'s open questions at once, and the board over a general instruction', () => {
+test('pm is told its own questions go on the board before its pane and a landed report\'s open questions at once', () => {
     const board = { board: { store: 'sqlite' } };
     const pmPart = (text) => text.slice(text.indexOf('\nAs pm:'));
     for (const pm of [overlay('pm', 'orchestrator', board), overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('solo', null, board)]) {
         const part = pmPart(pm);
         assert.match(part, /The decision rules in "As a worker" apply to the decisions you ask yourself[^\n]*on the board BEFORE you ask it in your pane/);
         assert.match(part, /A report a worker landed[^\n]*open questions or a section of decisions for the user[^\n]*`board-ask`[^\n]*when you read the land[^\n]*`board-decision-edit`[^\n]*not after the approve/);
-        assert.match(part, /the board rules come before the user's general instructions[^\n]*numbered list[^\n]*on the board first[^\n]*the decision's id and its options/);
     }
-    assert.doesNotMatch(overlay('dev', 'worker', board), /apply to the decisions you ask yourself|general instructions/);
+    assert.doesNotMatch(overlay('dev', 'worker', board), /apply to the decisions you ask yourself/);
+});
+
+test('T159: every board worker reads first in Team Board that the board rules come before the user\'s general instructions, and those before a skill\'s defaults', () => {
+    const board = { board: { store: 'sqlite' } };
+    const all = [overlay('dev', 'worker', board), overlay('dev', 'worker', { ...board, solo: true }), overlay('pm', 'orchestrator', board),
+        overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('solo', null, board)];
+    for (const text of all) {
+        const first = text.slice(text.indexOf('## Team Board\n')).split('\n')[1];
+        assert.match(first, /board rules come before the user's general instructions[^\n]*numbered list[^\n]*before a skill's defaults[^\n]*on the board first[^\n]*its id and its options/);
+        assert.equal(text.match(/general instructions/g).length, 1, 'said once, not again in the pm part');
+    }
+    assert.doesNotMatch(overlay('dev', 'worker'), /general instructions/, 'no board, no board rules to put first');
 });
 
 test('every board worker is told the format of a report, a ticket and a decision, and the six sentence rules of what it writes for the board', () => {

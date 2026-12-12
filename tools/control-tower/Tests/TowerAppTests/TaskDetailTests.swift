@@ -21,8 +21,10 @@ private func verdict(_ id: String, on landing: String, _ verdict: String, at: St
     #"{"id":"\#(id)","landing_id":"\#(landing)","verdict":"\#(verdict)","report_path":null,"rerun_cmd":null,"rerun_result":null,"side_notes":null,"created_at":"2026-11-11T\#(at):00.000Z","created_by":"\#(by)"}"#
 }
 
-private func finding(_ id: String, by verdict: String, _ severity: String, _ state: String = "open", fixedIn: String? = nil) -> String {
-    #"{"id":"\#(id)","verdict_id":"\#(verdict)","task_id":"T1","severity":"\#(severity)","summary":"s","repro":null,"state":"\#(state)","fixed_in":\#(q(fixedIn))}"#
+/// `more`: further fields, each with its leading comma.
+private func finding(_ id: String, by verdict: String, _ severity: String, _ state: String = "open", fixedIn: String? = nil,
+                     more: String = "") -> String {
+    #"{"id":"\#(id)","verdict_id":"\#(verdict)","task_id":"T1","severity":"\#(severity)","summary":"s","repro":null,"state":"\#(state)","fixed_in":\#(q(fixedIn))\#(more)}"#
 }
 
 private func detail(_ task: String, landings: [String] = [], verdicts: [String] = [], findings: [String] = [],
@@ -127,6 +129,22 @@ private func threeSubmissions(firstFocus: [String] = ["a"]) throws -> TaskDetail
     let p = Dictionary(uniqueKeysWithValues: pending.findings.map { ($0.finding.id, (findingOrigin($0, task: "T1"), $0.pile)) })
     #expect(p["R1 M1"]?.0 == "1차 제출 리뷰에서 · 2차 제출에서 고침 · 리뷰 대기" && p["R1 M1"]?.1 == .open, "fixed, not yet approved: still open")
     #expect(p["R1 L1"]?.0 == "1차 제출 리뷰에서 · 나중에 하기로" && p["R1 L1"]?.1 == .settled)
+}
+
+/// T161: the reason pm gave when it settled a finding (my-team's `reason`); an older my-team sends none, and a finding
+/// that moved on from that state has null.
+@Test func aSettledFindingSaysWhyItWasSettled() throws {
+    let d = try detail(task("review"), landings: [landing("T1#1", at: "01:00")],
+                       verdicts: [verdict("R1", on: "T1#1", "changes", at: "01:10")],
+                       findings: [finding("R1 L1", by: "R1", "low", "rejected", more: #","reason":"T12가 같은 일을 했다""#),
+                                  finding("R1 L2", by: "R1", "low", "accepted-limit", more: #","reason":null"#),
+                                  finding("R1 L3", by: "R1", "low", "backlog")])
+    let byId = Dictionary(uniqueKeysWithValues: d.findings.map { ($0.finding.id, $0) })
+    #expect(byId["R1 L1"]?.finding.reason == "T12가 같은 일을 했다")
+    #expect(byId["R1 L2"]?.finding.reason == nil && byId["R1 L3"]?.finding.reason == nil)
+    let origin = byId.mapValues { findingOrigin($0, task: "T1") }
+    #expect(origin["R1 L1"]?.hasSuffix(" · 이유: T12가 같은 일을 했다") == true, "\(origin["R1 L1"] ?? "")")
+    #expect(origin["R1 L2"]?.contains("이유") == false && origin["R1 L3"] == "1차 제출 리뷰에서 · 나중에 하기로")
 }
 
 @Test func aNamesParticleFollowsHowItEnds() {

@@ -27,7 +27,8 @@ import TowerTestSupport
 /// a 1 s timeout took 27 s on CI. The workers are let go after 20 s, so 20 s is what the old timer took here.
 /// T228: the child's death is timed on a thread of its own, which lets the workers go at once. Timing `run`'s return
 /// instead also timed the wait for a cooperative thread, and tests blocked on GCD held them all: 19 s on CI.
-@Test func theTimeoutFiresWhileEveryGCDWorkerIsBlocked() async throws {
+@Test(.enabled(if: gcdBlockingTestsOn, "blocks every GCD worker: CT_GCD_BLOCKING_TESTS=1"))
+func theTimeoutFiresWhileEveryGCDWorkerIsBlocked() async throws {
     let pidFile = FileManager.default.temporaryDirectory.appending(path: "t228-\(UUID().uuidString)").path
     defer { try? FileManager.default.removeItem(atPath: pidFile) }
     let release = await blockEveryGCDWorker()

@@ -10,12 +10,16 @@ public struct AttachTarget: Hashable, Sendable {
     public var pane: String?
     /// Another client (Ghostty) is on `session`: `Team.attached`, or `Session.inTerminal` for a loose session.
     public var othersAttached: Bool
+    /// true: `pane` alone, zoomed (a team's worker); false: the whole window, unzoomed (a team); nil: the window's zoom
+    /// as the user left it (a single session).
+    public var zoom: Bool?
 
-    public init(session: String, window: String, pane: String?, othersAttached: Bool) {
+    public init(session: String, window: String, pane: String?, othersAttached: Bool, zoom: Bool? = nil) {
         self.session = session
         self.window = window
         self.pane = pane
         self.othersAttached = othersAttached
+        self.zoom = zoom
     }
 
     /// The app's own session in the group. tmux turns `.` and `:` in a name into `_` and reads them in a target as
@@ -28,12 +32,12 @@ public struct AttachTarget: Hashable, Sendable {
 /// The team's whole window: nil when none of its workers is in tmux.
 public func attachTarget(team: Team) -> AttachTarget? {
     team.workers.compactMap(\.session.tmux).first { !$0.window.isEmpty }
-        .map { AttachTarget(session: team.sessionName, window: $0.window, pane: nil, othersAttached: team.attached) }
+        .map { AttachTarget(session: team.sessionName, window: $0.window, pane: nil, othersAttached: team.attached, zoom: false) }
 }
 
 public func attachTarget(worker session: Session, team: Team) -> AttachTarget? {
     guard let t = session.tmux, !t.window.isEmpty else { return nil }
-    return AttachTarget(session: t.session, window: t.window, pane: t.pane, othersAttached: team.attached)
+    return AttachTarget(session: t.session, window: t.window, pane: t.pane, othersAttached: team.attached, zoom: true)
 }
 
 public func attachTarget(loose session: Session) -> AttachTarget? {
@@ -56,24 +60,64 @@ public func attachCommand(_ t: AttachTarget, tmux: [String] = towerTmux) -> [Str
            ";", "set-option", "mouse", "on", ";", "set-option", "status", "off",
            ";", "set-hook", "after-select-pane", "if-shell -F '#{?mouse_pane,#{?window_zoomed_flag,0,1},0}' 'resize-pane -Z'", ";", "select-window", "-t", "\(t.groupName):\(t.window)"]
         + (t.pane.map { [";", "select-pane", "-t", $0] } ?? [])
+        + zoomArguments(t)
+}
+
+/// The zoom `t` asks for, after its pane is selected, as `;`-joined arguments of one tmux command line.
+private func zoomArguments(_ t: AttachTarget) -> [String] {
+    switch (t.zoom, t.pane) {
+    case (true, let pane?): [";"] + Array(zoomPaneCommand(pane, tmux: []).drop { $0 != "if-shell" })
+    case (false, _): [";"] + unzoomCommand("\(t.groupName):\(t.window)", tmux: [])
+    default: []
+    }
+}
+
+/// The zoom `t` asks for, as commands on their own: what a line picked again sends, its screen being shown already.
+public func zoomCommands(_ t: AttachTarget, tmux: [String] = towerTmux) -> [[String]] {
+    switch (t.zoom, t.pane) {
+    case (true, let pane?): [zoomPaneCommand(pane, tmux: tmux)]
+    case (false, _): [unzoomCommand("\(t.groupName):\(t.window)", tmux: tmux)]
+    default: []
+    }
+}
+
+/// Shows every pane of `window` again: undoes a zoom, and does nothing to a window that is not zoomed.
+public func unzoomCommand(_ window: String, tmux: [String] = towerTmux) -> [String] {
+    tmux + ["if-shell", "-F", "-t", window, "#{window_zoomed_flag}", "resize-pane -Z -t \(window)"]
+}
+
+/// The active pane of `window` (the app's grouped session's `ct-<session>:@N`), which F1 to F12, a click and a worker's
+/// line change.
+public func activePaneCommand(_ window: String, tmux: [String] = towerTmux) -> [String] {
+    tmux + ["display-message", "-p", "-t", window, "#{pane_id}"]
+}
+
+/// Reads the active pane of `window`; nil when tmux does not answer.
+public func readActivePane(_ window: String, tmux: [String] = towerTmux) -> String? {
+    guard let r = try? runCommand(activePaneCommand(window, tmux: tmux), timeout: 5), r.status == 0 else { return nil }
+    return r.stdout.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
+}
+
+/// The worker of `team` whose pane is `pane`; nil for one of no worker (my-team's monitor).
+public func activeWorkerName(_ pane: String, in team: Team) -> String? {
+    team.workers.first { $0.session.tmux?.pane == pane || $0.paneId == pane }?.workerName
 }
 
 public func selectPaneCommand(_ pane: String, tmux: [String] = towerTmux) -> [String] {
     tmux + ["select-pane", "-t", pane]
 }
 
-/// The team screen's terminal; opened for a worker in tmux ("터미널에서 보기"), that worker's window with its pane active,
-/// which may be another window than the team's first.
-public func teamAttachTarget(team: Team, showing worker: Session?) -> AttachTarget? {
-    worker.flatMap { attachTarget(worker: $0, team: team) } ?? attachTarget(team: team)
-}
-
 /// What moves an attached client from `old` to `new` without a new client: nil when `new` is another group's.
 /// Two teams in one user session share a group, so a new window is selected as well as a new pane.
 public func followCommands(from old: AttachTarget, to new: AttachTarget, tmux: [String] = towerTmux) -> [[String]]? {
     guard old.groupName == new.groupName else { return nil }
-    return (new.window != old.window ? [tmux + ["select-window", "-t", "\(new.groupName):\(new.window)"]] : [])
-        + (new.pane.flatMap { $0 != old.pane ? [selectPaneCommand($0, tmux: tmux)] : nil } ?? [])
+    let window = new.window != old.window ? [tmux + ["select-window", "-t", "\(new.groupName):\(new.window)"]] : []
+    switch (new.zoom, new.pane) {
+    case (true, let pane?) where pane != old.pane || old.zoom != true: return window + [zoomPaneCommand(pane, tmux: tmux)]
+    case (false, _) where old.zoom != false || new.window != old.window:
+        return window + [unzoomCommand("\(new.groupName):\(new.window)", tmux: tmux)]
+    default: return window + (new.pane.flatMap { $0 != old.pane ? [selectPaneCommand($0, tmux: tmux)] : nil } ?? [])
+    }
 }
 
 /// Selects `pane` and zooms it. A zoomed window stays zoomed when another pane is selected, so it is not zoomed again:

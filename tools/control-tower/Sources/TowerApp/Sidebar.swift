@@ -15,10 +15,12 @@ enum RowID: Hashable {
     case history(String)
 }
 
-/// Why a picked live row or team has no detail any more; nil for a row that only scrolled out of the board.
+/// Why a picked live row or team has no detail any more, or not yet (a team in `starting`); nil for a row that only
+/// scrolled out of the board.
 /// A row id of a tmux pane is `pane:<session>:<pane>#<pid>` (`Session.rowID`).
-func goneReason(_ id: RowID) -> String? {
+func goneReason(_ id: RowID, starting: [String] = []) -> String? {
     switch id {
+    case .team(let name) where starting.contains(name): "팀 \(name)을(를) 띄우는 중입니다. 뜨면 여기에 터미널이 보입니다."
     case .live(let row) where row.hasPrefix("pane:"):
         "고른 세션이 더 이상 실행 중이 아닙니다. tmux pane이 닫혔거나 워커가 내려갔습니다."
     case .team(let name): "팀 \(name)이(가) 더 이상 실행 중이 아닙니다."
@@ -391,7 +393,39 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
 /// The lines the number keys go to, as the sidebar shows them: each team's own line, then each single terminal.
 /// A team's workers are not among them.
 func topLevelLines(_ model: SidebarModel) -> [RowID] {
-    model.teams.map { .team($0.name) } + model.agents.flatMap { $0.rows.map(\.id) }
+    numberedLines(model).map(\.id)
+}
+
+/// The lines ⌘1 to ⌘9 go to, with the names the 이동 menu shows for them. Give it the whole sidebar, not a search's:
+/// a search would renumber the lines.
+func numberedLines(_ model: SidebarModel) -> [(id: RowID, title: String)] {
+    model.teams.map { (RowID.team($0.name), $0.name) } + model.agents.flatMap { $0.rows.map { ($0.id, $0.title) } }
+}
+
+/// The arrow keys between a team's line, a list header the list's own keys skip, and its first worker: ↑ on that
+/// worker picks the team's line, ↓ on the team's line picks the worker when the team is unfolded. nil: the list's keys.
+func teamArrowStep(up: Bool, selection: RowID?, teams: [TeamGroup], expanded: (String) -> Bool) -> RowID? {
+    if up {
+        return teams.first { $0.rows.first?.id == selection && expanded($0.name) }.map { .team($0.name) }
+    }
+    guard case .team(let name) = selection, let team = teams.first(where: { $0.name == name }), expanded(name) else { return nil }
+    return team.rows.first?.id
+}
+
+extension Session {
+    /// A session in a tmux pane: the board shows its terminal on its screen.
+    var hasAppScreen: Bool { tmux.map { !$0.window.isEmpty } ?? false }
+}
+
+/// The board row of `handle`'s session when the board can show it (in tmux); nil for one only its own terminal shows.
+func appScreen(of handle: String, in board: Board, home: String) -> RowID? {
+    sidebarModel(board: board, history: [], query: "", filter: .claude, historyLimit: 0, home: home).liveRows
+        .first { $0.session.handle == handle && $0.session.hasAppScreen }?.id
+}
+
+/// What VoiceOver says of the menu bar icon: the app, and the count beside it.
+func menuBarAccessibilityLabel(myTurn: Int) -> String {
+    (["Control Tower"] + [myTurnText(myTurn)].compactMap { $0 }).joined(separator: ", ")
 }
 
 /// Maps Core's display state to a row badge; nil for a stopped worker (counted in the team summary, not listed).
@@ -459,7 +493,7 @@ func menuSections(_ m: MenuModel) -> [MenuSection] {
     func line(_ row: LiveRow, group: Bool) -> MenuItemLine {
         let words = [row.title, badgeLabel(row.badge)] + (group ? [row.teamName ?? agentName(row.session.agent)] : [])
         return MenuItemLine(title: words.joined(separator: " · "), symbol: row.badge.icon.symbol,
-                            target: group ? .board(row.id) : .terminal(handle: row.session.handle))
+                            target: group || row.session.hasAppScreen ? .board(row.id) : .terminal(handle: row.session.handle))
     }
     var out: [MenuSection] = []
     if let n = myTurnText(m.myTurn.count) {
@@ -479,7 +513,7 @@ func menuSections(_ m: MenuModel) -> [MenuSection] {
     }
     for g in m.agents {
         // the agent's 내 차례 count, as the board's sidebar group head has it (R48 L4)
-        let title = [agentName(g.agent), myTurnText(g.myTurn), "터미널로 이동"].compactMap { $0 }.joined(separator: " · ")
+        let title = [agentName(g.agent), myTurnText(g.myTurn)].compactMap { $0 }.joined(separator: " · ")
         out.append(MenuSection(title: title, lines: g.rows.map { line($0, group: false) }))
     }
     return out
@@ -488,11 +522,11 @@ func menuSections(_ m: MenuModel) -> [MenuSection] {
 func menuModel(_ board: Board, history: [HistorySession], home: String, taskBoards: [String: TaskBoardStatus] = [:]) -> MenuModel {
     // no history page: the dropdown shows running sessions only
     let side = sidebarModel(board: board, history: history, query: "", filter: .claude, historyLimit: 0, home: home)
-    let attached = Set(board.teams.filter(\.attached).map(\.name))
     return MenuModel(
         myTurn: side.queue,
         decisions: waitingDecisions(board, taskBoards: taskBoards),
-        teams: side.teams.filter { attached.contains($0.name) }.map { t in
+        // every running team: one the app started with --detached has no terminal attached but its screen here
+        teams: side.teams.map { t in
             MenuModel.TeamLine(name: t.name, myTurn: t.myTurn, select: (t.rows.first { $0.session.myTurn } ?? t.rows.first)?.id)
         },
         agents: side.agents.compactMap { g in
@@ -672,10 +706,11 @@ func historyTooltip(_ h: HistorySession, home: String) -> String {
 
 /// A row's context menu, top to bottom; what does not apply to the row is left out, not dimmed.
 enum RowMenuItem: Hashable {
-    case focus, diff, copyPath, copyResume, resume
+    case open, focus, diff, copyPath, copyResume, resume
 
     var title: String {
         switch self {
+        case .open: "앱에서 보기"
         case .focus: "터미널로 이동"
         case .diff: "변경 보기"
         case .copyPath: "폴더 경로 복사"
@@ -690,7 +725,8 @@ func rowMenuItems(_ id: RowID, in model: SidebarModel) -> [RowMenuItem] {
     switch id {
     case .live:
         guard let row = model.liveRows.first(where: { $0.id == id }) else { return [] }
-        return [.focus, .diff, .copyPath] + (row.matched == nil ? [] : [.copyResume])
+        // Return and a double click run the first: the session's own screen here when it has one (in tmux)
+        return (row.session.hasAppScreen ? [.open] : []) + [.focus, .diff, .copyPath] + (row.matched == nil ? [] : [.copyResume])
     case .history: return [.resume, .copyResume]
     case .dashboard, .team: return []
     }
@@ -789,25 +825,27 @@ func decisionsToNotify(seen: inout SeenDecisions, next: [String: TaskBoardStatus
 /// One place the board shows: a sidebar row. Task boards are windows of their own (T86), never a screen here.
 struct Screen: Hashable {
     var row: RowID
-    /// A team screen opened from a worker's "터미널에서 보기": the worker its terminal shows.
-    var worker: RowID?
 
-    init(_ row: RowID, worker: RowID? = nil) {
-        self.row = row
-        self.worker = worker
-    }
+    init(_ row: RowID) { self.row = row }
 }
 
-/// What 터미널 and 편집기 (the head's buttons, the 보기 menu) act on.
-enum ViewSwitch: Equatable {
-    /// A team's screen or a single session's in tmux: its terminal in the editor's place, shown or not as `IdeScreens`
-    /// keeps it under this name.
-    case screen(String)
-    /// A worker's screen, the editor: its terminal is its team's screen on its pane.
-    case worker(team: String, worker: RowID)
+/// What 터미널 and 편집기 (the head's buttons, the 보기 menu) act on: a screen with a terminal (a team's, a worker's, a
+/// single session's in tmux), its terminal in the editor's place, shown or not as `IdeScreens` keeps it under `screen`.
+struct ViewSwitch: Equatable {
+    let screen: String
+
+    static func screen(_ key: String) -> ViewSwitch { ViewSwitch(screen: key) }
 
     static func team(_ name: String) -> String { "team:" + name }
+    static func pane(_ pane: String) -> String { "pane:" + pane }
     static func session(_ attach: AttachTarget) -> String { "tmux:\(attach.session):\(attach.window)" }
+}
+
+/// The row of the worker whose pane is `pane`, in `board` whole: not the sidebar's rows, which a search filters, and
+/// read when F1 to F12 picks the pane, so a worker added or started again since the screen was drawn is found.
+func workerRow(ofPane pane: String, in board: Board, home: String) -> RowID? {
+    sidebarModel(board: board, history: [], query: "", filter: .claude, historyLimit: 0, home: home).liveRows
+        .first { $0.teamName != nil && $0.session.tmux?.pane == pane }?.id
 }
 
 /// nil on a screen without a terminal: the dashboard, history, a session or a team not in tmux.
@@ -815,12 +853,11 @@ func viewSwitch(for screen: Screen, board: Board, liveRows: [LiveRow]) -> ViewSw
     switch screen.row {
     case .team(let name):
         guard let team = board.teams.first(where: { $0.name == name }) else { return nil }
-        let worker = screen.worker.flatMap { id in liveRows.first { $0.id == id }?.session }
-        return teamAttachTarget(team: team, showing: worker).map { _ in .screen(ViewSwitch.team(name)) }
+        return attachTarget(team: team).map { _ in .screen(ViewSwitch.team(name)) }
     case .live:
         guard let row = liveRows.first(where: { $0.id == screen.row }) else { return nil }
         if let team = row.teamName.flatMap({ n in board.teams.first { $0.name == n } }) {
-            return attachTarget(worker: row.session, team: team).map { _ in .worker(team: team.name, worker: row.id) }
+            return attachTarget(worker: row.session, team: team).flatMap(\.pane).map { .screen(ViewSwitch.pane($0)) }
         }
         return attachTarget(loose: row.session).map { .screen(ViewSwitch.session($0)) }
     case .dashboard, .history:
@@ -841,7 +878,9 @@ func pickEvent(from current: Screen, to screen: Screen, liveRows: [LiveRow]) -> 
 }
 
 /// The board window's title and subtitle for `screen`: what is shown, then its team and state.
-func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession], usage: UsageReport) -> (title: String, subtitle: String) {
+/// `now` reads the cache's time left: a worker's screen has no head, so its subtitle says it.
+func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession], usage: UsageReport,
+                 now: Double = Date().timeIntervalSince1970) -> (title: String, subtitle: String) {
     switch screen.row {
     case .dashboard:
         return ("대시보드", dashboardSubtitle(usage))
@@ -849,7 +888,8 @@ func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession
         return (name, "my-team")
     case .live:
         guard let row = model.liveRows.first(where: { $0.id == screen.row }) else { break }
-        return (row.title, [row.teamName, badgeLabel(row.badge)].compactMap { $0 }.joined(separator: " · "))
+        let cache = row.session.cache.map { c in cacheExpired(c, now: now) ? "캐시 만료됨" : cacheBadgeText(c, now: now) }
+        return (row.title, [row.teamName, badgeLabel(row.badge), cache].compactMap { $0 }.joined(separator: " · "))
     case .history(let path):
         guard let h = (model.history + history).first(where: { $0.transcriptPath == path }) else { break }
         return (historyTitle(h), [h.member?.team ?? agentName(h.agent), h.live ? "실행 중" : "종료됨"].joined(separator: " · "))

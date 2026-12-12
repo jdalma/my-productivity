@@ -115,25 +115,6 @@ private func modified(_ path: String) -> Date {
     (try? FileManager.default.attributesOfItem(atPath: path)[.modificationDate] as? Date) ?? .distantPast
 }
 
-/// Writes the config, starts the team with `--continue` (its mail, work files and events as the last run left
-/// them), and attaches this terminal to the team's tmux session. A team that already
-/// runs (a second click, or one from before the board restarted) is only attached: two `my-team start` of one team
-/// race and leave a tmux session no manifest names. A session name that cannot be read stops it: `attach -t ""`
-/// would attach to the most recent session, another team's (R48). On a failure the window stays open until Enter.
-func resumeTeamCommand(team: String, config: String, path: String, myTeam: String, tmux: String) -> [String] {
-    let script = """
-        alive=$("$3" status --team "$5" --json 2>/dev/null | plutil -extract team_alive raw -o - - 2>/dev/null)
-        if [ "$alive" = true ]; then echo '이미 실행 중인 팀입니다. 그 세션에 붙습니다.'
-        else mkdir -p "$(dirname "$2")" && printf '%s\\n' "$1" > "$2" && "$3" start --continue --config "$2" \
-            || { echo; echo '팀을 띄우지 못했습니다. Enter로 닫기'; read -r _; exit 1; }
-        fi
-        s=$("$3" status --team "$5" --json 2>/dev/null | plutil -extract session raw -o - - 2>/dev/null)
-        [ -n "$s" ] || { echo; echo '팀의 tmux 세션을 찾지 못해 붙지 않습니다. Enter로 닫기'; read -r _; exit 1; }
-        exec "$4" attach -t "$s"
-        """
-    return ["/bin/sh", "-c", script, "sh", config, path, myTeam, tmux, team]
-}
-
 /// The teams the board has asked to start and not yet seen running. One click starts a team; another click on it
 /// does nothing until the board sees it run, or `wait` passes (my-team waits up to 30 s for its panes).
 struct TeamLaunches {
@@ -279,20 +260,31 @@ func teamConfigs(in dir: String) -> TeamConfigList {
     return TeamConfigList(configs: configs.sorted { $0.team < $1.team }, unreadable: unreadable)
 }
 
-/// Starts the team in `path` with `--continue` (a team with no previous state starts new; one with state keeps its
-/// mail and work files) and attaches this terminal to its tmux session, as `resumeTeamCommand` does, without
-/// writing any file. A team that already runs is only attached.
-func launchTeamCommand(team: String, path: String, myTeam: String, tmux: String) -> [String] {
-    let script = """
-        alive=$("$2" status --team "$4" --json 2>/dev/null | plutil -extract team_alive raw -o - - 2>/dev/null)
-        if [ "$alive" = true ]; then echo '이미 실행 중인 팀입니다. 그 세션에 붙습니다.'
-        else "$2" start --continue --config "$1" || { echo; echo '팀을 띄우지 못했습니다. Enter로 닫기'; read -r _; exit 1; }
-        fi
-        s=$("$2" status --team "$4" --json 2>/dev/null | plutil -extract session raw -o - - 2>/dev/null)
-        [ -n "$s" ] || { echo; echo '팀의 tmux 세션을 찾지 못해 붙지 않습니다. Enter로 닫기'; read -r _; exit 1; }
-        exec "$3" attach -t "$s"
-        """
-    return ["/bin/sh", "-c", script, "sh", path, myTeam, tmux, team]
+/// 팀 실행's `my-team start` of the config at `config`, run by the app with no terminal window: `--continue` keeps a
+/// stopped team's mail and work files (a team with none starts new), `--detached` makes no terminal of its own. The
+/// app's team screen attaches to it.
+func teamStartArgv(config: String, myTeam: String) -> [String] {
+    [myTeam, "start", "--continue", "--config", config, "--detached"]
+}
+
+/// my-team waits up to 30 s for a team's panes; a start still running after this is stopped and reported.
+let teamStartTimeout: TimeInterval = 120
+
+/// A resumed run's config, written where `teamStartArgv` starts it from, its folder made if it is not there yet.
+func writeTeamConfig(_ data: Data, to path: String) throws {
+    try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+    try (data + Data("\n".utf8)).write(to: URL(fileURLWithPath: path))
+}
+
+/// The 팀 실행 failure alert: my-team's last stderr line, or its exit code, then the command to try by hand.
+func teamStartFailure(team: String, _ error: any Error) -> Failure {
+    let said: String
+    if let e = error as? CommandError {
+        said = e.output.split(separator: "\n").last.map(String.init) ?? "my-team이 \(e.status)로 끝났습니다."
+    } else {
+        said = error.localizedDescription
+    }
+    return Failure(title: "“\(team)” 팀을 띄우지 못함", reason: "\(said)\n터미널에서 my-team start --continue --config <설정 파일> 을 직접 실행해 보세요.")
 }
 
 /// `my-team shutdown` of one team, run without a shell.

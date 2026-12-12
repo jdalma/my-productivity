@@ -54,6 +54,10 @@ func keyConsumer(_ key: SharedKey, focus: KeyFocus) -> KeyConsumer {
     }
 }
 
+/// Whether F1 to F12 go to the team's terminal (its worker panes): wherever the keyboard is in its window, but not
+/// from an editor, which has its own F keys (Monaco's F1 command palette, F2 rename, F8 next problem, F12 definition).
+func terminalTakesPaneKeys(focus: KeyFocus) -> Bool { focus != .editor }
+
 /// Whether the app's menu item for `key` should act now.
 @MainActor func appTakes(_ key: SharedKey) -> Bool { keyConsumer(key, focus: .current) == .app }
 

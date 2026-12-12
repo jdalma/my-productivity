@@ -11,6 +11,12 @@ struct BoardView: View {
     @State private var historyLimit = historyPageSize
     /// Where the board is and has been: the sidebar's selection and the picked task are its current screen.
     @State private var nav = ScreenHistory()
+    /// Counts the shown screen's line picked again, which asks its terminal for its zoom again.
+    @State private var repicks = 0
+    /// The team screen whose line the user clicked, and how many times: its terminal takes the keyboard, so typing and
+    /// the F keys go to it at once.
+    @State private var keyboardScreen: Screen?
+    @State private var keyboardRequests = 0
     /// Bumped to put the keyboard in the search field.
     @State private var searchFocus = 0
     /// The window's editor and folder tree, under a live session's terminal (D#8 b: this window's own).
@@ -43,6 +49,8 @@ struct BoardView: View {
         .frame(minWidth: 760, minHeight: 440)
         .navigationTitle(title?.title ?? "Control Tower")
         .navigationSubtitle(title?.subtitle ?? "")
+        // every worktree's editor, the ones left with edits on another screen too
+        .background(WindowEdited(edited: !IdeParking.unsaved.isEmpty))
         .onChange(of: tower.boardSelectRequest, initial: true) { _, request in
             guard let request else { return }
             go(Screen(request))
@@ -92,16 +100,12 @@ struct BoardView: View {
                 { openWindow(id: "diff", value: DiffTarget(workspace: w)) }
             },
             openTaskBoard: model.flatMap { taskBoardTeam(of: nav.current.row, $0) }.map { team in { openTaskBoard(team) } },
-            showTerminal: viewSwitchHere.map { s in
-                switch s {
-                case .screen(let key): { ide.screens.show(editor: false, on: key) }
-                case .worker(let team, let worker): { showTerminal(of: team, on: worker) }
-                }
-            },
-            showEditor: viewSwitchHere.flatMap { s in
-                if case .screen(let key) = s { { ide.screens.show(editor: true, on: key) } } else { nil }
-            },
-            lines: (model.map(topLevelLines) ?? []).map { row in { pick(Screen(row)) } }))
+            showTerminal: viewSwitchHere.map { s in { ide.screens.show(editor: false, on: s.screen) } },
+            showEditor: viewSwitchHere.map { s in { ide.screens.show(editor: true, on: s.screen) } },
+            // the whole sidebar's lines, not a search's: a search would renumber them
+            lines: (tower.board.map { numberedLines(sidebarModel(board: $0, history: [], query: "", filter: .claude, historyLimit: 0, home: home)) } ?? [])
+                // go, not pick: a search would hide the line it goes to, so it ends
+                .map { line in (title: line.title, go: { go(Screen(line.id)) }) }))
         .environment(\.boardFontScale, scale.value)
         .background(BoardWindowBehavior())
         .alert(tower.failure?.title ?? "", isPresented: Binding { tower.failure != nil } set: { if !$0 { tower.failure = nil } },
@@ -146,6 +150,7 @@ struct BoardView: View {
         if let event = pickEvent(from: nav.current, to: screen, liveRows: rows) { logAction(event) }
         // the terminal is left with the screen: another row does not receive what the user types next
         if let window = NSApp.keyWindow, window.firstResponder is AttachTerminalView { window.makeFirstResponder(nil) }
+        if screen == nav.current { repicks += 1 }
         nav.go(screen)
     }
 
@@ -154,12 +159,6 @@ struct BoardView: View {
         guard let board = tower.board else { return nil }
         let rows = sidebarModel(board: board, history: [], query: "", filter: .claude, historyLimit: 0, home: home).liveRows
         return viewSwitch(for: nav.current, board: board, liveRows: rows)
-    }
-
-    /// A worker's terminal: its team's screen on its pane, the terminal shown even where the editor was left there.
-    private func showTerminal(of team: String, on worker: RowID) {
-        ide.screens.show(editor: false, on: ViewSwitch.team(team))
-        go(Screen(.team(team), worker: worker))
     }
 
     /// The folder a session row's diff is of; nil for the dashboard and task boards.
@@ -207,9 +206,13 @@ struct BoardView: View {
             .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 520)
         } detail: {
             DetailView(board: board, model: model, history: tower.history, selection: selection,
-                       shownWorker: nav.current.worker, home: home,
+                       starting: tower.launches.teams, repick: repicks,
+                       keyboard: keyboardScreen == nav.current ? keyboardRequests : 0, home: home,
                        taskBoards: tower.taskBoards, ide: ide, openTask: { openTaskBoard($0.team, task: $0.task) },
-                       openBoard: { openTaskBoard($0) }, openTeam: { showTerminal(of: $0, on: $1) },
+                       openBoard: { openTaskBoard($0) }, openPane: { pane in
+                           // F1 to F12 in a team's terminal: the worker of that pane, in the board as it is now
+                           if let board = tower.board, let row = workerRow(ofPane: pane, in: board, home: home) { go(Screen(row)) }
+                       },
                        dashboard: DashboardView(
                            usage: tower.usage,
                            advisor: tower.advisor,
@@ -253,7 +256,11 @@ struct BoardView: View {
                                    board: TaskBoardButtonState(counts: team.taskCounts, problem: tower.taskBoards[team.name]?.shownFailure.map {
                                        let p = taskBoardProblem($0, bin: myTeamBin); return "\(p.title)\n\(p.detail)" }),
                                    openBoard: { openTaskBoard(team.name) }, toggle: { toggleTeam(team.name) },
-                                   pick: { pick(Screen(.team(team.name))) }, selected: selection == .team(team.name),
+                                   pick: {
+                                       pick(Screen(.team(team.name)))
+                                       keyboardScreen = Screen(.team(team.name))
+                                       keyboardRequests += 1
+                                   }, selected: selection == .team(team.name),
                                    shuttingDown: tower.shutdowns.running.contains(team.name),
                                    shutdown: { tower.askShutdown(team.name) })
                         .contextMenu {
@@ -278,6 +285,15 @@ struct BoardView: View {
         .contextMenu(forSelectionType: RowID.self) { rowMenu($0, model) } primaryAction: { rowAction($0, model) }
         .onKeyPress(.rightArrow) { arrow(unfold: true, model) }
         .onKeyPress(.leftArrow) { arrow(unfold: false, model) }
+        .onKeyPress(.upArrow) { teamStep(up: true, model) }
+        .onKeyPress(.downArrow) { teamStep(up: false, model) }
+    }
+
+    private func teamStep(up: Bool, _ model: SidebarModel) -> KeyPress.Result {
+        guard let to = teamArrowStep(up: up, selection: selection, teams: model.teams,
+                                     expanded: { opened.isExpanded($0, query: query) }) else { return .ignored }
+        pick(Screen(to))
+        return .handled
     }
 
     private func arrow(unfold: Bool, _ model: SidebarModel) -> KeyPress.Result {
@@ -321,6 +337,11 @@ struct BoardView: View {
     private func perform(_ item: RowMenuItem, on id: RowID, _ model: SidebarModel) {
         let row = model.liveRows.first { $0.id == id }
         switch item {
+        case .open:
+            // its screen, its terminal taking the keyboard: Return and a double click type straight into the session
+            pick(Screen(id))
+            keyboardScreen = Screen(id)
+            keyboardRequests += 1
         case .focus: if let row { tower.focus(row.session.handle) }
         case .diff: if let row { openWindow(id: "diff", value: DiffTarget(workspace: row.session.cwd)) }
         case .copyPath: if let row { copy(row.session.cwd) }
@@ -579,6 +600,7 @@ struct TeamHeader: View {
                 .accessibilityLabel(shuttingDown ? "\(team.name), 팀을 종료하는 중"
                                                  : teamLineLabel(team) + (team.hasTaskBoard ? ", " + board.spoken : ""))
                 .accessibilityValue(expanded ? "펼침" : "접힘")
+                .accessibilityAddTraits(selected ? .isSelected : [])
                 .accessibilityAction(named: expanded ? "접기" : "펴기", toggle)
                 .accessibilityAction(named: "팀 화면 열기", pick)
                 .accessibilityActions {
@@ -740,7 +762,11 @@ private struct DetailView: View {
     /// Every history entry: a selected row paged out of `model.history` keeps its detail.
     let history: [HistorySession]
     let selection: RowID
-    let shownWorker: RowID?
+    /// Teams 팀 실행 has started and the board does not see run yet.
+    let starting: [String]
+    let repick: Int
+    /// Non-zero while the shown team screen's line was the one clicked; a new value gives its terminal the keyboard.
+    let keyboard: Int
     let home: String
     let taskBoards: [String: TaskBoardState]
     let ide: IdeState
@@ -748,8 +774,8 @@ private struct DetailView: View {
     let openTask: (TaskRef) -> Void
     /// Opens the team's task board window.
     let openBoard: (String) -> Void
-    /// Shows the team's screen, its terminal on the worker's pane.
-    let openTeam: (String, RowID) -> Void
+    /// Shows the screen of the worker whose pane F1 to F12 picked in a team's terminal.
+    let openPane: (String) -> Void
     let dashboard: DashboardView
     @Environment(\.openWindow) private var openWindow
 
@@ -776,7 +802,7 @@ private struct DetailView: View {
     }
 
     private var gone: some View {
-        Text(goneReason(selection) ?? "세션을 선택하세요").foregroundStyle(.secondaryText)
+        Text(goneReason(selection, starting: starting) ?? "세션을 선택하세요").foregroundStyle(.secondaryText)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -784,13 +810,13 @@ private struct DetailView: View {
     /// on the right; a file picked there opens the editor in the terminal's place.
     private func teamDetail(_ team: Team) -> some View {
         let screen = ViewSwitch.team(team.name)
-        let worker = shownWorker.flatMap { id in model.liveRows.first { $0.id == id }?.session }
-        let target = teamAttachTarget(team: team, showing: worker)
+        let target = attachTarget(team: team)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Text(team.name).scaledFont(.title2, weight: .bold).lineLimit(1)
                 Pill(text: "my-team")
                 Text("워커 \(team.workers.count)").scaledFont(.caption1).foregroundStyle(.secondaryText)
+                if let target { ActiveWorkerLabel(team: team, window: "\(target.groupName):\(target.window)") }
                 Spacer(minLength: 8)
                 if target != nil { TerminalEditorSwitch(state: ide, screen: screen) }
                 if team.hasTaskBoard {
@@ -799,7 +825,7 @@ private struct DetailView: View {
             }
             if let target, let lead = team.workers.first(where: { $0.role == "orchestrator" }) ?? team.workers.first {
                 IdeArea(root: lead.session.cwd, at: board.at, state: ide, screen: screen,
-                        terminal: AnyView(TerminalArea(target: target)))
+                        terminal: AnyView(TerminalArea(target: target, picked: openPane, repick: repick, keyboard: keyboard)))
             } else {
                 Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondaryText).padding(.vertical, 8)
                 Spacer(minLength: 0)
@@ -808,7 +834,20 @@ private struct DetailView: View {
         .padding(16)
     }
 
-    private func live(_ row: LiveRow) -> some View {
+    /// A team's worker in tmux: its own terminal alone, its pane zoomed in the team's window, with no head (the
+    /// window's title names it) and the folder tree on the right. Any other live session: its head and the rest.
+    @ViewBuilder private func live(_ row: LiveRow) -> some View {
+        if let team = row.teamName.flatMap({ n in board.teams.first { $0.name == n } }),
+           let target = attachTarget(worker: row.session, team: team), let pane = target.pane {
+            IdeArea(root: row.session.cwd, worker: row.worker?.workerName, at: board.at, state: ide, screen: ViewSwitch.pane(pane),
+                    terminal: AnyView(TerminalArea(target: target, picked: openPane, repick: repick, keyboard: keyboard)))
+                .padding(16)
+        } else {
+            sessionDetail(row)
+        }
+    }
+
+    private func sessionDetail(_ row: LiveRow) -> some View {
         let s = row.session
         let team = row.teamName.flatMap { n in board.teams.first { $0.name == n } }
         let sharers = workspaceSharers(row, in: board)
@@ -836,9 +875,7 @@ private struct DetailView: View {
             workspace: s.cwd,
             conversation: [("나", s.lastUser), ("에이전트", s.lastAssistant)],
             ide: s.tmux != nil,
-            // a worker's terminal is its team's: the worker screen is the editor, and its button goes there
-            attach: team == nil ? attachTarget(loose: s) : nil,
-            jump: team.flatMap { attachTarget(worker: s, team: $0) == nil ? nil : ($0.name, row.id) },
+            attach: attachTarget(loose: s),
             tasks: workerTaskLine(row, team: team), worker: row.worker?.workerName)
     }
 
@@ -856,7 +893,6 @@ private struct DetailView: View {
             conversation: [("최근 프롬프트", h.lastPrompt ?? "")],
             ide: false,
             attach: nil,
-            jump: nil,
             tasks: nil)
     }
 
@@ -869,10 +905,9 @@ private struct DetailView: View {
 
     /// `ide`: a session in a tmux pane has its head over the IDE area, its `attach` terminal in the editor's place
     /// until a file opens; another scrolls, its recent conversation under the head.
-    /// `jump`: the head's button to the team's terminal with this pane active.
     private func detailBody(title: String, @ViewBuilder badges: () -> some View,
                             facts: [(String, String)], workspace: String, conversation: [(String, String)],
-                            ide: Bool, attach: AttachTarget?, jump: (team: String, worker: RowID)?, tasks: WorkerTaskLine?,
+                            ide: Bool, attach: AttachTarget?, tasks: WorkerTaskLine?,
                             worker: String? = nil) -> some View {
         let head = VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
@@ -880,12 +915,6 @@ private struct DetailView: View {
                 badges()
                 Spacer(minLength: 8)
                 if let attach { TerminalEditorSwitch(state: self.ide, screen: ViewSwitch.session(attach)) }
-                if let jump {
-                    Button("터미널에서 보기", systemImage: "terminal") {
-                        openTeam(jump.team, jump.worker)
-                    }
-                    .help("팀 화면의 터미널에서 이 워커의 pane을 고릅니다 (⌘⇧T)")
-                }
                 // the diff is read in its own window, never on a selection (T72)
                 Button("변경 보기 (⌘D)", systemImage: "plus.forwardslash.minus") {
                     openWindow(id: "diff", value: DiffTarget(workspace: workspace))
@@ -906,7 +935,7 @@ private struct DetailView: View {
                     head
                     IdeArea(root: workspace, worker: worker, at: board.at, state: self.ide,
                             screen: attach.map(ViewSwitch.session),
-                            terminal: attach.map { AnyView(TerminalArea(target: $0)) })
+                            terminal: attach.map { AnyView(TerminalArea(target: $0, repick: repick, keyboard: keyboard)) })
                         .frame(maxHeight: .infinity)
                 }
                 .padding(16)
@@ -934,15 +963,47 @@ private struct DetailView: View {
     }
 }
 
+/// The worker whose pane is active in the team's terminal, read every second: F1 to F12, a click and a worker's line
+/// change it inside tmux, where nothing tells the app. Nothing under a dry run with no test tmux socket, which would
+/// read the user's server.
+private struct ActiveWorkerLabel: View {
+    let team: Team
+    let window: String
+    @State private var pane: String?
+
+    var body: some View {
+        // a stack, not a Group: an empty Group is no view, and its task would never start the first read
+        HStack(spacing: 0) {
+            if let name = pane.flatMap({ activeWorkerName($0, in: team) }) {
+                Label(name, systemImage: "person.fill").scaledFont(.callout, weight: .semibold)
+                    .help("팀 터미널에서 지금 고른 워커입니다")
+            }
+        }
+        .task(id: window) {
+            guard attachDryRun() == nil else { return }
+            while !Task.isCancelled {
+                let w = window
+                pane = await Task.detached { readActivePane(w) }.value
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+}
+
 /// A tmux window under a detail's head. Its terminal stays while the selection moves within one group.
 private struct TerminalArea: View {
     let target: AttachTarget
+    /// A team's or a worker's: the pane F1 to F12 picks, to show its worker's screen.
+    var picked: ((String) -> Void)?
+    var repick = 0
+    var keyboard = 0
     @State private var link = AttachLink()
 
     var body: some View {
         // a new group is a new client in a new view: ending one client and starting the next in the same
         // SwiftTerm view let the old one's exit report for the new
-        AttachTerminal(target: target, link: link).id(target.groupName)
+        AttachTerminal(target: target, link: link, repick: repick, keyboard: keyboard).id(target.groupName)
+            .onAppear { link.picked = picked }
             // picking a row again after the client ended attaches anew, in the same group too
             .onChange(of: target) { link.gone = nil }
     }

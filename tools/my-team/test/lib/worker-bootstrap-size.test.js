@@ -50,15 +50,18 @@ const render = (workerName, workerRole, extra = {}) => Buffer.byteLength(generat
 // pm's own questions go on the board before its pane, a landed report's open questions go on it when the land is read, and
 // the board comes before the user's general instructions: three lines of the pm part (peer+board 23,785,
 // orchestrator+board 28,734, solo dev 22,149): those three bounds rose to keep about 150 to spare.
+// That last line left the pm part for the head of Team Board, so every board overlay carries it, with a skill's defaults
+// after the user's instructions (peer+board 23,938, worker+board and solo reviewer 19,475, orchestrator+board 28,887,
+// solo dev 22,302): the five bounds rose to keep about 150 to spare.
 const COMBOS = {
     peer: [12_029, () => render('solo', null)],
-    'peer+board': [23_950, () => render('solo', null, { board })],
+    'peer+board': [24_100, () => render('solo', null, { board })],
     worker: [13_029, () => render('dev', 'worker')],
-    'worker+board': [19_400, () => render('dev', 'worker', { board })],
+    'worker+board': [19_650, () => render('dev', 'worker', { board })],
     orchestrator: [17_529, () => render('pm', 'orchestrator')],
-    'orchestrator+board': [28_900, () => render('pm', 'orchestrator', { board })],
-    'solo dev': [22_300, () => render('pm', 'orchestrator', { board, solo: true })],
-    'solo reviewer': [19_400, () => render('dev', 'worker', { board, solo: true })],
+    'orchestrator+board': [29_050, () => render('pm', 'orchestrator', { board })],
+    'solo dev': [22_450, () => render('pm', 'orchestrator', { board, solo: true })],
+    'solo reviewer': [19_650, () => render('dev', 'worker', { board, solo: true })],
 };
 
 test('E7: the overlay of each role and board combination stays under its size bound', () => {

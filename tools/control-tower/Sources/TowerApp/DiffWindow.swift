@@ -131,6 +131,9 @@ struct DiffTreeSidebar: View {
     var menu: ((TreeLine?) -> AnyView)?
     /// Folds the tree away, from a button beside its picker; no button when nil, as in the diff window.
     var fold: (() -> Void)?
+    /// The diff window's tree: it takes the keys when it shows, and shows each file the arrow keys reach. The IDE's
+    /// does neither: the terminal keeps the keys, and a file opens on a click, Return or a double click.
+    var previews = true
 
     private struct FullTreeKey: Equatable {
         var mode: TreeMode
@@ -138,8 +141,10 @@ struct DiffTreeSidebar: View {
     }
 
     var body: some View {
-        FolderTreeList(tree: state.tree, pick: pick ?? state.pick, menu: menu) {
-            if let diff = state.diff(for: workspace) {
+        FolderTreeList(tree: state.tree, pick: pick ?? state.pick, menu: menu, previews: previews) {
+            if treeIsLoading(state.loaded, workspace: workspace) {
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+            } else if let diff = state.diff(for: workspace) {
                 switch state.treeMode {
                 case .changed:
                     if let committed = diff.committed { section("커밋됨", committed, .committed) }
@@ -148,11 +153,11 @@ struct DiffTreeSidebar: View {
                     if let full = state.fullTree {
                         ForEach(full.nodes, id: \.path) { TreeNodeRow(node: $0, part: nil, openByDefault: full.changed.contains, tree: state.tree) }
                         if full.truncated {
-                            Text("파일이 많아 일부만 표시합니다").scaledFont(.caption1).foregroundStyle(.secondary)
+                            Text("파일이 많아 일부만 표시합니다").scaledFont(.caption1).foregroundStyle(.secondaryText)
                                 .help("git 저장소가 아닌 폴더는 파일을 \(folderFileLimit)개까지 읽습니다. node_modules, build 같은 폴더는 읽지 않습니다.")
                         }
                     } else if state.fullTreeFailed {
-                        Text("파일 목록을 읽지 못함").scaledFont(.caption1).foregroundStyle(.secondary)
+                        Text("파일 목록을 읽지 못함").scaledFont(.caption1).foregroundStyle(.secondaryText)
                     } else {
                         ProgressView().controlSize(.small)
                     }
@@ -183,7 +188,7 @@ struct DiffTreeSidebar: View {
     private func section(_ title: String, _ s: DiffSection, _ part: DiffPart) -> some View {
         Section {
             let nodes = changeTree(s)
-            if nodes.isEmpty { Text("변경 없음").scaledFont(.caption1).foregroundStyle(.secondary) }
+            if nodes.isEmpty { Text("변경 없음").scaledFont(.caption1).foregroundStyle(.secondaryText) }
             ForEach(nodes, id: \.path) { TreeNodeRow(node: $0, part: part, openByDefault: { _ in true }, tree: state.tree) }
         } header: {
             Text(title).scaledFont(.subheadline, weight: .semibold)
@@ -191,12 +196,13 @@ struct DiffTreeSidebar: View {
     }
 }
 
-/// A folder tree as a sidebar list of `TreeNodeRow`s, in sections or not. Picking a line, by click or arrow key,
-/// calls `pick`; a double click or Return calls it again.
+/// A folder tree as a sidebar list of `TreeNodeRow`s, in sections or not. Picking a line calls `pick`: by click or
+/// arrow key while it `previews`, by click only when not. A double click or Return calls it again.
 struct FolderTreeList<Rows: View>: View {
     @Bindable var tree: FolderTreeState
     let pick: (TreeLine) -> Void
     var menu: ((TreeLine?) -> AnyView)?
+    var previews = true
     @ViewBuilder let rows: Rows
     @FocusState private var focused: Bool
 
@@ -205,8 +211,13 @@ struct FolderTreeList<Rows: View>: View {
             .listStyle(.sidebar)
             // ↑↓ walk the tree as soon as it shows
             .focused($focused)
-            .onAppear { focused = true }
-            .onChange(of: tree.picked) { _, line in if let line { pick(line) } }
+            .onAppear { if previews { focused = true } }
+            .onChange(of: tree.picked) { _, line in
+                let mouse: Set<NSEvent.EventType> = [.leftMouseDown, .leftMouseUp]
+                guard let line, treeOpensOnSelect(previews: previews, byMouse: NSApp.currentEvent.map { mouse.contains($0.type) } ?? false)
+                else { return }
+                pick(line)
+            }
             .contextMenu(forSelectionType: TreeLine.self) { lines in menu?(lines.first) } primaryAction: { lines in lines.first.map(pick) }
     }
 }
@@ -235,20 +246,23 @@ struct TreeNodeRow: View {
                 }
             } label: {
                 Label(node.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
-                    .scaledFont(.caption1).foregroundStyle(.secondary)
+                    .scaledFont(.caption1).foregroundStyle(.secondaryText)
                     .help(node.path)
             }
             .tag(line)
         } else if case .file(let change) = node.kind {
             HStack(spacing: 4) {
                 Text(node.name).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(change == .unchanged ? .secondary : .primary)
+                    .foregroundStyle(change == .unchanged ? AnyShapeStyle(.secondaryText) : AnyShapeStyle(.primary))
                 Spacer(minLength: 4)
                 if workerWritten.contains(node.path) {
                     Image(systemName: "pencil").foregroundStyle(.orange).help("워커가 최근 \(Int(WorkerWrites.window))초 안에 쓴 파일")
                         .accessibilityLabel("워커가 최근에 씀")
                 }
-                marker(change).foregroundStyle(.secondary)
+                Group { marker(change) }
+                    .foregroundStyle(.secondaryText)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(changeMarkLabel(change) ?? "")
             }
             .scaledFont(.caption1, design: .monospaced)
             .help(node.path)
@@ -265,5 +279,21 @@ struct TreeNodeRow: View {
         case .untracked: Text("N")
         case .unchanged: EmptyView()
         }
+    }
+}
+
+func treeOpensOnSelect(previews: Bool, byMouse: Bool) -> Bool { previews || byMouse }
+
+/// Before the workspace's first diff comes in, the tree has nothing to show yet: not an empty workspace.
+func treeIsLoading(_ loaded: Loaded?, workspace: String) -> Bool { loaded?.workspace != workspace }
+
+/// A file's change mark (+3 −1, N, bin) in words; nil for a file with none.
+func changeMarkLabel(_ change: FileChange) -> String? {
+    switch change {
+    case .lines(let added, let removed):
+        [added > 0 ? "\(added)줄 추가" : nil, removed > 0 ? "\(removed)줄 삭제" : nil].compactMap { $0 }.joined(separator: ", ")
+    case .binary: "바이너리 파일"
+    case .untracked: "새 파일, git이 추적하지 않음"
+    case .unchanged: nil
     }
 }

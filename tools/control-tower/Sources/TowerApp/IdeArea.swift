@@ -216,7 +216,7 @@ struct IdeArea: View {
                         } else {
                             DiffTreeSidebar(workspace: root, state: state.changes, pick: state.pick,
                                             menu: { line in AnyView(IdeTreeMenu(line: line, state: state)) },
-                                            fold: toggleTree)
+                                            fold: toggleTree, previews: false)
                                 .environment(\.workerWritten, state.workerWritten)
                         }
                     }
@@ -290,7 +290,7 @@ struct IdeArea: View {
                 EditorSlot(editor: editor)
                     .overlay {
                         if state.shown == nil {
-                            Text("오른쪽 트리에서 파일을 고르세요").foregroundStyle(.secondaryText)
+                            Text(editorPlaceholder(treeShown: IdeLayout(stored: stored).treeShown)).foregroundStyle(.secondaryText)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .background(.background)
                         }
@@ -492,4 +492,9 @@ struct IdeOpenRequest: Equatable, Sendable {
 extension EnvironmentValues {
     /// Opens a file:line a task board text names in the board window's editor (D#17); nil where it has nowhere to open.
     @Entry var openTargetInIde: ((FileTarget) -> Void)?
+}
+
+/// The empty editor's line: where to find a file, the tree folded or not.
+func editorPlaceholder(treeShown: Bool) -> String {
+    treeShown ? "오른쪽 트리에서 파일을 고르세요" : "오른쪽의 트리 펴기 버튼으로 트리를 열어 파일을 고르세요 (⌘P로 이름 찾기)"
 }

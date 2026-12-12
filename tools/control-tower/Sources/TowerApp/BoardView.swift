@@ -100,12 +100,18 @@ struct BoardView: View {
                 { openWindow(id: "diff", value: DiffTarget(workspace: w)) }
             },
             openTaskBoard: model.flatMap { taskBoardTeam(of: nav.current.row, $0) }.map { team in { openTaskBoard(team) } },
-            showTerminal: viewSwitchHere.map { s in { ide.screens.show(editor: false, on: s.screen) } },
+            showTerminal: viewSwitchHere.map { s in {
+                ide.screens.show(editor: false, on: s.screen)
+                typeInto(nav.current)
+            } },
             showEditor: viewSwitchHere.map { s in { ide.screens.show(editor: true, on: s.screen) } },
             // the whole sidebar's lines, not a search's: a search would renumber them
             lines: (tower.board.map { numberedLines(sidebarModel(board: $0, history: [], query: "", filter: .claude, historyLimit: 0, home: home)) } ?? [])
                 // go, not pick: a search would hide the line it goes to, so it ends
-                .map { line in (title: line.title, go: { go(Screen(line.id)) }) }))
+                .map { line in (title: line.title, go: {
+                    go(Screen(line.id))
+                    typeInto(Screen(line.id))
+                }) }))
         .environment(\.boardFontScale, scale.value)
         .background(BoardWindowBehavior())
         .alert(tower.failure?.title ?? "", isPresented: Binding { tower.failure != nil } set: { if !$0 { tower.failure = nil } },
@@ -152,6 +158,13 @@ struct BoardView: View {
         if let window = NSApp.keyWindow, window.firstResponder is AttachTerminalView { window.makeFirstResponder(nil) }
         if screen == nav.current { repicks += 1 }
         nav.go(screen)
+    }
+
+    /// `screen`'s terminal takes the keyboard once it shows: the user types into it without a click. Nothing on a
+    /// screen with no terminal.
+    private func typeInto(_ screen: Screen) {
+        keyboardScreen = screen
+        keyboardRequests += 1
     }
 
     /// What 터미널 and 편집기 act on in the screen shown.
@@ -211,7 +224,10 @@ struct BoardView: View {
                        taskBoards: tower.taskBoards, ide: ide, openTask: { openTaskBoard($0.team, task: $0.task) },
                        openBoard: { openTaskBoard($0) }, openPane: { pane in
                            // F1 to F12 in a team's terminal: the worker of that pane, in the board as it is now
-                           if let board = tower.board, let row = workerRow(ofPane: pane, in: board, home: home) { go(Screen(row)) }
+                           if let board = tower.board, let row = workerRow(ofPane: pane, in: board, home: home) {
+                               go(Screen(row))
+                               typeInto(Screen(row))
+                           }
                        },
                        dashboard: DashboardView(
                            usage: tower.usage,
@@ -258,8 +274,7 @@ struct BoardView: View {
                                    openBoard: { openTaskBoard(team.name) }, toggle: { toggleTeam(team.name) },
                                    pick: {
                                        pick(Screen(.team(team.name)))
-                                       keyboardScreen = Screen(.team(team.name))
-                                       keyboardRequests += 1
+                                       typeInto(Screen(.team(team.name)))
                                    }, selected: selection == .team(team.name),
                                    shuttingDown: tower.shutdowns.running.contains(team.name),
                                    shutdown: { tower.askShutdown(team.name) })
@@ -340,8 +355,7 @@ struct BoardView: View {
         case .open:
             // its screen, its terminal taking the keyboard: Return and a double click type straight into the session
             pick(Screen(id))
-            keyboardScreen = Screen(id)
-            keyboardRequests += 1
+            typeInto(Screen(id))
         case .focus: if let row { tower.focus(row.session.handle) }
         case .diff: if let row { openWindow(id: "diff", value: DiffTarget(workspace: row.session.cwd)) }
         case .copyPath: if let row { copy(row.session.cwd) }

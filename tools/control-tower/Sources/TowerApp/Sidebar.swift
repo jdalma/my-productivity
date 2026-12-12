@@ -878,7 +878,8 @@ func pickEvent(from current: Screen, to screen: Screen, liveRows: [LiveRow]) -> 
 }
 
 /// The board window's title and subtitle for `screen`: what is shown, then its team and state.
-/// `now` reads the cache's time left: a worker's screen has no head, so its subtitle says it.
+/// `now` reads the cache's time left. A team worker's screen in tmux has no head, so its subtitle says it; a screen
+/// with a head shows it there.
 func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession], usage: UsageReport,
                  now: Double = Date().timeIntervalSince1970) -> (title: String, subtitle: String) {
     switch screen.row {
@@ -888,7 +889,8 @@ func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession
         return (name, "my-team")
     case .live:
         guard let row = model.liveRows.first(where: { $0.id == screen.row }) else { break }
-        let cache = row.session.cache.map { c in cacheExpired(c, now: now) ? "캐시 만료됨" : cacheBadgeText(c, now: now) }
+        let headless = row.teamName != nil && row.session.hasAppScreen
+        let cache = row.session.cache.flatMap { c in headless ? cacheBadgeText(c, now: now) + " (추정)" : nil }
         return (row.title, [row.teamName, badgeLabel(row.badge), cache].compactMap { $0 }.joined(separator: " · "))
     case .history(let path):
         guard let h = (model.history + history).first(where: { $0.transcriptPath == path }) else { break }

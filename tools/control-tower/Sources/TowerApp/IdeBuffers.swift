@@ -38,6 +38,7 @@ final class IdeSession {
         editor = makeEditor(root)
         guard let editor else { return }
         editor.onLanguageNotice = { [weak self] notice in self?.status = notice }
+        editor.onSaveKey = { [weak self] in Task { await self?.save() } }
         editor.onDirty = { [weak self] path, dirty in
             guard let self else { return }
             let effect = buffers.setDirty(path, dirty)

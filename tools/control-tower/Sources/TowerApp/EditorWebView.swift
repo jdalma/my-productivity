@@ -100,6 +100,7 @@ final class EditorPageView: WKWebView {
     var onLanguageNotice: ((String) -> Void)?
     /// The editor's ⌘P or ⌘⇧F: the page sends them here rather than open its own quick open (T39).
     var onSearch: ((SearchMode) -> Void)?
+    var onSaveKey: (() -> Void)?
 
     /// This editor's language servers (D#14 a: one client per server), by the channel the page names them with.
     let editorID = EditorController.nextID()
@@ -230,6 +231,7 @@ final class EditorPageView: WKWebView {
         case .dirtyChanged(let path, let dirty): onDirty?(path, dirty)
         case .quickOpen: onSearch?(.files)
         case .findInFiles: onSearch?(.text)
+        case .saveKey: onSaveKey?()
         case .log(let text): Self.log.error("editor page: \(text, privacy: .public)")
         case .lspSend(let channel, let message):
             // answered here, not in a Task: the client's messages reach the server in the order it sent them

@@ -22,6 +22,8 @@ public enum EditorRequest: Equatable, Sendable, Decodable {
     case lspSend(channel: String, message: String)
     /// ⌘P, ⌘⇧F in the editor: the app's search panel, by file name or in the files' text (T39).
     case quickOpen, findInFiles
+    /// ⌘S in the editor: Swift saves the shown file, as for the bar's 저장, and says why when it cannot.
+    case saveKey
 
     private enum Key: String, CodingKey { case kind, path, text, baseHash, dirty, line, col, message, languageId, channel }
 
@@ -39,6 +41,7 @@ public enum EditorRequest: Equatable, Sendable, Decodable {
                            col: try c.decode(Int.self, forKey: .col))
         case "ready": self = .ready
         case "quickOpen": self = .quickOpen
+        case "saveKey": self = .saveKey
         case "findInFiles": self = .findInFiles
         case "log": self = .log(message: try c.decode(String.self, forKey: .message))
         case "lspStart":
@@ -328,7 +331,7 @@ public actor EditorFiles {
         switch request {
         case .readFile(let path): return read(path)
         case .writeFile(let path, let text, let baseHash): return await write(path, text, baseHash)
-        case .dirtyChanged, .cursor, .ready, .log, .lspStart, .lspSend, .quickOpen, .findInFiles: return .ok
+        case .dirtyChanged, .cursor, .ready, .log, .lspStart, .lspSend, .quickOpen, .findInFiles, .saveKey: return .ok
         }
     }
 

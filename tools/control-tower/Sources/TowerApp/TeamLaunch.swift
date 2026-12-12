@@ -116,17 +116,25 @@ private func modified(_ path: String) -> Date {
 }
 
 /// The teams the board has asked to start and not yet seen running. One click starts a team; another click on it
-/// does nothing until the board sees it run, or `wait` passes (my-team waits up to 30 s for its panes).
+/// does nothing until the board sees it run, its start fails, or `wait` passes after its start returned (my-team waits
+/// up to 30 s for its panes, then returns).
 struct TeamLaunches {
     static let wait: TimeInterval = 120
-    private var started: [String: Date] = [:]
+    private struct Launch {
+        var at: Date
+        /// The board's screen picks when the user clicked: another pick since means they moved on.
+        var picks: Int
+        /// Set once `my-team start` returned, with the config it started from.
+        var config: String?
+    }
+    private var started: [String: Launch] = [:]
 
     func pending(_ team: String) -> Bool { started[team] != nil }
 
     /// false while `team` is already being started.
-    mutating func begin(_ team: String, at now: Date) -> Bool {
+    mutating func begin(_ team: String, at now: Date, picks: Int = 0) -> Bool {
         guard started[team] == nil else { return false }
-        started[team] = now
+        started[team] = Launch(at: now, picks: picks)
         return true
     }
 
@@ -135,9 +143,27 @@ struct TeamLaunches {
     /// The teams being started, by name.
     var teams: [String] { started.keys.sorted() }
 
-    /// Drops the teams that run now and the ones that never came up in time.
-    mutating func settle(running: Set<String>, now: Date) {
-        started = started.filter { team, at in !running.contains(team) && now.timeIntervalSince(at) < Self.wait }
+    /// `my-team start` of `team` returned: the board has `wait` from now to see it run. true when the user picked no
+    /// other screen since the click, so the team's screen may open; false leaves them where they went (T164 U32).
+    mutating func ran(_ team: String, config: String, at now: Date, picks: Int) -> Bool {
+        guard var l = started[team] else { return false }
+        let stayed = l.picks == picks
+        (l.at, l.config) = (now, config)
+        started[team] = l
+        return stayed
+    }
+
+    /// Drops the teams that run now, and returns the ones whose start returned `wait` ago with no team on the board:
+    /// a failure to say, not a line that goes (T164 U31). A start still running is left to its own timeout.
+    mutating func settle(running: Set<String>, now: Date) -> [(team: String, config: String)] {
+        var late: [(team: String, config: String)] = []
+        started = started.filter { team, l in
+            if running.contains(team) { return false }
+            guard let config = l.config, now.timeIntervalSince(l.at) >= Self.wait else { return true }
+            late.append((team, config))
+            return false
+        }
+        return late.sorted { $0.team < $1.team }
     }
 }
 
@@ -154,7 +180,8 @@ let newTeamPrompt = """
     같은 git 저장소를 고치는 워커가 둘 이상이면 워커마다 `git worktree add <저장소>/.worktrees/<워커> -b <team>/<워커>` 로 \
     worktree를 만들어 그 폴더를 cwd로 쓴다(읽기만 하는 워커는 원래 폴더를 써도 된다). \
     같은 이름의 파일이 있으면 덮어쓰기 전에 묻는다. 내가 확인하면 `my-team start --config <그 파일>` 로 띄운다. \
-    띄운 뒤에는 Control Tower 보드에서 그 팀이 보이고, 워커를 더블 클릭하면 터미널로 간다고 알려 준다.
+    띄운 뒤에는 Control Tower 보드의 사이드바에 그 팀이 보이고, 팀 줄을 누르면 앱 안에서 모든 워커의 pane을, 워커 줄을 누르면 그 워커의 터미널을 본다고 알려 준다. \
+    다음부터는 보드의 팀 실행 메뉴에서 그 팀을 고르면 앱이 터미널 창 없이 띄운다고도 알려 준다.
     """
 
 /// The config a stopped team starts from. Its workers are the ones its last run had (the manifest keeps workers
@@ -276,15 +303,28 @@ func writeTeamConfig(_ data: Data, to path: String) throws {
     try (data + Data("\n".utf8)).write(to: URL(fileURLWithPath: path))
 }
 
-/// The 팀 실행 failure alert: my-team's last stderr line, or its exit code, then the command to try by hand.
-func teamStartFailure(team: String, _ error: any Error) -> Failure {
+/// The 팀 실행 failure alert: my-team's last stderr line, or its exit code, then the command to try by hand with the
+/// team's own config.
+func teamStartFailure(team: String, config: String, _ error: any Error) -> Failure {
     let said: String
     if let e = error as? CommandError {
         said = e.output.split(separator: "\n").last.map(String.init) ?? "my-team이 \(e.status)로 끝났습니다."
     } else {
         said = error.localizedDescription
     }
-    return Failure(title: "“\(team)” 팀을 띄우지 못함", reason: "\(said)\n터미널에서 my-team start --continue --config <설정 파일> 을 직접 실행해 보세요.")
+    return teamStartFailure(team: team, config: config, said: said)
+}
+
+/// `my-team start` returned, and the board did not see the team within `TeamLaunches.wait` (T164 U31).
+func teamNeverShowedFailure(team: String, config: String) -> Failure {
+    teamStartFailure(team: team, config: config,
+                     said: "my-team start는 끝났지만 \(Int(TeamLaunches.wait))초 안에 팀이 보드에 보이지 않았습니다.")
+}
+
+private func teamStartFailure(team: String, config: String, said: String) -> Failure {
+    // the terminal command attaches where it runs, so it has no --detached
+    let command = "my-team start --continue --config " + shellCommandLine([config])
+    return Failure(title: "“\(team)” 팀을 띄우지 못함", reason: "\(said)\n터미널에서 \(command) 을 직접 실행해 보세요.")
 }
 
 /// `my-team shutdown` of one team, run without a shell.

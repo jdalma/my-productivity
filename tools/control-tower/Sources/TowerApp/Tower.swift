@@ -14,6 +14,8 @@ final class Tower {
     private(set) var historyRead = false
     /// A row the dropdown asked the board to select; the board takes it, open already or opening now.
     var boardSelectRequest: RowID?
+    /// Screens the board has gone to: a 팀 실행 opens its team's screen only when none was picked since (T164 U32).
+    var screenPicks = 0
     /// A task board link's file for the board window's editor (D#17); the board takes it with the row it selects.
     var ideOpenRequest: IdeOpenRequest?
     /// Launch or reopen asked for the board window; the menu bar label opens it and clears this.
@@ -59,7 +61,11 @@ final class Tower {
 
     init() {
         notifier = Notifier(onClick: { [weak self] in self?.show($0) },
-                            onDecision: { [weak self] team, id in self?.openDecision(team: team, id: id) })
+                            onDecision: { [weak self] team, id in self?.openDecision(team: team, id: id) },
+                            onFailure: { [weak self] f in
+                                self?.failure = f
+                                self?.boardOpenRequested = true
+                            })
         // the terminals' sessions an app killed before it could end its tmux clients
         Task.detached {
             for name in readStaleGroupSessions() {
@@ -109,7 +115,9 @@ final class Tower {
             notifier?.post(s, title: displayTitle(s, in: next))
         }
         board = next
-        launches.settle(running: runningTeams(next), now: Date())
+        for late in launches.settle(running: runningTeams(next), now: Date()) {
+            show(teamNeverShowedFailure(team: late.team, config: late.config))
+        }
         shutdowns.settle(running: runningTeams(next))
         let list = await Task.detached { teamConfigs(in: teamsDir) }.value
         let read = history
@@ -243,7 +251,7 @@ final class Tower {
     /// Starts one run of a stopped team again, each claude worker resuming its last session.
     func resumeTeam(_ teamRun: TeamRun) {
         if isRunning(teamRun.team) { return showTeam(teamRun.team) }
-        guard launches.begin(teamRun.team, at: Date()) else { return }
+        guard launches.begin(teamRun.team, at: Date(), picks: screenPicks) else { return }
         guard let resumed = resumeConfig(for: teamRun, history: history),
               let data = try? JSONSerialization.data(withJSONObject: resumed.config,
                                                      options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
@@ -258,7 +266,7 @@ final class Tower {
         let path = "\(teamsDir)/\(teamRun.team).resume.json"
         do { try writeTeamConfig(data, to: path) } catch {
             launches.cancel(teamRun.team)
-            return show(teamStartFailure(team: teamRun.team, error))
+            return show(teamStartFailure(team: teamRun.team, config: path, error))
         }
         startTeam(teamRun.team, config: path)
     }
@@ -270,7 +278,7 @@ final class Tower {
         guard historyRead else { return }
         if case .resume(let run) = launchPlan(config, last: lastRuns(history)) { return resumeTeam(run) }
         if isRunning(config.team) { return showTeam(config.team) }
-        guard launches.begin(config.team, at: Date()) else { return }
+        guard launches.begin(config.team, at: Date(), picks: screenPicks) else { return }
         startTeam(config.team, config: config.path)
     }
 
@@ -284,10 +292,10 @@ final class Tower {
             do {
                 try await FocusRunner.run([teamStartArgv(config: config, myTeam: myTeamBin)], env: myTeamEnvironment(),
                                           timeout: teamStartTimeout)
-                showTeam(team)
+                if launches.ran(team, config: config, at: Date(), picks: screenPicks) { showTeam(team) }
             } catch {
                 launches.cancel(team)
-                show(teamStartFailure(team: team, error))
+                show(teamStartFailure(team: team, config: config, error))
             }
         }
     }

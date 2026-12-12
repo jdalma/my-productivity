@@ -36,3 +36,12 @@ private func board(_ sessions: Session...) -> Board {
     let team = { (t: Bool) in Board(at: "", teams: [Team(name: "t", sessionName: "s", startedAt: nil, attached: true, workers: [w(t)])], loose: []) }
     #expect(newlyMyTurn(prev: team(false), next: team(true)).map(\.handle) == ["pane:s:%1"])
 }
+
+/// T164 U35: a failure posted with no board window to show it comes back, title and reason, when it is clicked.
+@Test func aFailureNotificationClickedBringsTheFailureBack() {
+    let f = Failure(title: "“shop” 팀을 띄우지 못함", reason: "error: no such folder /w\n터미널에서 …")
+    #expect(notificationClick(failureInfo(f)) == .failure(f))
+    #expect(notificationClick(["handle": "pane:s:%1"]) == .session("pane:s:%1"))
+    #expect(notificationClick(["team": "t", "decision": "D#3"]) == .decision(team: "t", id: "D#3"))
+    #expect(notificationClick([:]) == nil)
+}

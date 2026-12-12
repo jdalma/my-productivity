@@ -151,6 +151,7 @@ struct BoardView: View {
         // the terminal is left with the screen: another row does not receive what the user types next
         if let window = NSApp.keyWindow, window.firstResponder is AttachTerminalView { window.makeFirstResponder(nil) }
         if screen == nav.current { repicks += 1 }
+        tower.screenPicks += 1
         nav.go(screen)
     }
 
@@ -437,7 +438,7 @@ struct BoardView: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .scaledFont(.callout)
-        .help("~/teams 의 config로 팀을 새 터미널에서 실행하거나, Claude와 새 팀 config를 만듭니다")
+        .help("~/teams 의 config로 팀을 앱이 뒤에서 실행하고 그 화면을 엽니다 (터미널 창은 뜨지 않음). 새 팀 만들기는 Claude와 config를 씁니다")
     }
 
     /// The history entry a row stands for: itself, or the entry reading a live session's transcript.

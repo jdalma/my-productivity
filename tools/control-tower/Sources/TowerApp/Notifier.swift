@@ -11,21 +11,41 @@ func newlyMyTurn(prev: Board?, next: Board) -> [Session] {
     return sessions(next).filter { $0.myTurn && was[$0.handle] == false }
 }
 
+/// What a clicked notification asks for, from the `userInfo` it was posted with.
+enum NotificationClick: Equatable {
+    case session(String)
+    case decision(team: String, id: String)
+    case failure(Failure)
+}
+
+func notificationClick(_ info: [AnyHashable: Any]) -> NotificationClick? {
+    if let team = info["team"] as? String, let id = info["decision"] as? String { return .decision(team: team, id: id) }
+    if let title = info["failureTitle"] as? String, let reason = info["failureReason"] as? String {
+        return .failure(Failure(title: title, reason: reason))
+    }
+    return (info["handle"] as? String).map(NotificationClick.session)
+}
+
+func failureInfo(_ f: Failure) -> [AnyHashable: Any] { ["failureTitle": f.title, "failureReason": f.reason] }
+
 /// Posts one notification per my_turn transition; clicking one shows that session (`Tower.show`).
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private let onClick: (String) -> Void
     /// A decision notification's click: its team and decision id (T147).
     private let onDecision: (String, String) -> Void
+    /// A failure notification's click: the failure, for the board to show (T164 U35).
+    private let onFailure: (Failure) -> Void
     /// Under `TOWER_DRY_RUN` a notification is a line in that file (T96).
     private let dryRun: String?
     /// UNUserNotificationCenter throws outside an app bundle (`swift run`), so it stays nil there, and under a dry run.
     let center: UNUserNotificationCenter?
 
     init(onClick: @escaping (String) -> Void, onDecision: @escaping (String, String) -> Void = { _, _ in },
-         dryRun: String? = towerDryRun) {
+         onFailure: @escaping (Failure) -> Void = { _ in }, dryRun: String? = towerDryRun) {
         self.onClick = onClick
         self.onDecision = onDecision
+        self.onFailure = onFailure
         self.dryRun = dryRun
         center = dryRun != nil || Bundle.main.bundleIdentifier == nil ? nil : UNUserNotificationCenter.current()
         super.init()
@@ -56,24 +76,27 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center?.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
-    /// A failure with no board window to show it; a click on it does nothing.
+    /// A failure with no board window to show it; a click opens the board on it, whole (the banner cuts it).
     func post(_ failure: Failure) {
         if let dryRun { return recordDryRun("notify \(failure.title): \(failure.reason)", to: dryRun) }
         let content = UNMutableNotificationContent()
         content.title = failure.title
         content.body = failure.reason
+        content.userInfo = failureInfo(failure)
         center?.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
-        let info = response.notification.request.content.userInfo
-        if let team = info["team"] as? String, let id = info["decision"] as? String {
-            return await MainActor.run { onDecision(team, id) }
+        guard let click = notificationClick(response.notification.request.content.userInfo) else { return }
+        await MainActor.run {
+            switch click {
+            case .session(let handle): onClick(handle)
+            case .decision(let team, let id): onDecision(team, id)
+            case .failure(let f): onFailure(f)
+            }
         }
-        guard let handle = info["handle"] as? String else { return }
-        await MainActor.run { onClick(handle) }
     }
 
     /// Show the banner even while the board window is frontmost.

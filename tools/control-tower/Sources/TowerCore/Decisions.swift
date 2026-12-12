@@ -120,3 +120,42 @@ public struct SeenDecisions: Sendable {
         return true
     }
 }
+
+// The user's own answer (T174): my-team's board-answer as `user` (T173), which my-team refuses from a worker's process.
+
+/// `board-answer` of `decision` as the user: a wait by its task's id, a board-ask by its `D#N`.
+public func decisionAnswerArgv(team: String, decision: BoardDecision, chosen: String, answer: String,
+                               myTeam: String = myTeamBin) -> [String] {
+    let input = ["team_name": team, "by": "user", "id": decision.taskId ?? decision.id, "chosen": chosen, "answer": answer]
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    let json = String(decoding: (try? encoder.encode(input)) ?? Data(), as: UTF8.self)
+    return [myTeam, "api", "board-answer", "--input", json, "--json"]
+}
+
+public enum DecisionAnswerOutcome: Equatable, Sendable {
+    /// Recorded; `warning` when a notice did not reach a pane, which my-team still counts a success.
+    case recorded(warning: String?)
+    case failed(String)
+}
+
+/// What board-answer's answer says; a my-team from before T173 knows no `user` and is said so.
+func decisionAnswerOutcome(_ r: CommandResult?) -> DecisionAnswerOutcome {
+    struct Answer: Decodable { var ok: Bool; var code: String?; var message: String?; var warning: String? }
+    guard let r else { return .failed("my-team을 실행하지 못했습니다") }
+    guard let a = try? JSONDecoder().decode(Answer.self, from: Data(r.stdout.utf8)) else {
+        let said = (r.stdout + r.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+        return .failed("my-team이 \(r.status)로 끝났습니다" + (said.isEmpty ? "" : ": \(said)"))
+    }
+    if a.ok { return .recorded(warning: a.warning) }
+    if a.message?.contains("'user' is not in team") == true {
+        return .failed("설치된 my-team이 앱에서 보낸 답을 받지 않습니다. my-team을 새로 설치하거나, 답을 pm에게 알려 주세요.")
+    }
+    return .failed(a.message ?? a.code ?? "my-team이 답을 기록하지 않았습니다")
+}
+
+/// Records the user's answer to `decision` on `team`'s board, without the variables of a worker's pane.
+public func answerDecision(team: String, decision: BoardDecision, chosen: String, answer: String) -> DecisionAnswerOutcome {
+    let argv = decisionAnswerArgv(team: team, decision: decision, chosen: chosen, answer: answer)
+    return decisionAnswerOutcome(try? liveTaskBoardRunner(argv, 10, Set(taskBoardUnset)))
+}

@@ -303,6 +303,26 @@ final class Tower {
         }
     }
 
+    /// The user's answer to `decision` (T174), by my-team's board-answer as `user`; once recorded the board shows it
+    /// answered and is read again. The test instance writes the call to its actions log instead.
+    func answerDecision(team: String, decision: BoardDecision, chosen: String, answer: String) async -> DecisionAnswerOutcome {
+        let outcome: DecisionAnswerOutcome
+        if let dryRun = towerDryRun {
+            recordDryRun("board-answer \(team) \(decision.id) \(chosen): \(answer)", to: dryRun)
+            outcome = .recorded(warning: nil)
+        } else {
+            outcome = await Task.detached {
+                TowerCore.answerDecision(team: team, decision: decision, chosen: chosen, answer: answer)
+            }.value
+        }
+        if case .recorded = outcome {
+            taskBoards[team]?.answered(decision.id, chosen: chosen, answer: answer, at: Date())
+            lastTaskBoardRead = nil
+            reloadTaskBoards()
+        }
+        return outcome
+    }
+
     /// Opens the 팀 종료 confirmation for `team`; nothing is shut down until it is confirmed.
     func askShutdown(_ team: String) { _ = shutdowns.ask(team) }
 

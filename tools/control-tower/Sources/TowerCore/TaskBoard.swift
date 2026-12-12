@@ -853,6 +853,16 @@ public struct TaskBoardState: Hashable, Sendable {
         }
     }
 
+    /// The user's answer, shown as answered until the next read brings my-team's record (T174).
+    public mutating func answered(_ id: String, chosen: String, answer: String, at now: Date) {
+        guard let i = status?.decisions?.firstIndex(where: { $0.id == id }) else { return }
+        status?.decisions?[i].open = false
+        status?.decisions?[i].chosen = chosen
+        status?.decisions?[i].answer = answer
+        status?.decisions?[i].answeredBy = "user"
+        status?.decisions?[i].answeredAt = isoString(now)
+    }
+
     /// The failure to show: a single busy passes quietly, with or without data on screen (R6 L1).
     public var shownFailure: TaskBoardFailure? { busyStreak == 1 ? nil : failure }
 

@@ -201,3 +201,18 @@ private let A = "2026-11-16T07:00:00.000Z", B = "2026-11-16T07:01:00.000Z", C = 
     #expect(counts.panels.map(\.panel) == [.start, .waiting, .doing, .review] && counts.panels.map(\.count) == [0, 2, 1, 0])
     #expect(taskCountsText(counts) == "사용자 결정 1 · 시작 전 0 · 결정 기다리는 작업 2 · 진행 중 1 · 리뷰 중 0")
 }
+
+/// T174: my-team takes no empty answer; an option picked without words says so in its place.
+@Test func anAnswerWithoutWordsSaysWhatWasChosen() {
+    #expect(decisionAnswerWords(chosen: "B", note: "  ") == "control-tower에서 B를 고름")
+    #expect(decisionAnswerWords(chosen: "실행 안 함", note: "") == "control-tower에서 실행 안 함을 고름")
+    #expect(decisionAnswerWords(chosen: "B", note: " 둘 다 본다 \n") == "둘 다 본다")
+}
+
+/// T174: 보내기 waits for a choice, and 기타 for the words that are its answer.
+@Test func anAnswerIsReadyOnceChosenAndAnOtherOnceWritten() {
+    #expect(!decisionAnswerReady(choice: nil, note: "글"))
+    #expect(decisionAnswerReady(choice: "A", note: ""))
+    #expect(!decisionAnswerReady(choice: decisionOtherChoice, note: "  \n"))
+    #expect(decisionAnswerReady(choice: decisionOtherChoice, note: "둘 다"))
+}

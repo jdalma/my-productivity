@@ -116,3 +116,41 @@ private func waitOfT1(at: String) throws -> TaskBoardStatus {
     #expect(keepTaskSelection("D#7", in: s) == nil)
     #expect(isDecisionId("D#1") && isDecisionId("T1:1") && !isDecisionId("T1") && !isDecisionId("D1"))
 }
+
+// T174: the user's own answer from the app, by my-team's board-answer as `user` (T173).
+
+@Test func theUsersAnswerIsBoardAnswerAsUserForTheDecisionOrItsWaitingTask() throws {
+    let s = try board()
+    let d1 = try #require(openDecisions(s).first), wait = openDecisions(s)[1]
+    let argv = decisionAnswerArgv(team: "lab", decision: d1, chosen: "B", answer: "둘 다 본다", myTeam: "/bin/my-team")
+    #expect(Array(argv.prefix(3)) == ["/bin/my-team", "api", "board-answer"] && argv.suffix(1) == ["--json"])
+    let input = try #require(try JSONSerialization.jsonObject(with: Data(argv[4].utf8)) as? [String: String])
+    #expect(input == ["team_name": "lab", "by": "user", "id": "D#1", "chosen": "B", "answer": "둘 다 본다"])
+    let waitInput = decisionAnswerArgv(team: "lab", decision: wait, chosen: "기타", answer: "x", myTeam: "m")[4]
+    #expect(waitInput.contains(#""id":"T1""#), "a wait is answered by its task's id")
+}
+
+@Test func myTeamsAnswerIsRecordedOrSaysWhyNot() {
+    let r = { (status: Int32, out: String) in CommandResult(status: status, stdout: out, stderr: "") }
+    #expect(decisionAnswerOutcome(r(0, #"{"ok":true,"decision":{"id":"D#1"},"notified":["pm"]}"#)) == .recorded(warning: nil))
+    #expect(decisionAnswerOutcome(r(0, #"{"ok":true,"notified":[],"warning":"pm pane busy"}"#)) == .recorded(warning: "pm pane busy"))
+    #expect(decisionAnswerOutcome(r(1, #"{"ok":false,"code":"invalid-transition","message":"already answered"}"#))
+        == .failed("already answered"))
+    // a my-team from before T173 takes `user` for a worker it does not know
+    guard case .failed(let old) = decisionAnswerOutcome(r(1, #"{"ok":false,"code":"forbidden","message":"'user' is not in team lab"}"#)) else {
+        Issue.record("not a failure"); return
+    }
+    #expect(old.contains("설치된 my-team"))
+    #expect(decisionAnswerOutcome(r(2, "boom")) == .failed("my-team이 2로 끝났습니다: boom"))
+    #expect(decisionAnswerOutcome(nil) == .failed("my-team을 실행하지 못했습니다"))
+}
+
+@Test func anAnsweredDecisionShowsAsAnsweredBeforeTheNextRead() throws {
+    var state = TaskBoardState()
+    state.apply(.ok(try board()), at: Date())
+    state.answered("D#1", chosen: "B", answer: "둘 다 본다", at: Date(timeIntervalSince1970: 0))
+    let s = try #require(state.status)
+    #expect(openDecisions(s).map(\.id) == ["T1:1"])
+    let d = try #require(pastDecisions(s).first { $0.id == "D#1" })
+    #expect(d.chosen == "B" && d.answer == "둘 다 본다" && d.answeredBy == "user" && d.answeredAt == "1970-01-01T00:00:00.000Z")
+}

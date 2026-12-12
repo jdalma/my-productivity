@@ -29,6 +29,26 @@ func decisionAnswerText(_ d: BoardDecision) -> String {
     return chosen + (answer.map { " — \($0)" } ?? "")
 }
 
+/// The words sent with an answer: the user's, or what was chosen when they wrote none (my-team takes no empty answer).
+func decisionAnswerWords(chosen: String, note: String) -> String {
+    note.trimmingCharacters(in: .whitespacesAndNewlines).nonEmptyText ?? "control-tower에서 \(withParticle(chosen, "을", "를")) 고름"
+}
+
+/// The choice that is no option: the user's words are the answer.
+let decisionOtherChoice = "기타"
+
+/// Whether 보내기 is on: a choice made, and for 기타 the words that are its answer.
+func decisionAnswerReady(choice: String?, note: String) -> Bool {
+    guard let choice else { return false }
+    return choice != decisionOtherChoice || note.trimmingCharacters(in: .whitespacesAndNewlines).nonEmptyText != nil
+}
+
+extension EnvironmentValues {
+    /// Sends the user's answer to a decision of the window's team (T174): the decision, the choice and the words.
+    /// nil where the app does not answer.
+    @Entry var answerDecision: ((BoardDecision, String, String) async -> DecisionAnswerOutcome)?
+}
+
 /// `pm이 기록 · 14:02`: who recorded the answer and when.
 func decisionAnsweredLine(_ d: BoardDecision, now: Date) -> String? {
     let when = detailClock(d.answeredAt, now: now)
@@ -98,6 +118,9 @@ struct DecisionDetailView: View {
     let team: String
     let now: Date
     let pick: (String?) -> Void
+    /// The option picked to answer with, or 기타 (T174).
+    @State private var choice: String?
+    @Environment(\.answerDecision) private var answer
 
     var body: some View {
         let d = decision
@@ -132,16 +155,77 @@ struct DecisionDetailView: View {
                 Divider()
                 if !d.open { DecisionAnswerView(decision: d, now: now) }
                 DecisionDetailButton(team: team, decision: d, tasks: tasks)
-                DecisionBriefView(brief: d.brief, now: now, showsAsked: false)
+                let answering = d.open && answer != nil
+                DecisionBriefView(brief: d.brief, now: now, showsAsked: false, choice: answering ? $choice : nil)
                     .padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(color.opacity(TaskPanelStyle.bandOpacity), in: .rect(cornerRadius: 8))
                     .modifier(IncreasedContrastBorder(color: color, radius: 8))
+                if answering { DecisionAnswerForm(decision: d, choice: $choice) }
             }
             .padding(.horizontal, 24).padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .id(d.id)
+    }
+}
+
+/// Under an open decision's brief (T174): 기타, the words, and 보내기, which asks once what goes before it sends.
+struct DecisionAnswerForm: View {
+    let decision: BoardDecision
+    @Binding var choice: String?
+    @State private var note = ""
+    @State private var asking = false
+    @State private var sending = false
+    @State private var failure: String?
+    @Environment(\.answerDecision) private var answer
+
+    var body: some View {
+        let other = choice == decisionOtherChoice
+        VStack(alignment: .leading, spacing: 8) {
+            Text("답하기").scaledFont(.callout, weight: .semibold).foregroundStyle(.secondaryText).accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(choice.map { "고른 것: \($0)" } ?? "위의 선택지에서 고르거나, 기타를 누르고 답을 씁니다")
+                    .scaledFont(.callout).foregroundStyle(choice == nil ? TaskColor.secondaryText : Color.primary)
+                Spacer(minLength: 8)
+                Button(decisionOtherChoice, systemImage: other ? "checkmark.circle.fill" : "circle") { choice = decisionOtherChoice }
+                    .buttonStyle(.bordered)
+                    .help("선택지가 아닌 답을 직접 씁니다")
+            }
+            TextField(other ? "답을 씁니다" : "덧붙일 글 (쓰지 않아도 됩니다)", text: $note, axis: .vertical)
+                .lineLimit(2...6)
+                .textFieldStyle(.roundedBorder)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Button("보내기", systemImage: "paperplane") { asking = true }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!decisionAnswerReady(choice: choice, note: note) || sending)
+                if sending { ProgressView().controlSize(.small) }
+                if let failure {
+                    Label(failure, systemImage: "exclamationmark.triangle.fill").scaledFont(.callout).foregroundStyle(TaskColor.orange)
+                        .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(DiffColors.border, lineWidth: 1))
+        .confirmationDialog("\(decision.id)에 답을 보냅니다", isPresented: $asking) {
+            Button("보내기") { send() }
+        } message: {
+            Text("선택: \(choice ?? "")\n답: \(decisionAnswerWords(chosen: choice ?? "", note: note))")
+        }
+    }
+
+    private func send() {
+        guard let answer, let choice else { return }
+        let words = decisionAnswerWords(chosen: choice, note: note)
+        sending = true
+        failure = nil
+        Task {
+            // recorded: the board shows the decision answered, and this form goes with the open decision
+            if case .failed(let why) = await answer(decision, choice, words) { failure = why }
+            sending = false
+        }
     }
 }
 

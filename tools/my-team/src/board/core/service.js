@@ -21,7 +21,7 @@
  */
 
 import {
-    BoardError, COMMIT, DELIVERABLES, FINDING_CODE, FINDING_MOVES, FIXABLE, IN_HAND, SETTLED, SEVERITIES, TASK_ID, TERMINAL, USER, VERDICTS,
+    BoardError, COMMIT, DELEGATED, DELIVERABLES, FINDING_CODE, FINDING_MOVES, FIXABLE, IN_HAND, SETTLED, SEVERITIES, TASK_ID, TERMINAL, USER, VERDICTS,
     briefWarnings, fail, isDocument, loadWarning, pathWarning, move, nextDerived, nextNumbered, nextVerdictId, pmsOf,
 } from './rules.js';
 import { pendingBacklogCloses, waitId } from './queries.js';
@@ -206,7 +206,13 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
         const labels = [...options.map((o) => o.label), OTHER_CHOICE, ...(withdraw ? [WITHDRAWN] : [])];
         const picked = typeof input.chosen === 'string' ? input.chosen.trim() : null;
         const chosen = labels.includes(picked) ? picked : fail('invalid', `chosen must be one of ${labels.join(', ')}`);
-        return { chosen, answer: text(input.answer, 'answer'), answered_by: actor, answered_at: now() };
+        return { chosen, answer: answerText(input), answered_by: actor, answered_at: now() };
+    }
+    /** The answer's words; one the user records cannot carry pm's own mark. */
+    function answerText(input) {
+        const answer = text(input.answer, 'answer');
+        if (actor === USER && answer.startsWith(DELEGATED)) fail('invalid', `an answer the user records does not start with ${DELEGATED}: that marks a decision pm made`);
+        return answer;
     }
 
     async function answerDecision(input) {
@@ -414,14 +420,15 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
          * goes back to the state it waited from (T115). The user records it too, as USER: the asker and pm hear of it.
          */
         answer: (input = {}) => run(async () => {
-            if (actor !== USER) needPm();
+            // a roster that names a worker `user` (made before the name was kept) leaves the name to that worker
+            if (actor !== USER || names().includes(USER)) needPm();
             if (DECISION_ID.test(input.id ?? '')) return answerDecision(input);
             const task = await getTask(input.id);
             move('answer', task);
             const labels = [...task.waiting.options.map((o) => o.label), OTHER_CHOICE];
             const picked = typeof input.chosen === 'string' ? input.chosen.trim() : null;
             const chosen = labels.includes(picked) ? picked : fail('invalid', `chosen must be one of ${labels.join(', ')}`);
-            const answer = text(input.answer, 'answer');
+            const answer = answerText(input);
             const state = task.waiting.resume_state;
             const decision = { question: task.waiting.question, chosen, answer, answered_by: actor, answered_at: now(), brief: briefOf(task.waiting) };
             const states = { state_from: 'waiting', state_to: state };

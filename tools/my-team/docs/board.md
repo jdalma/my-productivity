@@ -138,7 +138,9 @@ may); the answer to a decision the user made never starts with it.
 **The user's own answer.** The user records an answer outside any worker, from control-tower or the user's shell:
 `my-team api board-answer --input '{"team_name":"<team>","by":"user","id":"<task or D#…>","chosen":"<label>","answer":"<the user's words>"}' --json`.
 It is `board-answer` with `answered_by` `user`, and the same rules: an answered decision, a task that no longer
-waits and a `chosen` that is no option's label are refused. A waiting task goes back to the state it waited from.
+waits and a `chosen` that is no option's label are refused, and so is an `answer` that starts with `[pm 위임]`.
+`user` is no worker's name: a config or `add-worker` that names one `user` is refused, and a board whose roster
+still has one takes no answer as the user. A waiting task goes back to the state it waited from.
 The asker (a waiting task's `asked_by`, a decision's asker), the task's assignee and reviewer, and pm are told,
 with `user` as the notice's sender. Only `board-answer` takes `by` `user`, and only in a process without
 `MY_TEAM_WORKER`: a worker's process is refused (`forbidden`). pm does not record such an answer again.

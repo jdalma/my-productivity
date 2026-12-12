@@ -153,6 +153,13 @@ test('rejects duplicate worker name (raw)', async () => {
     } finally { cleanup(ctx); }
 });
 
+test('T173 (R159 S1): rejects the name user, which board-answer keeps for the user', async () => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    try {
+        await assert.rejects(() => runAddWorker(validOpts({ name: 'user' }), okDeps()), /user/);
+    } finally { cleanup(ctx); }
+});
+
 test('rejects sanitized name collision (50-char truncation)', async () => {
     // Two names that differ only past the 50-char sanitize cap collide.
     const prefix = 'a'.repeat(50);

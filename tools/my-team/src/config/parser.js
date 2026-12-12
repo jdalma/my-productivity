@@ -13,6 +13,7 @@ import { homedir } from 'os';
 
 import { validateTeamName } from '../lib/team-name.js';
 import { DENY_RULES } from '../lib/worker-guard.js';
+import { USER } from '../board/core/rules.js';
 
 const VALID_AGENT_TYPES = new Set(['claude', 'codex', 'gemini', 'cursor']);
 const VALID_ROLES = new Set(['orchestrator', 'worker']);
@@ -194,6 +195,7 @@ export function validateWorker(w, idx, seen) {
     if (typeof w.name !== 'string' || !WORKER_NAME_PATTERN.test(w.name)) {
         throw new Error(`${where}.name must match /^[a-zA-Z0-9-]+$/. Got: ${JSON.stringify(w.name)}`);
     }
+    if (w.name === USER) throw new Error(`${where}.name '${USER}' is kept for the user, who records answers on the board as '${USER}'`);
     if (seen.has(w.name)) {
         throw new Error(`Duplicate worker name: ${w.name}`);
     }

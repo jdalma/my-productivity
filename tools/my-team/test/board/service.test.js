@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createBoard } from '../../src/board/core/service.js';
-import { approvedCommits } from '../../src/board/core/queries.js';
+import { approvedCommits, status } from '../../src/board/core/queries.js';
 import { nextLetters } from '../../src/board/core/rules.js';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -1468,4 +1468,36 @@ both('a verdict excuses a failure by its whole name or by its file, not by a pie
     };
     const r = await b.as('rv').verdict(judge('T1#1', H('1'), 'hold', { rerun }));
     assert.deepEqual(r.warnings, ['failures the landing did not name: bar.test.js > a case, mydeploy.test.js: x, deploy.test.jsx: y, deploy installs the commit']);
+});
+
+both('T158: pm moves a backlog finding of a finished family to accepted-limit or rejected, with a reason board-status shows', async (setup) => {
+    const b = await setup();
+    await settledAndCleanup(b, 'backlog');            // T1's family is done; R1 M1 backlog
+    await rejects(b.as('core').finding({ id: 'R1 M1', state: 'rejected' }), 'forbidden');
+    const r = await b.as('pm').finding({ id: 'R1 M1', state: 'accepted-limit', reason: 'a limit of tmux 3.6a' });
+    assert.equal(r.finding.state, 'accepted-limit');
+    let shown = (await status(b.store, ROSTER, { task: 'T1' })).findings.find((f) => f.id === 'R1 M1');
+    assert.equal(shown.reason, 'a limit of tmux 3.6a');
+
+    const c = await setup();
+    await settledAndCleanup(c, 'backlog');
+    await c.as('pm').finding({ id: 'R1 M1', state: 'rejected' });
+    shown = (await status(c.store, ROSTER, { task: 'T1' })).findings.find((f) => f.id === 'R1 M1');
+    assert.deepEqual([shown.state, shown.reason], ['rejected', null], 'no reason given: null');
+});
+
+both('T158: a reason given for an earlier state is not shown once an approve fixed the backlog finding', async (setup) => {
+    const b = await setup();
+    await taskIn(b, 'changes');
+    await b.as('pm').finding({ id: 'R1 M1', state: 'backlog', reason: 'later' });
+    await b.as('core').take({ id: 'T1' });
+    await b.as('core').land(land('T1', H('2')));
+    await b.as('rv').verdict(judge('T1#2', H('2'), 'approve'));
+    await b.as('pm').add({ id: 'T2', title: 'cleanup', assignee: 'app', reviewer: 'rv', base: BASE });
+    await b.as('app').take({ id: 'T2' });
+    assert.equal((await status(b.store, ROSTER, { task: 'T1' })).findings[0].reason, 'later');
+    await b.as('app').land(land('T2', H('5'), { closes: ['R1 M1'] }));
+    await b.as('rv').verdict(judge('T2#1', H('5'), 'approve'));
+    const shown = (await status(b.store, ROSTER, { task: 'T1' })).findings[0];
+    assert.deepEqual([shown.state, shown.reason], ['fixed', null]);
 });

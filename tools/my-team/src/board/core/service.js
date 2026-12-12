@@ -647,10 +647,11 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
             };
         }),
 
-        /** board-finding: settle or reopen a finding (FINDING_MOVES in rules.js). */
+        /** board-finding: settle or reopen a finding (FINDING_MOVES in rules.js), with an optional `reason`. */
         finding: (input = {}) => run(async () => {
             const f = (await store.get('finding', text(input.id, 'id'))) ?? fail('not-found', `no finding ${input.id}`);
             const to = text(input.state, 'state');
+            const reason = input.reason == null ? null : text(input.reason, 'reason');
             const rule = FINDING_MOVES.find((r) => r.from.includes(f.state) && r.to.includes(to) && (r.who === 'pm' ? isPm(actor) : true));
             const task = await getTask(f.task_id);
             const fam = await family(task);
@@ -678,7 +679,7 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
                 action: 'finding', kind: 'finding', ref: f.id, states: { state_from: f.state, state_to: to },
                 changes: {
                     updates: [touch('finding', f, patch), touch('task', task), ...(task.parent_id ? [touch('task', fam.root)] : [])],
-                    log: [log('finding', 'finding', f.id, { state_from: f.state, state_to: to })],
+                    log: [log('finding', 'finding', f.id, { state_from: f.state, state_to: to, detail: { reason } })],
                 },
                 notify: [],
                 result: () => ({ finding: { ...f, ...patch } }),

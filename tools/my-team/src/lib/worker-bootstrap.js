@@ -216,7 +216,7 @@ function boardGuidance(teamName, workerName, workerRole, solo) {
             `- A decision the user made without being asked (or answered in a pane before it was on the board): record question and answer at once — ${api('board-ask', { tasks: ['<task>'], answered: { chosen: '<the choice>', answer: '<what the user said>' } })} with the decision's fields (the choice made as an option, recommendation option null).`,
             '- Correct any open decision the user\'s talk changes the same way (board-decision-edit, As a worker), instead of withdrawing it and asking again; the worker who asked is told. An answered decision is not edited.',
             '- `board-announce` is for notices to the team. It is not where a user decision is recorded.',
-            '- Settle findings with `board-finding` (backlog, accepted-limit, rejected); reopening one needs an unfinished task in its family. A fix an approved landing made without naming the finding in `closes`, of an open or a backlog finding: `board-finding` with state `fixed` and that `landing`.',
+            '- Settle findings with `board-finding` (backlog, accepted-limit, rejected) and say why in `reason`; a backlog finding moves to accepted-limit or rejected directly, even in a finished family. Reopening one needs an unfinished task in its family. A fix an approved landing made without naming the finding in `closes`, of an open or a backlog finding: `board-finding` with state `fixed` and that `landing`.',
         );
     }
     return lines.join('\n');

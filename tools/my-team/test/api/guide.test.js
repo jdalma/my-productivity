@@ -72,7 +72,7 @@ test('guide from the user\'s shell takes --team; an unknown topic or no team is 
 
 test('a refused board command of the reviewer or of pm names the guide to read; pm\'s guide is not offered to a worker', (t) => {
     const base = team(t);
-    const verdict = run(base, ['board-verdict', '--input', JSON.stringify({ landing: 'T1#1', verdict: 'approve' }), '--json'], 'gt/core');
+    const verdict = run(base, ['board-verdict', '--input', JSON.stringify({}), '--json'], 'gt/core');
     assert.equal(verdict.code, 1);
     assert.equal(verdict.json.guide, 'my-team api guide --topic review');
     assert.match(verdict.err, /the rules of this command: my-team api guide --topic review/);
@@ -89,4 +89,25 @@ test('a refused board command of the reviewer or of pm names the guide to read; 
     const take = run(base, ['board-take', '--input', JSON.stringify({ id: 'T404' }), '--json'], 'gt/core');
     assert.equal(take.code, 1);
     assert.equal(take.json.guide, undefined, 'a worker\'s own command has no guide');
+});
+
+test('only a rule\'s refusal names the guide: not-found and a bad --input do not', (t) => {
+    const base = team(t);
+    const missing = run(base, ['board-verdict', '--input', JSON.stringify({ landing: 'T1#1', verdict: 'approve' }), '--json'], 'gt/core');
+    assert.equal(missing.json.code, 'not-found');
+    assert.equal(missing.json.guide, undefined);
+    const badJson = run(base, ['board-add', '--input', '{not json', '--json'], 'gt/pm');
+    assert.equal(badJson.code, 1);
+    assert.equal(badJson.json.guide, undefined);
+    assert.doesNotMatch(badJson.err, /guide --topic/);
+});
+
+test('in the user\'s shell the guide a refusal names carries --team, and runs as named', (t) => {
+    const base = team(t);
+    const refused = run(base, ['board-add', '--input', JSON.stringify({ team_name: 'gt', by: 'pm', title: '' }), '--json']);
+    assert.equal(refused.code, 1);
+    assert.equal(refused.json.guide, 'my-team api guide --topic pm --team gt');
+    const named = run(base, refused.json.guide.split(' ').slice(2));
+    assert.equal(named.code, 0, named.err);
+    assert.match(named.out, /^As pm:/);
 });

@@ -342,7 +342,7 @@ test('every board worker is told the format of a report, a ticket and a decision
 test('AGENTS.md keeps a line that says when to read the reviewer\'s and pm\'s guide, not the guides themselves', () => {
     const board = { board: { store: 'sqlite' } };
     const reviewLine = /\nAs a reviewer \(the board names you on a task; board-inbox lists your review requests\): before you judge a landing, read `my-team api guide --topic review`[^\n]*read it again for each review\./;
-    const pmLine = /\nAs pm: before you add, assign, edit or cancel a task, record a decision or settle a finding, read `my-team api guide --topic pm`, and again after a context compaction\./;
+    const pmLine = /\nAs pm: when your session starts \(before your first action\), before you add, assign, edit or cancel a task, record a decision or settle a finding, read `my-team api guide --topic pm`, and again after a context compaction\./;
     const cases = [['dev', 'worker', {}, true, false], ['pm', 'orchestrator', {}, true, true], ['pm', 'orchestrator', { solo: true }, false, true],
         ['dev', 'worker', { solo: true }, true, false], ['solo', null, {}, true, true]];
     for (const [name, role, extra, review, pm] of cases) {

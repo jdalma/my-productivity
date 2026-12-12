@@ -242,7 +242,7 @@ function boardGuidance(workerRole, solo) {
     );
     if (workerRole === 'orchestrator' || workerRole === null) lines.push(
         '',
-        `As pm: before you add, assign, edit or cancel a task, record a decision or settle a finding, read \`${guideCommand('pm')}\`, and again after a context compaction. It prints pm's rules of the installed my-team.`,
+        `As pm: when your session starts (before your first action), before you add, assign, edit or cancel a task, record a decision or settle a finding, read \`${guideCommand('pm')}\`, and again after a context compaction. It prints pm's rules of the installed my-team.`,
     );
     return lines.join('\n');
 }

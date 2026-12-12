@@ -115,6 +115,14 @@ const GUIDE_OF = {
     'board-answer': 'pm', 'board-finding': 'pm', 'goal-order': 'pm',
 };
 
+// a board refusal of what the rules forbid; not-found, conflict and a bad --input (error) are not about the rules
+const RULE_REFUSALS = ['forbidden', 'invalid', 'invalid-transition', 'stale-landing'];
+
+// the user's shell has no MY_TEAM_WORKER, so the guide it is pointed at needs --team
+function teamOf(opts) {
+    try { return JSON.parse(opts.input)?.team_name ?? '<team>'; } catch { return '<team>'; }
+}
+
 async function boardRun(opts, fn, mutating, name) {
     try {
         const result = await fn(parseApiInput(opts));
@@ -123,9 +131,10 @@ async function boardRun(opts, fn, mutating, name) {
         if (!opts.json) for (const w of result?.warnings ?? []) console.error(`[my-team] warning: ${w}`);
     } catch (err) {
         const code = typeof err?.code === 'string' && !err.code.startsWith('ERR_') ? err.code : 'error';
-        // pm's rules do not help a worker refused a pm command
-        const topic = GUIDE_OF[name] === 'pm' && refusedWorker() ? undefined : GUIDE_OF[name];
-        const guide = topic && `my-team api guide --topic ${topic}`;
+        // only a rule's refusal points at the rules, and pm's rules do not help a worker refused a pm command
+        const rule = RULE_REFUSALS.includes(code) && !(GUIDE_OF[name] === 'pm' && refusedWorker());
+        const topic = rule ? GUIDE_OF[name] : undefined;
+        const guide = topic && `my-team api guide --topic ${topic}${process.env.MY_TEAM_WORKER ? '' : ` --team ${teamOf(opts)}`}`;
         if (opts.json) console.log(JSON.stringify({ ok: false, code, message: err.message, ...(guide ? { guide } : {}) }));
         console.error(`[my-team] error: ${code}: ${err.message}`);
         if (guide) console.error(`[my-team] the rules of this command: ${guide}`);

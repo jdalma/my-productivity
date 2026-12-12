@@ -50,7 +50,7 @@ shell (no `MY_TEAM_WORKER`), a write command names its worker in `by` and a read
 | `board-take` | assignee | **`id`** | `task` |
 | `board-land` | assignee | **`id`**, **`commit`** (none on a document task), **`check`** `{cmd, result}` (and `counts`, `failures`, `excused`: below), **`focus`**, **`report`**, **`unverified`** (what you did not check, a list of sentences; `[]` when there is none); `closes` (none when left out), `base`, `commits`, `review_report` (a suggestion), `deployed` | `task`, `landing`, `fixed` |
 | `board-verdict` | the task's reviewer (pm without one) | **`landing`**, **`verdict`** (`approve`, `changes` or `hold`), **`verified_commit`** (left out for a document task's landing), **`rerun`** `{cmd, result}` (and `counts`, `failures`, `excused`: below); `findings` (none when left out), `report` (required unless the landing suggests one), `reopen`, `side_notes` | `verdict`, `task`, `findings`, `reopened`, `fixed` (the backlog findings an approve fixed); `reopened` lists what the verdict moved to open |
-| `board-finding` | pm settles or records a fix, reviewer reopens | **`id`**, **`state`**; `landing` (with `state` `fixed`: the approved landing that fixed it) | `finding` |
+| `board-finding` | pm settles or records a fix, reviewer reopens | **`id`**, **`state`**; `landing` (with `state` `fixed`: the approved landing that fixed it); `reason` (why, kept in the log; `board-status` with `task` shows it) | `finding` |
 | `board-cancel` | pm | **`id`**; `findings` (where its unsettled findings go), `reason` | `task`, `findings` |
 | `board-note` | anyone | **`body`**; `id` (task), `to` (workers to tell) | `note` |
 | `board-announce` | pm | **`body`** | `announcement` |
@@ -277,7 +277,8 @@ other input for its form and many boards already hold relative paths.
 | `board-add`, `board-assign` that changes the reviewer | `reviewer` is missing, so pm judges, or is a pm. A team that declares no roles is exempt: every worker is pm there |
 | `board-ask`, `board-wait` | `question` is over 120 characters, `context` is over 1000, or the asker then has more than 3 open decisions (its `board-ask` decisions in `open`, plus its `board-wait` tasks in `waiting`). The line tells the asker to keep them all on the board, and when raising them with the user to lead with the one that blocks work and present them one at a time, as the worker protocol says |
 | `board-add`, `board-edit` (with `ticket`) | the `ticket` is text and not a path, is not absolute, does not exist, or is outside the team's `tickets/` |
-| `board-land` | the `report` is text and not a path, is not absolute, does not exist, or is outside the team's `reports/` and `analysis/`; `check.counts` says tests failed and `check.failures` names none |
+| `board-add` (with `ticket`, without `parent`) | a done root task has the same `ticket`: the line names it and the `"parent"` that derives the new task from it |
+| `board-land` | the `report` is text and not a path, is not absolute, does not exist, or is outside the team's `reports/` and `analysis/`; `check.counts` says tests failed and `check.failures` names none; an open finding of the task's family is not in `closes` (the line names each) |
 | `board-verdict` | the `report` is text and not a path, is not absolute, does not exist, or is outside the team's `reviews/`; the rerun has failures the landing did not name; `rerun.counts` says tests failed and `rerun.failures` names none; `rerun.result` is one word (`pass`, `ok`: no space and no digit) and the rerun gives no `counts` |
 
 - The bounds come from the boards of 6 teams (87 briefs): the question's p95 is 120 characters and its maximum 139;
@@ -435,7 +436,7 @@ Any state that is not `done` or `cancelled` can also be cancelled by pm, and cor
 |---|---|
 | `open` | the reviewer's verdict; the reviewer reopens a fixed one; pm reopens a settled one |
 | `fixed` | the assignee's `board-land` with the finding in `closes`, any open finding of the board, its family's or another's; the approve of a landing that names a `backlog` finding in its `closes`; pm, with `board-finding` `fixed` and an approved `landing`, for an open or `backlog` finding fixed where no `closes` named it |
-| `backlog`, `accepted-limit`, `rejected` | pm, with `board-finding` or `board-cancel` |
+| `backlog`, `accepted-limit`, `rejected` | pm, with `board-finding` or `board-cancel`; pm also moves a `backlog` finding to `accepted-limit` or `rejected`, its family finished or not |
 
 **Rules that hold on every path:**
 
@@ -449,6 +450,8 @@ Any state that is not `done` or `cancelled` can also be cancelled by pm, and cor
   another family is in the review request's `closes_outside`, still `backlog`. `accepted-limit` and `rejected`
   findings are not fixed this way: pm reopens one first.
 - Reopening a finding needs an unfinished task in its family.
+- `board-status` with `task` gives each of the family's `findings` a `reason`: the one its last `board-finding` gave,
+  while the finding is still in the state that move put it in; `null` otherwise.
 
 ## Push gate
 

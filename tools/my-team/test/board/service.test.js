@@ -8,7 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createBoard } from '../../src/board/core/service.js';
-import { approvedCommits } from '../../src/board/core/queries.js';
+import { approvedCommits, status } from '../../src/board/core/queries.js';
 import { nextLetters } from '../../src/board/core/rules.js';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
@@ -1468,4 +1468,64 @@ both('a verdict excuses a failure by its whole name or by its file, not by a pie
     };
     const r = await b.as('rv').verdict(judge('T1#1', H('1'), 'hold', { rerun }));
     assert.deepEqual(r.warnings, ['failures the landing did not name: bar.test.js > a case, mydeploy.test.js: x, deploy.test.jsx: y, deploy installs the commit']);
+});
+
+both('T158: pm moves a backlog finding of a finished family to accepted-limit or rejected, with a reason board-status shows', async (setup) => {
+    const b = await setup();
+    await settledAndCleanup(b, 'backlog');            // T1's family is done; R1 M1 backlog
+    await rejects(b.as('core').finding({ id: 'R1 M1', state: 'rejected' }), 'forbidden');
+    const r = await b.as('pm').finding({ id: 'R1 M1', state: 'accepted-limit', reason: 'a limit of tmux 3.6a' });
+    assert.equal(r.finding.state, 'accepted-limit');
+    let shown = (await status(b.store, ROSTER, { task: 'T1' })).findings.find((f) => f.id === 'R1 M1');
+    assert.equal(shown.reason, 'a limit of tmux 3.6a');
+
+    const c = await setup();
+    await settledAndCleanup(c, 'backlog');
+    await c.as('pm').finding({ id: 'R1 M1', state: 'rejected' });
+    shown = (await status(c.store, ROSTER, { task: 'T1' })).findings.find((f) => f.id === 'R1 M1');
+    assert.deepEqual([shown.state, shown.reason], ['rejected', null], 'no reason given: null');
+});
+
+both('T158: a reason given for an earlier state is not shown once an approve fixed the backlog finding', async (setup) => {
+    const b = await setup();
+    await taskIn(b, 'changes');
+    await b.as('pm').finding({ id: 'R1 M1', state: 'backlog', reason: 'later' });
+    await b.as('core').take({ id: 'T1' });
+    await b.as('core').land(land('T1', H('2')));
+    await b.as('rv').verdict(judge('T1#2', H('2'), 'approve'));
+    await b.as('pm').add({ id: 'T2', title: 'cleanup', assignee: 'app', reviewer: 'rv', base: BASE });
+    await b.as('app').take({ id: 'T2' });
+    assert.equal((await status(b.store, ROSTER, { task: 'T1' })).findings[0].reason, 'later');
+    await b.as('app').land(land('T2', H('5'), { closes: ['R1 M1'] }));
+    await b.as('rv').verdict(judge('T2#1', H('5'), 'approve'));
+    const shown = (await status(b.store, ROSTER, { task: 'T1' })).findings[0];
+    assert.deepEqual([shown.state, shown.reason], ['fixed', null]);
+});
+
+both('T160: a land that leaves an open finding of its family out of closes warns and goes through', async (setup) => {
+    const b = await setup();
+    await taskIn(b, 'changes');                       // R1 M1 open on T1
+    await b.as('pm').add({ id: 'T1a', parent: 'T1', title: 'more', assignee: 'app', reviewer: 'rv', base: BASE });
+    await b.as('app').take({ id: 'T1a' });
+    const l = await b.as('app').land(land('T1a', H('3')));
+    assert.equal(l.task.state, 'review');
+    assert.ok(l.warnings.some((w) => /R1 M1/.test(w) && /closes/.test(w)), JSON.stringify(l.warnings));
+    await b.as('core').take({ id: 'T1' });
+    const named = await b.as('core').land(land('T1', H('2'), { closes: ['R1 M1'] }));
+    assert.ok(!(named.warnings ?? []).some((w) => /closes/.test(w)), 'nothing left out, no warning');
+});
+
+both('T160: adding a root task with the ticket of a done root task warns to derive it with parent', async (setup) => {
+    const b = await setup();
+    await b.as('pm').add({ id: 'T1', title: 't', ticket: '/t/T1.md', assignee: 'core', reviewer: 'rv', base: BASE });
+    await b.as('core').take({ id: 'T1' });
+    await b.as('core').land(land('T1', H('1')));
+    await b.as('rv').verdict(judge('T1#1', H('1'), 'approve'));
+    const again = await b.as('pm').add({ id: 'T2', title: 'again', ticket: '/t/T1.md', assignee: 'core', reviewer: 'rv' });
+    assert.ok(again.task, 'added all the same');
+    assert.ok(again.warnings.some((w) => /T1/.test(w) && /"parent":"T1"/.test(w)), JSON.stringify(again.warnings));
+    const derived = await b.as('pm').add({ title: 'again', ticket: '/t/T1.md', parent: 'T1', assignee: 'core', reviewer: 'rv' });
+    assert.equal(derived.warnings, undefined, 'derived with parent: no warning');
+    const other = await b.as('pm').add({ id: 'T3', title: 'o', ticket: '/t/T3.md', assignee: 'core', reviewer: 'rv' });
+    assert.equal(other.warnings, undefined);
 });

@@ -338,6 +338,19 @@ export function staleCounts(findings, approved, decisions, now = Date.now()) {
     };
 }
 
+/**
+ * Each finding with the `reason` its last board-finding gave (null without one). A reason given for an earlier state
+ * is dropped: an approve that fixes a backlog finding in `closes` moves it without a board-finding.
+ */
+async function withReasons(store, findings) {
+    const last = new Map();
+    for (const e of await store.logOf(findings.map((f) => f.id))) if (e.action === 'finding') last.set(e.ref, e);
+    return findings.map((f) => {
+        const e = last.get(f.id);
+        return { ...f, reason: e?.state_to === f.state ? e.detail?.reason ?? null : null };
+    });
+}
+
 export async function status(store, roster, { task, open = false, now } = {}) {
     const approved = await approvedLandings(store);
     if (task) {
@@ -374,7 +387,7 @@ export async function status(store, roster, { task, open = false, now } = {}) {
             progress: famLog.filter((e) => e.action === 'progress' && e.ref === row.id).map(progressOf),
             landings,
             verdicts,
-            findings,
+            findings: await withReasons(store, findings),
             fixed_elsewhere: fixedElsewhere,
             notes: await store.list('note', { task_id: ids }),
         };

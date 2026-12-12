@@ -284,7 +284,7 @@ async function main() {
         note: 'A note: body; id, to (workers told)',
         land: 'Ask for review of your work: id, commit, check {cmd,result; counts {pass,fail,skip}, failures, excused [{name,why}]}, focus, report, unverified (what you did not check; [] when none); closes, review_report, base, commits, deployed. A document task: no commit, base or commits. An excused name covers the failure of that name, or every failure of that file, when the failure\'s name starts with one (\'a.test.js\' covers \'test/a.test.js: case\')',
         verdict: 'Judge a review request: landing, verdict (approve|changes|hold), verified_commit (none for a document task\'s landing), report, rerun {cmd,result; counts {pass,fail,skip}, failures, excused [{name,why}]}; findings, reopen. An excused name covers the failure of that name, or every failure of that file, when the failure\'s name starts with one (\'a.test.js\' covers \'test/a.test.js: case\')',
-        finding: 'Settle, reopen or record the fix of a finding: id, state; landing (an approved one, with state fixed)',
+        finding: 'Settle, reopen or record the fix of a finding: id, state; landing (an approved one, with state fixed), reason (why; board-status with task shows it)',
         cancel: 'Cancel a task (pm): id; findings (backlog|accepted-limit|rejected) for its unsettled ones',
         announce: 'Tell the whole team (pm): body',
         wait: 'Wait for the user\'s decision (pm or the assignee): id, question, context, options [{label, detail, pros, cons}, two or more], recommendation {option (a label or null), reason}, impact; refs',

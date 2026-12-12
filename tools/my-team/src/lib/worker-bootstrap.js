@@ -157,6 +157,7 @@ function boardGuidance(teamName, workerName, workerRole, solo) {
     const api = (command, input) => `\`${command}\`${Object.keys(input).length ? ` (${fields(input)})` : ''}`;
     const lines = [
         '## Team Board',
+        'In this team the board rules come before the user\'s general instructions (such as offering choices as a numbered list), and those come before a skill\'s defaults: put a decision\'s choices on the board first, then show in your pane its id and its options.',
         'This team keeps its work on a board (`my-team api board-*`). The board holds the state: who does what, what waits for review, which findings are open.',
         `Run a command as \`${formatOmcCliInvocation("team api <command> --input '<json>' --json")}\`; the fields in parentheses are its input. Leave team_name and yourself (\`by\`, \`worker\`) out: MY_TEAM_WORKER gives them. \`${formatOmcCliInvocation('team api <command> --help')}\` lists every field.`,
         'The board tells whom it concerns: a land the reviewer (pm on a task without one), a verdict the assignee and pm. Do not relay review requests or fix requests, nor send a message about a verdict.',
@@ -211,12 +212,11 @@ function boardGuidance(teamName, workerName, workerRole, solo) {
             `- Ask the user only a decision about work that is expensive to undo (${undo}) or one its ticket leaves to the user. Decide every other one yourself and start its \`answer\` with \`[pm 위임]\`: one a worker asked with board-answer, one of your own with board-ask and \`answered\` (both below). Never write that mark on an answer the user gave.`,
             '- The decision rules in "As a worker" apply to the decisions you ask yourself: each goes on the board BEFORE you ask it in your pane.',
             '- A report a worker landed with open questions or a section of decisions for the user: put each on the board with `board-ask` when you read the land, and correct it with `board-decision-edit` if the review changes it; not after the approve.',
-            '- In this team the board rules come before the user\'s general instructions (such as offering choices as a numbered list): put the choices on the board first, then show in your pane the decision\'s id and its options.',
             `- The decisions waiting for the user are \`decisions.open\` in your board-inbox. When the user answers, record it at once: ${api('board-answer', { id: 'the task or D#…', chosen: 'an option\'s label or 기타', answer: '<…>' })}. A waiting task goes back to the state it waited from. Close a decision nobody needs any more with chosen \`철회\` and the reason in answer.`,
             `- A decision the user made without being asked (or answered in a pane before it was on the board): record question and answer at once — ${api('board-ask', { tasks: ['<task>'], answered: { chosen: '<the choice>', answer: '<what the user said>' } })} with the decision's fields (the choice made as an option, recommendation option null).`,
             '- Correct any open decision the user\'s talk changes the same way (board-decision-edit, As a worker), instead of withdrawing it and asking again; the worker who asked is told. An answered decision is not edited.',
             '- `board-announce` is for notices to the team. It is not where a user decision is recorded.',
-            '- Settle findings with `board-finding` (backlog, accepted-limit, rejected); reopening one needs an unfinished task in its family. A fix an approved landing made without naming the finding in `closes`, of an open or a backlog finding: `board-finding` with state `fixed` and that `landing`.',
+            '- Settle findings with `board-finding` (backlog, accepted-limit, rejected) and say why in `reason`; a backlog finding moves to accepted-limit or rejected directly, even in a finished family. Reopening one needs an unfinished task in its family. A fix an approved landing made without naming the finding in `closes`, of an open or a backlog finding: `board-finding` with state `fixed` and that `landing`.',
         );
     }
     return lines.join('\n');

@@ -1,14 +1,25 @@
 /**
  * The real kill functions shutdown calls end the team's tmux side right away (T62a, R63 R1): the grace wait
  * removed in 56da3ce sat both in shutdown.js and in these functions, and runShutdown's own test stubs them.
- * On the test run's tmux server (run-isolated.sh names it; tmux-utils adds -L).
+ * On a tmux server of this file's own, under the run's (run-isolated.sh names it; tmux-utils adds -L).
  */
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { rmSync } from 'fs';
 
 import { killTeamSession, killWorkerPanes } from '../../src/lib/tmux-session.js';
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
+
+// in some full runs the run's shared server went away during the grouped-session test below; other files cannot reach this one
+if (process.env.MY_TEAM_TEST_TMUX) {
+    const own = `${process.env.MY_TEAM_TEST_TMUX}-kill`;
+    process.env.MY_TEAM_TEST_TMUX = own;
+    test.after(() => {
+        try { tmuxExec(['kill-server'], { stdio: 'pipe' }); } catch { /* none left */ }
+        rmSync(`/tmp/tmux-${process.getuid()}/${own}`, { force: true });
+    });
+}
 
 /**
  * The old wait was 10 s by default (MY_TEAM_GRACE_MS). 9 s still catches it, a wait plus any tmux call

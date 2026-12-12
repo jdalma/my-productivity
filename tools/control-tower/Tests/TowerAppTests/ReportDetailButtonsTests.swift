@@ -13,7 +13,7 @@ private func landing() throws -> TaskBoardLanding {
     return try decoder.decode(TaskBoardLanding.self, from: Data(json.utf8))
 }
 
-@MainActor @Test(.timeLimit(.minutes(1))) func aSecondPressWhileARunGoesRunsNothing() async throws {
+@MainActor @Test(.timeLimit(.minutes(3))) func aSecondPressWhileARunGoesRunsNothing() async throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: "tower-detail-\(UUID().uuidString)").path
     let format = dir + "/home/.claude/skills/into/formats/design-doc.md"
     try FileManager.default.createDirectory(atPath: (format as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
@@ -23,12 +23,14 @@ private func landing() throws -> TaskBoardLanding {
     let gate = DispatchSemaphore(value: 0)
     let runs = ReportDetails(run: { _ in
         calls.withLock { $0 += 1 }
-        gate.wait()
+        _ = gate.wait(timeout: .now() + 60)  // a second run that should not have started fails the test, not hangs it
         return .failure(UsageAdviceFailure(reason: "limit"))
     }, base: dir + "/teams", home: dir + "/home")
     let l = try landing()
     async let first: Void = runs.convert(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
-    while runs.running.isEmpty { await Task.yield() }  // the first run holds the key
+    let deadline = Date().addingTimeInterval(60)
+    while runs.running.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }  // the first run holds the key
+    #expect(!runs.running.isEmpty)
     await runs.convert(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
     gate.signal()
     await first
@@ -47,14 +49,15 @@ private func landing() throws -> TaskBoardLanding {
     let gate = DispatchSemaphore(value: 0)
     let runs = ReportDetails(run: { _ in
         calls.withLock { $0 += 1 }
-        gate.wait()
+        _ = gate.wait(timeout: .now() + 60)
         return .success("긴 글")
     }, base: dir + "/teams", home: dir + "/home")
     let l = try landing()
     async let a: Void = runs.convert(team: "a", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
     async let b: Void = runs.convert(team: "b", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
-    let deadline = Date().addingTimeInterval(10)
-    while calls.withLock({ $0 }) < 2, Date() < deadline { await Task.yield() }
+    // 60 s: early in the whole run the two runs wait for threads the other tests hold (IdeStateTests `until`)
+    let deadline = Date().addingTimeInterval(60)
+    while calls.withLock({ $0 }) < 2, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
     #expect(runs.running.count == 2)
     gate.signal()
     gate.signal()

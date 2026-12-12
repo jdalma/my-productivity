@@ -53,8 +53,10 @@ const render = (workerName, workerRole, extra = {}) => Buffer.byteLength(generat
 // That last line left the pm part for the head of Team Board, so every board overlay carries it, with a skill's defaults
 // after the user's instructions (peer+board 23,938, worker+board and solo reviewer 19,475, orchestrator+board 28,887,
 // solo dev 22,302): the five bounds rose to keep about 150 to spare.
+// pm is told how a new announcement retires earlier ones by its head: one sentence of the pm part (peer+board 24,217,
+// orchestrator+board 29,166, solo dev 22,581): those three bounds rose to keep about 150 to spare.
 // The reviewer's and pm's rules moved to `my-team api guide`, read right before that work; the board part keeps a line
-// that says when (peer+board 17,020, worker+board and solo reviewer 17,597, orchestrator+board 22,089, solo dev 17,262):
+// that says when (peer+board 17,073, worker+board and solo reviewer 17,597, orchestrator+board 22,142, solo dev 17,315):
 // the five bounds went down to keep about 150 to spare.
 const COMBOS = {
     peer: [12_029, () => render('solo', null)],

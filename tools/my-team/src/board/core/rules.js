@@ -18,6 +18,10 @@ export const TERMINAL = ['done', 'cancelled'];
 export const SEVERITIES = ['must', 'should', 'low'];
 export const VERDICTS = { approve: 'done', changes: 'changes', hold: 'held' };
 export const SETTLED = ['backlog', 'accepted-limit', 'rejected'];
+/** The recorder of an answer the user gave outside any worker (control-tower, the user's shell): board-answer only. */
+export const USER = 'user';
+/** How an answer starts when pm made the decision itself rather than the user. */
+export const DELEGATED = '[pm 위임]';
 /** The findings a landing may fix: backlog waits for a fix (T198); accepted-limit and rejected say there is none to make. */
 export const FIXABLE = ['open', 'backlog'];
 /** What a task hands in for review (T158): commits, or for a document task a report alone. A task row keeps `document` or null. */

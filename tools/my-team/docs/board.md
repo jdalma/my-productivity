@@ -55,13 +55,13 @@ shell (no `MY_TEAM_WORKER`), a write command names its worker in `by` and a read
 | `board-note` | anyone | **`body`**; `id` (task), `to` (workers to tell) | `note` |
 | `board-announce` | pm | **`body`** | `announcement` |
 | `board-wait` | pm or the task's assignee | **`id`**, **`question`**, **`context`**, **`options`** (two or more, each **`label`**, **`pros`**, **`cons`**; `detail`), **`recommendation`** `{option (a label or null), reason}`, **`impact`**; `refs` | `task` |
-| `board-answer` | pm | **`id`** (a waiting task, or a decision `D#…`), **`chosen`** (an option's `label`, or `기타`; on a decision also `철회`; spaces around it ignored), **`answer`** | `task` and `decision` for a task; `decision` for a `D#…` |
+| `board-answer` | pm; the user, with `by` `user` from a process that is no worker's (below) | **`id`** (a waiting task, or a decision `D#…`), **`chosen`** (an option's `label`, or `기타`; on a decision also `철회`; spaces around it ignored), **`answer`** | `task` and `decision` for a task; `decision` for a `D#…` |
 | `board-ask` | anyone; with `answered`, pm | **`question`**, **`context`**, **`options`** (two or more, or one with `answered`; each **`label`**, **`pros`**, **`cons`**; `detail`), **`recommendation`**, **`impact`**; `refs`, `tasks` (the tasks it serves), `answered` `{chosen, answer}` | `decision` |
 | `board-decision-edit` | pm or the worker who asked | **`id`** (an open decision `D#…`, or a waiting task), and one or more of `question`, `context`, `options`, `recommendation`, `impact`, `refs`; `tasks` (a `D#…` only) | `decision` for a `D#…`, `task` for a waiting task; `changed` (the fields that changed) |
 | `board-progress` | the task's assignee, in `doing` or `changes` | **`id`**, **`item`** (the ticket's numbered item, 1 up; 0 for work outside them), **`note`**, **`done`** (true or false) | `progress` |
 | `board-inbox` | anyone, for themselves | `since` (the last `cursor`) | `tasks`, `review_queue`, `review_hint` (with 2 or more requests), `incomplete`, `notes`, `announcements`, `decisions` `{open, answered}`, `stale_doing` and `stale_counts` (pm only: below), `cursor` |
 | `board-review-queue` | anyone, for themselves | | `queue`, `incomplete`, `hint` (with 2 or more requests) |
-| `board-status` | anyone | `task` (one family in full, with its `answers` and the task's `progress`); `open` (`true`: only tasks not done or cancelled and decisions not answered, what a worker in a new conversation of a continued team reads) | `store`, `tasks` (each with `progress_summary` and `history`), `workers` (`name`, `role`, `assigned`, `in_hand`, `reviewing`), `open_findings`, `recent`, `announcements`, `decisions`, `repeated_failures` (when there are any: below), `stale_doing`, `stale_counts` (below) |
+| `board-status` | anyone | `task` (one family in full, with its `answers` and the task's `progress`); `open` (`true`: only tasks not done or cancelled and decisions not answered, what a worker in a new conversation of a continued team reads) | `store`, `tasks` (each with `progress_summary` and `history`), `workers` (`name`, `role`, `assigned`, `in_hand`, `reviewing`), `open_findings`, `recent`, `announcements`, `hidden_announcements` (below), `decisions`, `repeated_failures` (when there are any: below), `stale_doing`, `stale_counts` (below) |
 | `board-pushable` | anyone | **`commit`**, **`upstream`** (the remote's commit) or **`remote`** (its name, for a new branch); `repo` (default: the current folder), `baseline` | `ok`, `repo`, `covered`, `uncovered` (`commit`, `short`, `subject`) |
 
 Notes on the inputs:
@@ -134,6 +134,16 @@ more, with the reason in `answer`; it is no option's label. A decision the user 
 in a pane) is recorded by pm in one call: `board-ask` with `answered` `{chosen, answer}`, one option or more.
 An `answer` that starts with `[pm 위임]` is a decision pm made itself (the pm part of AGENTS.md says which ones it
 may); the answer to a decision the user made never starts with it.
+
+**The user's own answer.** The user records an answer outside any worker, from control-tower or the user's shell:
+`my-team api board-answer --input '{"team_name":"<team>","by":"user","id":"<task or D#…>","chosen":"<label>","answer":"<the user's words>"}' --json`.
+It is `board-answer` with `answered_by` `user`, and the same rules: an answered decision, a task that no longer
+waits and a `chosen` that is no option's label are refused, and so is an `answer` that starts with `[pm 위임]`.
+`user` is no worker's name: a config or `add-worker` that names one `user` is refused, and a board whose roster
+still has one takes no answer as the user. A waiting task goes back to the state it waited from.
+The asker (a waiting task's `asked_by`, a decision's asker), the task's assignee and reviewer, and pm are told,
+with `user` as the notice's sender. Only `board-answer` takes `by` `user`, and only in a process without
+`MY_TEAM_WORKER`: a worker's process is refused (`forbidden`). pm does not record such an answer again.
 
 **Editing an open decision.** Talk about a decision changes its question, its options or what is recommended.
 `board-decision-edit` changes the decision in place, so its one entry says what is asked now:
@@ -265,6 +275,13 @@ releases a `held` one to the same assignee, add a `warning` to their result when
 - A worker who is no pm and has been neither the assignee nor the reviewer of a task may be there to
   take tasks, which the board cannot tell. That line then names it in place of `add a worker for it`: `give it
   to app (no task yet) if that worker is there to take tasks, or add a worker for it`.
+
+**Retiring announcements.** An announcement stays until a later one retires it by its head, the first thing in its
+`body`: `[접힘 <n>, …: <commit>]` says the worker instructions hold announcements `<n>` since `<commit>`, and retires
+itself too; `[대체 <n>, …]` replaces them and stays. A head names earlier announcements only, and text in brackets
+elsewhere in a body is no head. `board-inbox` and `board-status` leave retired announcements out of `announcements`;
+`board-inbox` still moves its cursor past them, and `board-status` lists them in `hidden_announcements`, each with
+`hidden_by`, the announcement that retired it.
 
 **Input warnings.** Some commands judge the input and let it through. The result then carries `warnings`, a
 list of lines (left out when empty); without `--json` each line is also printed on stderr as

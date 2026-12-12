@@ -352,3 +352,18 @@ test('AGENTS.md keeps a line that says when to read the reviewer\'s and pm\'s gu
         assert.doesNotMatch(text, /board-verdict|board-review-queue|board-answer|goal-order|in_hand/, 'the guides carry those');
     }
 });
+
+test('T166: pm is told how a new announcement retires earlier ones by its head', () => {
+    const board = { board: { store: 'sqlite' } };
+    for (const pm of [overlay('pm', 'orchestrator', board), overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('solo', null, board)]) {
+        assert.match(pm, /`board-announce`[^\n]*\[접힘 <n>, …: <commit>\][^\n]*\[대체 <n>, …\][^\n]*hidden_announcements/);
+    }
+    assert.doesNotMatch(overlay('dev', 'worker', board), /\[접힘/);
+});
+
+test('T173: pm is told an answer the user recorded in the app is not recorded again', () => {
+    const board = { board: { store: 'sqlite' } };
+    for (const pm of [overlay('pm', 'orchestrator', board), overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('solo', null, board)]) {
+        assert.match(pm, /answered_by` `user`[^\n]*the user recorded it[^\n]*do not record it again/);
+    }
+});

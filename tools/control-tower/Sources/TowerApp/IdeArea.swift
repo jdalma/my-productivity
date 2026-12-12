@@ -139,6 +139,12 @@ final class IdeState {
         }
     }
 
+    /// A tab picked: its file shows, and the tree's next click on another file is no repeat.
+    func showTab(_ path: String) {
+        repeats.note(path)
+        Task { await session?.open(path) }
+    }
+
     /// The search panel in the tree's place (T39): what it looks for; nil while the tree shows.
     var searching: SearchMode? {
         didSet {
@@ -163,6 +169,7 @@ final class IdeState {
         log(.searchResultPicked)
         opened()
         if line == nil { searching = nil }
+        repeats.note(session.root + "/" + path)
         await session.open(session.root + "/" + path, line: line)
         await sendMarkers()
     }
@@ -268,7 +275,7 @@ struct IdeArea: View {
             Divider()
             // buffers (I7): the open files once there are two, and the shown file's banner
             if state.buffers.tabs.count > 1 {
-                IdeTabs(buffers: state.buffers, written: state.session.map { Set($0.writes.last.keys) } ?? []) { path in Task { await state.session?.open(path) } }
+                IdeTabs(buffers: state.buffers, written: state.session.map { Set($0.writes.last.keys) } ?? []) { state.showTab($0) }
                 Divider()
             }
             if let banner = state.buffers.banner {
@@ -515,4 +522,7 @@ struct RepeatGuard {
         last = (key, now)
         return true
     }
+
+    /// `key` opened another way: what `allows` compares the next ask with.
+    mutating func note(_ key: String, at now: Date = Date()) { last = (key, now) }
 }

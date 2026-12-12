@@ -53,6 +53,17 @@ import TowerCore
     #expect(asked == [true, false, true, true])
 }
 
+/// A file opened another way (a tab, the search panel) in between: the tree's next click on the first file is no
+/// repeat of the earlier one.
+@Test func aFileOpenedAnotherWayInBetweenLetsTheTreeOpenTheFirstAgain() {
+    var g = RepeatGuard(window: 0.5)
+    let t = Date(timeIntervalSince1970: 100)
+    let first = g.allows("a.swift", at: t)
+    g.note("b.swift", at: t.addingTimeInterval(0.1))
+    let again = g.allows("a.swift", at: t.addingTimeInterval(0.2))
+    #expect([first, again] == [true, true])
+}
+
 /// A terminal asked for the keyboard before it was in its window takes it on arriving, unless the user put the keys
 /// in a text field or the editor meanwhile.
 @MainActor @Test func aLateTerminalLeavesTheKeyboardInAFieldTheUserChose() {

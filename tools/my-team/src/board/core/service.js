@@ -156,6 +156,11 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
         if (!reviewer) return `no reviewer: pm judges ${id}; name a worker other than pm`;
         return pms().includes(reviewer) ? `reviewer ${reviewer} is the team's pm, who also plans the work; name a worker other than pm` : null;
     };
+    /** A root task added with the ticket of a done root task: work on it again is usually a derived task. */
+    const sameTicketWarning = (tasks, ticketPath) => {
+        const done = tasks.filter((t) => !t.parent_id && t.state === 'done' && t.ticket_path === ticketPath).map((t) => t.id);
+        return done.length > 0 && `${done.join(', ')} (done) has the same ticket: a follow-up of it takes "parent":"${done[0]}"`;
+    };
     /** Open decisions `name` asked: board-ask's open ones and the tasks waiting on a board-wait. */
     const openAsked = async (name) => (await store.list('decision', {})).filter((d) => d.state === 'open' && d.created_by === name).length
         + (await store.list('task', {})).filter((t) => t.state === 'waiting' && t.waiting?.asked_by === name).length;
@@ -303,7 +308,8 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
                 changes: { creates: [{ kind: 'task', row }], updates, log: [log('add', 'task', id, { state_to: state })] },
                 notify: [assignee],
                 warning: assignee && loadWarning([...tasks, row], team(), assignee),
-                warnings: [reviewerWarning(reviewer, id), row.ticket_path && pathWarning('ticket', row.ticket_path, fileExists, docsDir)],
+                warnings: [reviewerWarning(reviewer, id), row.ticket_path && pathWarning('ticket', row.ticket_path, fileExists, docsDir),
+                    !parent && row.ticket_path && sameTicketWarning(tasks, row.ticket_path)],
                 result: () => ({ task: { ...row, version: 1 } }),
             };
         }),
@@ -537,6 +543,8 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
                 toldOutside.push(t.assignee, ...judgesOf(t));
             }
             const fixed = closing.map((f) => f.id);
+            const named = new Set(closes);
+            const leftOpen = (await familyFindings(fam)).filter((f) => f.state === 'open' && !named.has(f.id)).map((f) => f.id);
             const row = {
                 id, task_id: task.id, repo, commit, base_commit: base, commits, check_cmd: check.cmd, check_result: check.result,
                 focus, closes, report_path: report, review_report_path: reviewReport, deployed: input.deployed ?? null,
@@ -548,7 +556,8 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
                 changes: { creates: [{ kind: 'landing', row }], updates, log: [log('land', 'landing', id, { ...states, detail: { task: task.id, superseded: previous?.id ?? null } })] },
                 // the judge only: pm hears of a reviewed task at its verdict (R70 L2); and the families it fixes for
                 notify: [...judgesOf(task), ...toldOutside],
-                warnings: [pathWarning('report', report, fileExists, docsDir), unnamedWarning(checkData, 'check')],
+                warnings: [pathWarning('report', report, fileExists, docsDir), unnamedWarning(checkData, 'check'),
+                    leftOpen.length && `open findings of ${fam.root.id}'s family not in closes: ${leftOpen.join(', ')}. Name the ones this work fixed; the rest stay open`],
                 result: () => ({ task: { ...task, state }, landing: { ...row, superseded_by: null, version: 1 }, fixed }),
             };
         }),

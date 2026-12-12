@@ -277,7 +277,8 @@ other input for its form and many boards already hold relative paths.
 | `board-add`, `board-assign` that changes the reviewer | `reviewer` is missing, so pm judges, or is a pm. A team that declares no roles is exempt: every worker is pm there |
 | `board-ask`, `board-wait` | `question` is over 120 characters, `context` is over 1000, or the asker then has more than 3 open decisions (its `board-ask` decisions in `open`, plus its `board-wait` tasks in `waiting`). The line tells the asker to keep them all on the board, and when raising them with the user to lead with the one that blocks work and present them one at a time, as the worker protocol says |
 | `board-add`, `board-edit` (with `ticket`) | the `ticket` is text and not a path, is not absolute, does not exist, or is outside the team's `tickets/` |
-| `board-land` | the `report` is text and not a path, is not absolute, does not exist, or is outside the team's `reports/` and `analysis/`; `check.counts` says tests failed and `check.failures` names none |
+| `board-add` (with `ticket`, without `parent`) | a done root task has the same `ticket`: the line names it and the `"parent"` that derives the new task from it |
+| `board-land` | the `report` is text and not a path, is not absolute, does not exist, or is outside the team's `reports/` and `analysis/`; `check.counts` says tests failed and `check.failures` names none; an open finding of the task's family is not in `closes` (the line names each) |
 | `board-verdict` | the `report` is text and not a path, is not absolute, does not exist, or is outside the team's `reviews/`; the rerun has failures the landing did not name; `rerun.counts` says tests failed and `rerun.failures` names none; `rerun.result` is one word (`pass`, `ok`: no space and no digit) and the rerun gives no `counts` |
 
 - The bounds come from the boards of 6 teams (87 briefs): the question's p95 is 120 characters and its maximum 139;

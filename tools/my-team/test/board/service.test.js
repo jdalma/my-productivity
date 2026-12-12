@@ -1501,3 +1501,31 @@ both('T158: a reason given for an earlier state is not shown once an approve fix
     const shown = (await status(b.store, ROSTER, { task: 'T1' })).findings[0];
     assert.deepEqual([shown.state, shown.reason], ['fixed', null]);
 });
+
+both('T160: a land that leaves an open finding of its family out of closes warns and goes through', async (setup) => {
+    const b = await setup();
+    await taskIn(b, 'changes');                       // R1 M1 open on T1
+    await b.as('pm').add({ id: 'T1a', parent: 'T1', title: 'more', assignee: 'app', reviewer: 'rv', base: BASE });
+    await b.as('app').take({ id: 'T1a' });
+    const l = await b.as('app').land(land('T1a', H('3')));
+    assert.equal(l.task.state, 'review');
+    assert.ok(l.warnings.some((w) => /R1 M1/.test(w) && /closes/.test(w)), JSON.stringify(l.warnings));
+    await b.as('core').take({ id: 'T1' });
+    const named = await b.as('core').land(land('T1', H('2'), { closes: ['R1 M1'] }));
+    assert.ok(!(named.warnings ?? []).some((w) => /closes/.test(w)), 'nothing left out, no warning');
+});
+
+both('T160: adding a root task with the ticket of a done root task warns to derive it with parent', async (setup) => {
+    const b = await setup();
+    await b.as('pm').add({ id: 'T1', title: 't', ticket: '/t/T1.md', assignee: 'core', reviewer: 'rv', base: BASE });
+    await b.as('core').take({ id: 'T1' });
+    await b.as('core').land(land('T1', H('1')));
+    await b.as('rv').verdict(judge('T1#1', H('1'), 'approve'));
+    const again = await b.as('pm').add({ id: 'T2', title: 'again', ticket: '/t/T1.md', assignee: 'core', reviewer: 'rv' });
+    assert.ok(again.task, 'added all the same');
+    assert.ok(again.warnings.some((w) => /T1/.test(w) && /"parent":"T1"/.test(w)), JSON.stringify(again.warnings));
+    const derived = await b.as('pm').add({ title: 'again', ticket: '/t/T1.md', parent: 'T1', assignee: 'core', reviewer: 'rv' });
+    assert.equal(derived.warnings, undefined, 'derived with parent: no warning');
+    const other = await b.as('pm').add({ id: 'T3', title: 'o', ticket: '/t/T3.md', assignee: 'core', reviewer: 'rv' });
+    assert.equal(other.warnings, undefined);
+});

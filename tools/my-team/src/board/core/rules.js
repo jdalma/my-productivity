@@ -127,7 +127,7 @@ export function move(name, task) {
 /** Finding transitions through board-finding: [from states, to states, who]. */
 export const FINDING_MOVES = [
     { from: ['open', 'fixed'], to: SETTLED, who: 'pm' },
-    // a backlog finding of a finished family, judged a limit or already fixed off the board (T158)
+    // a backlog finding of a finished family, judged a limit or already fixed off the board
     { from: ['backlog'], to: ['accepted-limit', 'rejected'], who: 'pm' },
     // a fix an approved landing made, recorded after the fact (T87): board-finding with `landing`
     { from: FIXABLE, to: ['fixed'], who: 'pm' },

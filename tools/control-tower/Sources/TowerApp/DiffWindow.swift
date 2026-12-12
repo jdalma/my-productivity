@@ -266,6 +266,8 @@ struct TreeNodeRow: View {
             }
             .scaledFont(.caption1, design: .monospaced)
             .help(node.path)
+            // the whole line, the space between the name and the marks too
+            .contentShape(.rect)
             .simultaneousGesture(TapGesture().onEnded { treeClick?(line) })
             .tag(line)
         }

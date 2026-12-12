@@ -65,9 +65,9 @@ struct BoardView: View {
         .onChange(of: filter) { historyLimit = historyPageSize }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
-                Button("뒤로", systemImage: "chevron.backward") { nav.back() }
+                Button("뒤로", systemImage: "chevron.backward") { back() }
                     .disabled(!nav.canGoBack).help("뒤로 (⌘[)")
-                Button("앞으로", systemImage: "chevron.forward") { nav.forward() }
+                Button("앞으로", systemImage: "chevron.forward") { forward() }
                     .disabled(!nav.canGoForward).help("앞으로 (⌘])")
             }
             ToolbarItem {
@@ -87,8 +87,8 @@ struct BoardView: View {
         }
         .focusedSceneValue(\.windowNavigation, WindowNavigation(
             // nil where there is nowhere to go, so the menu items are off as the toolbar's are (R3 L1)
-            back: WindowNavigation.step(nav.canGoBack) { nav.back() },
-            forward: WindowNavigation.step(nav.canGoForward) { nav.forward() },
+            back: WindowNavigation.step(nav.canGoBack) { back() },
+            forward: WindowNavigation.step(nav.canGoForward) { forward() },
             search: { searchFocus += 1 },
             quickOpen: ide.canSearch ? { ide.search(.files) } : nil,
             findInFiles: ide.canSearch ? { ide.search(.text) } : nil,
@@ -161,6 +161,17 @@ struct BoardView: View {
         // screen would take it as new
         keyboardScreen = nil
         nav.go(screen)
+    }
+
+    // back and forward drop the keyboard's request as `pick` does: it was for the visit that made it
+    private func back() {
+        keyboardScreen = nil
+        nav.back()
+    }
+
+    private func forward() {
+        keyboardScreen = nil
+        nav.forward()
     }
 
     /// `screen`'s terminal takes the keyboard once it shows: the user types into it without a click. Nothing on a

@@ -181,6 +181,8 @@ private func answer(_ status: Int32, _ stderr: String = "") -> ([String]) throws
 @Test func tmuxThatDoesNotAnswerIsNotAServerWithNoPanes() {
     #expect(listPanes(tmux: ["tmux"], run: answer(1, "no server running on /tmp/x")) == [])
     #expect(listPanes(tmux: ["tmux"], run: answer(1, "error connecting to /tmp/x (No such file or directory)")) == [])
+    // the server is up with no session left (R154 S1): the last team went, as my-team's team-liveness.js reads it
+    #expect(listPanes(tmux: ["tmux"], run: answer(1, "no current target")) == [])
     #expect(listPanes(tmux: ["tmux"], run: { _ in throw CommandError(description: "tmux: not found") }) == [])
     #expect(listPanes(tmux: ["tmux"], run: answer(SIGTERM)) == nil, "killed by its 2 s timeout")
     #expect(listPanes(tmux: ["tmux"], run: answer(1, "server exited unexpectedly")) == nil)

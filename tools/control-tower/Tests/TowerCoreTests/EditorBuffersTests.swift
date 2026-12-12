@@ -208,4 +208,7 @@ private func opened(dirty: Bool = false) -> EditorBuffers {
     b.saveFailed("/w/c.swift", "x")
     b.saved("/w/c.swift", hash: "c2")
     #expect(b.files["/w/c.swift"]?.saveProblem == nil)
+    b.saveFailed("/w/c.swift", "x")
+    b.conflict("/w/c.swift", diskHash: "d")
+    #expect(b.files["/w/c.swift"]?.saveProblem == nil, "one banner: the conflict's")
 }

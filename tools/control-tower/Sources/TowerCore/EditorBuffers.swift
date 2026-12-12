@@ -172,7 +172,8 @@ public struct EditorBuffers: Equatable, Sendable {
     /// A save found other bytes on the disk than the buffer started from, and wrote nothing.
     public mutating func conflict(_ path: String, diskHash: String) {
         guard var f = files[path] else { return }
-        (f.dirty, f.disk, f.kept) = (true, .changed(hash: diskHash), false)
+        // the conflict banner takes the failed save's place
+        (f.dirty, f.disk, f.kept, f.saveProblem) = (true, .changed(hash: diskHash), false, nil)
         files[path] = f
     }
 

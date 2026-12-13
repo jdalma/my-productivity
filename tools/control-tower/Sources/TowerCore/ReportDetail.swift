@@ -178,9 +178,14 @@ public func ticketDetailInput(task: String, ticketPath: String, goals: TicketGoa
         for p in goals.paths {
             if case .read(let t) = readPage(p, what: "목표") { input.goals.append(t) } else { input.missing.append("목표 파일을 읽지 못하고 썼다: \(p)") }
         }
-        let named = "\\b" + NSRegularExpression.escapedPattern(for: task) + "\\b"
+        // not \b: a particle follows the id with no space (`T9는`), and Hangul is a word character
+        let named = "(?<![A-Za-z0-9])" + NSRegularExpression.escapedPattern(for: task) + "(?![0-9])"
         for p in goals.unordered {
-            if case .read(let t) = readPage(p, what: "목표"), t.range(of: named, options: .regularExpression) != nil { input.goals.append(t) }
+            guard case .read(let t) = readPage(p, what: "목표") else {
+                input.missing.append("목표 파일을 읽지 못하고 썼다: \(p)")
+                continue
+            }
+            if t.range(of: named, options: .regularExpression) != nil { input.goals.append(t) }
         }
         return .success(input)
     }

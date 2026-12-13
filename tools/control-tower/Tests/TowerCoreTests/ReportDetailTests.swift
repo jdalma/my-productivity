@@ -250,9 +250,12 @@ private func goalOrder(_ path: String, waves: String) throws -> GoalOrder {
     let dir = try folder()
     try put("# T9 티켓", dir + "/T9.md")
     try put("# G3\n- T9 캐시", dir + "/G3.md")
-    try put("# G4\n- T90, T19", dir + "/G4.md")
-    let input = try ticketDetailInput(task: "T9", ticketPath: dir + "/T9.md", goals: TicketGoals(unordered: [dir + "/G3.md", dir + "/G4.md", dir + "/none.md"])).get()
-    #expect(input == TicketDetailInput(ticket: "# T9 티켓", goals: ["# G3\n- T9 캐시"]))
+    try put("# G4\n- T90, T19, AT9", dir + "/G4.md")
+    try put("# G5\nT9는 캐시를 고친다", dir + "/G5.md")
+    let input = try ticketDetailInput(task: "T9", ticketPath: dir + "/T9.md",
+                                      goals: TicketGoals(unordered: [dir + "/G3.md", dir + "/G4.md", dir + "/G5.md", dir + "/none.md"])).get()
+    #expect(input == TicketDetailInput(ticket: "# T9 티켓", goals: ["# G3\n- T9 캐시", "# G5\nT9는 캐시를 고친다"],
+                                       missing: ["목표 파일을 읽지 못하고 썼다: \(dir)/none.md"]))
 }
 
 @Test func aTicketWrittenWithoutTheGoalsOrderSaysSoAndIsWrittenAgainOnceTheOrderIsRead() throws {

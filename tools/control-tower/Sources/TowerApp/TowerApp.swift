@@ -245,8 +245,6 @@ struct TowerCommands: Commands {
             .disabled(arrange == nil)
             Divider()
         }
-        // an editor or a pane terminal keeps its own keys (KeyRouting.swift); WebKit offers them to the page first,
-        // and these items stand aside for one the page left
         // the terminal's own size beside the board's ⌘+/⌘-/⌘0; its font and colors in Settings › 터미널
         CommandMenu("터미널") {
             let size = TerminalFontSize(stored: terminalSize)
@@ -264,6 +262,8 @@ struct TowerCommands: Commands {
             }
             .keyboardShortcut(Shortcut.terminalSettings)
         }
+        // an editor or a pane terminal keeps its own keys (KeyRouting.swift); WebKit offers them to the page first,
+        // and these items stand aside for one the page left
         CommandMenu("이동") {
             // the sidebar's teams and single terminals, skipping a team's workers
             ForEach(1...9, id: \.self) { n in

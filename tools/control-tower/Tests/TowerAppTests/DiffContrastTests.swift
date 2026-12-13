@@ -190,6 +190,15 @@ func secondaryTextReadsOnASelectedRow(_ name: NSAppearance.Name) {
     #expect(SecondaryText.color(.standard) == TaskColor.secondaryText)
 }
 
+/// R118a L2: the secondary text on the selected row of a window without the keyboard, whose selection is not the
+/// accent and whose prominence stays standard.
+@Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
+func secondaryTextReadsOnASelectedRowOfAWindowWithoutTheKeyboard(_ name: NSAppearance.Name) {
+    let selection = resolve(Color(nsColor: .unemphasizedSelectedContentBackgroundColor), name)
+    let c = contrast(over(resolve(SecondaryText.color(.standard), name), selection), selection)
+    #expect(c >= 4.5, "\(name.rawValue): \(c)")
+}
+
 /// T127: each theme with a ground of its own, its text and ANSI colors 1-15 on its background.
 @Test(arguments: TerminalTheme.allCases.filter { $0.ground != nil })
 func everyTerminalThemeReadsAtFourPointFive(_ theme: TerminalTheme) {

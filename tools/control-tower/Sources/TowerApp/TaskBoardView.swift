@@ -19,7 +19,8 @@ enum TaskColor {
     /// (`#37393a` in a dark capture) is lighter than the window and `gray` would read under 4.5:1.
     static let sidebarGray = pair(0x59636eff, 0xb7bdc4ff)
     /// The app's secondary text in place of `.secondary`, which reads 3.95:1 in light and looks dim in dark (D#79).
-    static let secondaryText = pair(0x59636eff, 0xc8c8c8ff)
+    /// The light one is darker than `gray`, to read 4.5:1 on the selected row of a window without the keyboard too.
+    static let secondaryText = pair(0x57606aff, 0xc8c8c8ff)
     /// The user's decisions (T116): a hue no other state or group uses.
     static let pink = pair(0x99286eff, 0xff9bceff)
     /// The word on a filled red tag: white on the light red, near black on the dark one.

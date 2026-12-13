@@ -19,7 +19,8 @@ enum TaskColor {
     /// (`#37393a` in a dark capture) is lighter than the window and `gray` would read under 4.5:1.
     static let sidebarGray = pair(0x59636eff, 0xb7bdc4ff)
     /// The app's secondary text in place of `.secondary`, which reads 3.95:1 in light and looks dim in dark (D#79).
-    static let secondaryText = pair(0x59636eff, 0xc8c8c8ff)
+    /// The light one is darker than `gray`, to read 4.5:1 on the selected row of a window without the keyboard too.
+    static let secondaryText = pair(0x57606aff, 0xc8c8c8ff)
     /// The user's decisions (T116): a hue no other state or group uses.
     static let pink = pair(0x99286eff, 0xff9bceff)
     /// The word on a filled red tag: white on the light red, near black on the dark one.
@@ -694,7 +695,9 @@ struct TaskBoardView: View {
         if let page = shownPage {
             DocumentPageView(title: page.title, path: page.path, folder: page.folder) { shownPage = nil }
         } else if let decision {
+            // its own view for each decision: a choice and words made for one never go with another's answer (R161 S2)
             DecisionDetailView(decision: decision, tasks: s.tasks, team: team, now: now, pick: pick)
+                .id(decision.id)
         } else if let line {
             let shownFamily = family?.ref == TaskRef(team: team, task: line.task.id) ? family : nil
             // the board window has an editor for a worker in a tmux pane: links open there, else they stay text (D#17)
@@ -704,6 +707,7 @@ struct TaskBoardView: View {
                            decisions: decisions(of: line.task.id, in: s), listsDecisions: s.decisions != nil,
                            now: now, workerRow: workerRow, pick: pick, select: select, reload: reload,
                            goalLinks: goalLinks(of: line.task.id, in: goals),
+                           ticketGoals: ticketGoals(of: line.task.id, in: goalOrder),
                            boardTasks: Dictionary(s.tasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }),
                            showInOrder: { showInOrder(OrderScroll(task: line.task.id, goal: $0)) })
                 .environment(\.openTargetInIde, row.map { row in
@@ -827,7 +831,7 @@ struct TaskBoardView: View {
         let row = workerRow(w.name)
         let counts = [w.assigned > 0 ? "담당 \(w.assigned)" : nil, w.reviewing > 0 ? "리뷰 \(w.reviewing)" : nil].compactMap { $0 }
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if let row { StatusIconView(badge: row.badge, style: .callout) }
+            if let row { StatusIconView(badge: row.badge, style: .callout, drawn: row.drawnIcon != nil) }
             Text(w.name).scaledFont(.body, weight: .semibold)
             Text(counts.isEmpty ? "일 없음" : counts.joined(separator: " · ")).scaledFont(.callout).foregroundStyle(.secondaryText)
             Spacer(minLength: 8)

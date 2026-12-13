@@ -202,6 +202,8 @@ final class ChangesState {
         let next = await Task.detached { read(workspace, pins) }.value
         // Reloaded every board refresh (5 s); assigning an unchanged diff would redraw every unfolded line.
         if !Task.isCancelled { accept(next) }
+        // the tree's own task runs once per diff: a list that failed is read again here, at each refresh
+        if fullTreeFailed { await loadFullTree() }
     }
 
     var treeMode = TreeMode.changed
@@ -228,7 +230,7 @@ final class ChangesState {
         guard !Task.isCancelled, fetched == f else { return }
         if let built { fullTree = built }
         fullTreeFailed = built == nil
-        fullTreeFrom = f
+        fullTreeFrom = built == nil ? nil : f
     }
 
     /// A file picked in the tree: a changed one shows in the diff, another one in the file view. A folder shows nothing.

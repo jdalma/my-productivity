@@ -718,7 +718,7 @@ private func liveRow(_ badge: RowBadge) -> LiveRow {
 
 @Test func aTeamLineSpellsEveryNumberInWordsForVoiceOver() {
     let rows = [liveRow(.working), liveRow(.working), liveRow(.permission(minutes: 1)), liveRow(.done(minutesAgo: 4))]
-    #expect(teamLineLabel(line(rows, board: true, decisions: 3)) == "t, 워커 4, 내 차례 2, 결정 대기 3, 권한 요청 1, 완료 1, 작업 중 2")
+    #expect(teamLineLabel(line(rows, board: true, decisions: 3)) == "t, 워커 4, 내 차례 2, 사용자 결정 3, 권한 요청 1, 완료 1, 작업 중 2")
     #expect(teamLineLabel(line([liveRow(.idle(minutes: 1))])) == "t, 워커 1")
     #expect(teamLineLabel(line([])) == "t, 워커 0")
     // the label takes no density: the last steps drop the workers and the working count from the line, not from it
@@ -901,7 +901,7 @@ private func teamHistory(_ id: String, team: String?, worker: String, at: String
     #expect(sections[2].lines.map(\.target).contains(.terminal(handle: "pid:9")), "the same session below goes to its terminal")
     #expect(mine[0].title == "\(model(board).queue[0].title) · 답 기다림 20분 · Claude")
     #expect(mine[1].title.hasSuffix(" · 답 기다림 5분 · t"))
-    #expect(mine.allSatisfy { $0.symbol == "hand.raised.fill" })
+    #expect(mine.map(\.symbol) == ["hand.raised.fill", nil], "a single session waits for the user; the worker's turn only ended (T200, T203)")
 
     #expect(sections[1].lines == [MenuItemLine(title: "t · 내 차례 1", symbol: "macwindow", target: .board(.live("pane:t:%2#1")))])
     #expect(sections[3].lines.map(\.symbol) == ["ellipsis.circle"])
@@ -1067,8 +1067,39 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
         session("pane:x:%9", agent: .codex, cwd: "/Users/me/codex-proj"),
         session("pane:s:%8", cwd: "/Users/me/solo"),
     ])
-    #expect(topLevelLines(model(board)) == [.team("t1"), .team("t2"), .live("pane:s:%8#1"), .live("pane:x:%9#1")])
-    #expect(topLevelLines(model(board, query: "solo")) == [.live("pane:s:%8#1")])
+    #expect(numberedLines(model(board)).map(\.id) == [.team("t1"), .team("t2"), .live("pane:s:%8#1"), .live("pane:x:%9#1")])
+    #expect(numberedLines(model(board, query: "solo")).map(\.id) == [.live("pane:s:%8#1")])
+}
+
+/// A team's line is a list header, which the list's own arrow keys skip and leave with nothing picked: from there
+/// the list would go to its last line on ↑ and its first on ↓. The arrows step through the lines as they show.
+@Test func theArrowKeysStepOverTheTeamsLinesInTheOrderShown() throws {
+    let board = Board(at: at, teams: [
+        team("t1", [worker("a", session: session("pane:t1:%1")), worker("b", session: session("pane:t1:%2"))]),
+        team("t2", [worker("c", session: session("pane:t2:%3"))]),
+    ], loose: [session("pane:s:%8", cwd: "/Users/me/solo")])
+    let m = model(board)
+    let (a, b, c) = (try #require(m.teams[0].rows.first?.id), try #require(m.teams[0].rows.last?.id), try #require(m.teams[1].rows.first?.id))
+    let solo = RowID.live("pane:s:%8#1")
+    func step(_ up: Bool, _ from: RowID?, folded: Set<String> = []) -> TeamArrowStep {
+        teamArrowStep(up: up, selection: from, model: m, expanded: { !folded.contains($0) })
+    }
+    #expect(step(true, .team("t1")) == .to(.dashboard))
+    #expect(step(true, .team("t2")) == .to(b), "the team above's last worker")
+    #expect(step(true, .team("t2"), folded: ["t1"]) == .to(.team("t1")))
+    #expect(step(true, c) == .to(.team("t2")))
+    #expect(step(false, .team("t1")) == .to(a))
+    #expect(step(false, .team("t1"), folded: ["t1"]) == .to(.team("t2")))
+    #expect(step(false, .team("t2"), folded: ["t2"]) == .to(solo))
+    #expect(step(false, b) == .to(.team("t2")), "not past the next team's line to its worker")
+    #expect(step(false, .dashboard) == .to(.team("t1")))
+    #expect(step(true, solo, folded: ["t2"]) == .to(.team("t2")))
+    // between two lines of the list itself, the list's keys
+    #expect(step(false, a) == .list && step(true, b) == .list && step(true, solo) == .list && step(false, solo) == .list)
+    #expect(step(true, .dashboard) == .list && step(false, nil) == .list)
+    // the last team's line, folded, with no line under it: its screen is not picked again, which would undo a zoom
+    let teamsOnly = model(Board(at: at, teams: board.teams, loose: []))
+    #expect(teamArrowStep(up: false, selection: .team("t2"), model: teamsOnly, expanded: { $0 != "t2" }) == .stay)
 }
 
 /// The user's request: a team's line counts no worker waiting for an answer; each worker's line still shows ✋, and
@@ -1091,3 +1122,46 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     #expect(goneReason(.team("lab"), starting: ["lab"]) == "팀 lab을(를) 띄우는 중입니다. 뜨면 여기에 터미널이 보입니다.")
     #expect(goneReason(.team("lab"), starting: []) == "팀 lab이(가) 더 이상 실행 중이 아닙니다.")
 }
+
+/// T200: the hand is for a worker the user owes an answer on the team's board (it asked an open decision, or its task
+/// stopped for one). A worker's turn that only ended, and a session that rests, draw no icon; working, a permission
+/// prompt and done draw theirs. A session outside any team has the hand whenever its turn ended (T203). The state,
+/// its words and the counts stay.
+@Test func theHandIsOnlyForAWorkerTheUserOwesAnAnswer() throws {
+    func waits(_ name: String, _ pane: String) -> Worker { worker(name, session: session("pane:t:\(pane)", myTurn: true)) }
+    let board = Board(at: at, teams: [
+        team("t", [waits("asker", "%1"), waits("stopped", "%2"), waits("rested", "%3"),
+                   worker("busy", session: session("pane:t:%4", status: .busy)),
+                   worker("idle", session: session("pane:t:%5"))]),
+    ], loose: [session("pid:9", myTurn: true)])
+    let d = JSONDecoder()
+    d.keyDecodingStrategy = .convertFromSnakeCase
+    let status = try d.decode(TaskBoardStatus.self, from: Data(#"""
+        {"tasks":[{"id":"T1","title":"t","state":"waiting","assignee":"stopped","priority":1},
+                  {"id":"T2","title":"t","state":"doing","assignee":"busy","priority":1}],
+         "workers":[],"open_findings":[],"recent":[],"announcements":[],
+         "decisions":[{"id":"D#1","task_id":null,"tasks":["T2"],"state":"open","question":"q","asked_by":"asker","asked_at":"2026-11-02T09:50:00.000Z"},
+                      {"id":"T1:1","task_id":"T1","tasks":["T1"],"state":"open","question":"q","asked_by":"pm","asked_at":"2026-11-02T09:50:00.000Z"},
+                      {"id":"D#2","task_id":null,"tasks":[],"state":"answered","question":"q","asked_by":"rested","asked_at":"2026-11-02T09:50:00.000Z"}]}
+        """#.utf8))
+    #expect(workersAwaitingUser(status) == ["asker", "stopped", "pm"])
+
+    let with = sidebarModel(board: board, history: [], query: "", filter: .claude, historyLimit: 0, home: "/Users/me", taskBoards: ["t": status])
+    let icons = Dictionary(uniqueKeysWithValues: with.liveRows.map { ($0.title, $0.drawnIcon) })
+    #expect(icons["asker"] == .waiting && icons["stopped"] == .waiting)
+    #expect(icons["rested"] == .some(nil) && icons["idle"] == .some(nil))
+    #expect(icons["busy"] == .spinner)
+    #expect(with.liveRows.last?.drawnIcon == .waiting, "a single session has no board to ask on: its turn ended, it waits for the user")
+    // the states and the counts are the same with and without the board
+    let without = model(board)
+    #expect(with.liveRows.map(\.badge) == without.liveRows.map(\.badge))
+    #expect(with.teams.map(\.myTurn) == without.teams.map(\.myTurn) && with.queue.map(\.id) == without.queue.map(\.id))
+    #expect(without.teams.flatMap(\.rows).allSatisfy { $0.drawnIcon != .waiting }, "no board read: no worker has the hand")
+
+    let lines = menuSections(menuModel(board, history: [], home: "/Users/me", taskBoards: ["t": status])).flatMap(\.lines)
+    #expect(lines.first { $0.title.hasPrefix("asker") }?.symbol == "hand.raised.fill")
+    #expect(lines.first { $0.title.hasPrefix("rested") }?.symbol == .some(nil))
+
+    #expect(liveRow(.permission(minutes: nil)).drawnIcon == .alert && liveRow(.done(minutesAgo: nil)).drawnIcon == .check)
+}
+

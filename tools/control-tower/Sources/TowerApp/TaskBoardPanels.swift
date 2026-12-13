@@ -168,7 +168,7 @@ func foldedSummary(_ p: TaskPanel, lines: [TaskLine], decisions: [BoardDecision]
         let waits = lines.filter { !$0.decisions.isEmpty }.count
         let top = lines.flatMap(\.severities).min { (severityRanks[$0.severity] ?? 3) < (severityRanks[$1.severity] ?? 3) }?.severity
         let topCount = top.map { s in lines.flatMap(\.severities).filter { $0.severity == s }.map(\.count).reduce(0, +) }
-        return [waits > 0 ? "결정 대기 \(waits)" : nil, top.flatMap { s in topCount.map { severityCount(s, $0) } },
+        return [waits > 0 ? "결정 묻는 작업 \(waits)" : nil, top.flatMap { s in topCount.map { severityCount(s, $0) } },
                 nearly > 0 ? "제출 직전 \(nearly)" : nil].compactMap { $0 }
     case .review, .waiting: return [longest].compactMap { $0 }
     case .done: return pm > 0 ? ["pm 정리 \(pm)"] : []

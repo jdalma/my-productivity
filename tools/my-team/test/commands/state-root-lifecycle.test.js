@@ -263,18 +263,25 @@ test('--continue keeps mail (undelivered too), work files and events as they are
     }
 });
 
+/** A board.db under `stateRoot` at the schema before this one; returns its path. */
+async function boardOneSchemaBehind(stateRoot) {
+    const file = join(stateRoot, 'board.db');
+    const store = createSqliteStore(file);
+    await store.open();
+    await store.close();
+    const raw = new sqlite.DatabaseSync(file);
+    raw.exec(`ALTER TABLE landings DROP COLUMN "check_detail"; ALTER TABLE landings DROP COLUMN "unverified"; ALTER TABLE verdicts DROP COLUMN "rerun_detail"; PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
+    raw.close();
+    return file;
+}
+
+const version = (f) => { const db = new sqlite.DatabaseSync(f); try { return db.prepare('PRAGMA user_version').get().user_version; } finally { db.close(); } };
+
 test('--continue migrates a board.db of an older schema, and leaves the copy beside it (T50 R51 M1)', needsSqlite, async () => {
     const { base, stateRoot } = makeStateRoot();
     try {
-        const file = join(stateRoot, 'board.db');
-        const store = createSqliteStore(file);
-        await store.open();
-        await store.close();
-        const raw = new sqlite.DatabaseSync(file);
-        raw.exec(`ALTER TABLE landings DROP COLUMN "check_detail"; ALTER TABLE landings DROP COLUMN "unverified"; ALTER TABLE verdicts DROP COLUMN "rerun_detail"; PRAGMA user_version = ${SCHEMA_VERSION - 1}`);
-        raw.close();
+        const file = await boardOneSchemaBehind(stateRoot);
         await prepareStateRoot(stateRoot, { keep: true });
-        const version = (f) => { const db = new sqlite.DatabaseSync(f); try { return db.prepare('PRAGMA user_version').get().user_version; } finally { db.close(); } };
         assert.equal(version(file), SCHEMA_VERSION, 'the restarted team writes to its board at once: no migration is left for a running team');
         assert.equal(version(`${file}.v${SCHEMA_VERSION - 1}.bak`), SCHEMA_VERSION - 1);
     } finally {
@@ -382,6 +389,28 @@ test('a new start is refused while the team of the same state_root runs, and its
         // stopped: only the host pane is left, so a dry run goes through
         const plan = await runStart({ config, dryRun: true }, { listPanes: async () => [live[0]] });
         assert.equal(plan.dryRun, true);
+    } finally {
+        out.restore();
+        delete process.env.MY_TEAM_STATE_ROOT_BASE;
+        delete process.env.MY_TEAM_STATE_ROOT;
+        rmSync(base, { recursive: true, force: true });
+    }
+});
+
+test('start --continue leaves an older board.db as it is while the team runs, and on --dry-run', needsSqlite, async () => {
+    const { base, stateRoot } = splitTeam();
+    const config = join(base, 'demo.json');
+    writeFileSync(config, JSON.stringify({ team_name: 'demo-team', state_root: stateRoot,
+        workers: [{ name: 'pm', agent_type: 'claude', cwd: tmpdir() }] }));
+    const live = [{ session: 'host', paneId: '%0', worker: '' }, { session: 'host', paneId: '%2', worker: 'dev' }];
+    const out = quiet();
+    try {
+        const file = await boardOneSchemaBehind(stateRoot);
+        await assert.rejects(runStart({ config, continue: true }, { listPanes: async () => live }), /already running/);
+        assert.equal(version(file), SCHEMA_VERSION - 1, 'a running team still writes to its board: it is not migrated under it');
+        await runStart({ config, continue: true, dryRun: true }, { listPanes: async () => [live[0]] });
+        assert.equal(version(file), SCHEMA_VERSION - 1, 'a dry run changes nothing');
+        assert.equal(existsSync(`${file}.v${SCHEMA_VERSION - 1}.bak`), false);
     } finally {
         out.restore();
         delete process.env.MY_TEAM_STATE_ROOT_BASE;

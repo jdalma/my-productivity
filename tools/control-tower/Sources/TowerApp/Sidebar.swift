@@ -84,6 +84,19 @@ struct LiveRow: Equatable {
     var badge: RowBadge
     /// The history entry that reads this session's transcript: source of its branch and resume command.
     var matched: HistorySession?
+    /// The user owes this worker an answer on its team's task board (`workersAwaitingUser`).
+    var asksUser = false
+
+    /// The icon the row draws. A worker whose turn only ended, or a session that rests, draws none: the hand is for a
+    /// worker the user owes an answer, and for a session outside any team, which waits for the user whenever its turn
+    /// ended and has no board to ask on. The states and their counts stay `badge`'s.
+    var drawnIcon: StatusIcon? {
+        switch badge {
+        case .waitingForUser: asksUser || worker == nil ? .waiting : nil
+        case .idle: nil
+        case .working, .permission, .done: badge.icon
+        }
+    }
 
     /// The folder shown after the title; nil when it would repeat the title.
     var shownFolder: String? { folder == title ? nil : folder }
@@ -336,11 +349,12 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
     var all: [LiveRow] = []
     var teams: [TeamGroup] = []
     for team in sortTeams(board.teams) {
+        let asking = taskBoards[team.name].map(workersAwaitingUser) ?? []
         let rows = screenOrdered(team.workers).compactMap { w -> LiveRow? in
             guard let badge = badge(displayState(w), at: board.at) else { return nil }
             return LiveRow(id: .live(w.session.rowID), session: w.session, worker: w, teamName: team.name,
                            title: w.cardName, folder: basename(w.session.cwd), path: abbreviate(w.session.cwd, home: home),
-                           badge: badge, matched: w.transcript.flatMap { byTranscript[$0] })
+                           badge: badge, matched: w.transcript.flatMap { byTranscript[$0] }, asksUser: asking.contains(w.workerName))
         }
         listed.formUnion(rows.compactMap(\.session.transcript))
         all += rows
@@ -390,26 +404,32 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
                         queue: queue)
 }
 
-/// The lines the number keys go to, as the sidebar shows them: each team's own line, then each single terminal.
-/// A team's workers are not among them.
-func topLevelLines(_ model: SidebarModel) -> [RowID] {
-    numberedLines(model).map(\.id)
-}
-
 /// The lines ⌘1 to ⌘9 go to, with the names the 이동 menu shows for them. Give it the whole sidebar, not a search's:
 /// a search would renumber the lines.
 func numberedLines(_ model: SidebarModel) -> [(id: RowID, title: String)] {
     model.teams.map { (RowID.team($0.name), $0.name) } + model.agents.flatMap { $0.rows.map { ($0.id, $0.title) } }
 }
 
-/// The arrow keys between a team's line, a list header the list's own keys skip, and its first worker: ↑ on that
-/// worker picks the team's line, ↓ on the team's line picks the worker when the team is unfolded. nil: the list's keys.
-func teamArrowStep(up: Bool, selection: RowID?, teams: [TeamGroup], expanded: (String) -> Bool) -> RowID? {
-    if up {
-        return teams.first { $0.rows.first?.id == selection && expanded($0.name) }.map { .team($0.name) }
-    }
-    guard case .team(let name) = selection, let team = teams.first(where: { $0.name == name }), expanded(name) else { return nil }
-    return team.rows.first?.id
+/// What ↑ or ↓ does in the sidebar: `list`, the list's own keys; `to`, that line picked; `stay`, nothing, the key
+/// taken all the same.
+enum TeamArrowStep: Equatable {
+    case list, stay
+    case to(RowID)
+}
+
+/// The arrow keys to and from a team's line. A team's line is a list header: the list's own keys skip it, and with
+/// one picked the list has nothing selected, so its ↑ would go to its last line and its ↓ to its first. The step is
+/// to the line above or below as the sidebar shows them: the dashboard, each team's line with its workers under it
+/// when unfolded, then the single terminals. On a team's line with no line that way the pick stays, and its screen is
+/// not picked again: that would take the team's window out of its zoom.
+func teamArrowStep(up: Bool, selection: RowID?, model: SidebarModel, expanded: (String) -> Bool) -> TeamArrowStep {
+    let lines = [RowID.dashboard] + model.teams.flatMap { [.team($0.name)] + (expanded($0.name) ? $0.rows.map(\.id) : []) }
+        + model.agents.flatMap { $0.rows.map(\.id) }
+    func isTeam(_ id: RowID) -> Bool { if case .team = id { true } else { false } }
+    guard let selection, let i = lines.firstIndex(of: selection) else { return .list }
+    let to = up ? i - 1 : i + 1
+    guard lines.indices.contains(to) else { return isTeam(selection) ? .stay : .list }
+    return isTeam(selection) || isTeam(lines[to]) ? .to(lines[to]) : .list
 }
 
 extension Session {
@@ -483,7 +503,8 @@ struct MenuItemLine: Equatable {
     }
 
     var title: String
-    var symbol: String
+    /// nil: no symbol, as a row that draws no icon (`LiveRow.drawnIcon`).
+    var symbol: String?
     var target: Target
 }
 
@@ -492,7 +513,7 @@ struct MenuItemLine: Equatable {
 func menuSections(_ m: MenuModel) -> [MenuSection] {
     func line(_ row: LiveRow, group: Bool) -> MenuItemLine {
         let words = [row.title, badgeLabel(row.badge)] + (group ? [row.teamName ?? agentName(row.session.agent)] : [])
-        return MenuItemLine(title: words.joined(separator: " · "), symbol: row.badge.icon.symbol,
+        return MenuItemLine(title: words.joined(separator: " · "), symbol: row.drawnIcon?.symbol,
                             target: group || row.session.hasAppScreen ? .board(row.id) : .terminal(handle: row.session.handle))
     }
     var out: [MenuSection] = []
@@ -500,7 +521,7 @@ func menuSections(_ m: MenuModel) -> [MenuSection] {
         out.append(MenuSection(title: "\(n) · 보드에서 열기", lines: m.myTurn.map { line($0, group: true) }))
     }
     if !m.decisions.isEmpty {
-        out.append(MenuSection(title: "결정 대기 \(m.decisions.count) · 작업판에서 열기", lines: m.decisions.map { w in
+        out.append(MenuSection(title: "사용자 결정 \(m.decisions.count) · 작업판에서 열기", lines: m.decisions.map { w in
             MenuItemLine(title: "\(decisionQuestion(w.decision)) · \(w.team)", symbol: "person.fill.questionmark",
                          target: .decision(team: w.team, id: w.decision.id))
         }))
@@ -521,7 +542,8 @@ func menuSections(_ m: MenuModel) -> [MenuSection] {
 
 func menuModel(_ board: Board, history: [HistorySession], home: String, taskBoards: [String: TaskBoardStatus] = [:]) -> MenuModel {
     // no history page: the dropdown shows running sessions only
-    let side = sidebarModel(board: board, history: history, query: "", filter: .claude, historyLimit: 0, home: home)
+    let side = sidebarModel(board: board, history: history, query: "", filter: .claude, historyLimit: 0, home: home,
+                            taskBoards: taskBoards)
     return MenuModel(
         myTurn: side.queue,
         decisions: waitingDecisions(board, taskBoards: taskBoards),
@@ -540,7 +562,7 @@ func myTurnText(_ n: Int) -> String? { n > 0 ? "내 차례 \(n)" : nil }
 
 /// How much of a team's line is shown, widest first; the sidebar shows the first that fits the name whole (T184).
 enum TeamLineDensity: CaseIterable {
-    /// The task board button says `작업판`, the worker count `워커`, the decisions are a `결정 대기` tag.
+    /// The task board button says `작업판`, the worker count `워커`, the decisions are a `사용자 결정` tag.
     case full
     /// The button and the worker count are an icon.
     case icons
@@ -587,8 +609,8 @@ struct TeamLineParts: Equatable {
 }
 
 /// A team line's parts, of the rows it lists (so a search's matches). Status counts run permission request, done,
-/// working; a zero count, the idle state and waiting for an answer are left out (each waiting worker's own line shows
-/// its ✋). `myTurn` keeps the first two, and `myTurnTotal` adds up every my-turn state, waiting for an answer included.
+/// working; a zero count, the idle state and waiting for an answer are left out (a waiting worker the user owes an
+/// answer shows its ✋ on its own line). `myTurn` keeps the first two, and `myTurnTotal` adds up every my-turn state, waiting for an answer included.
 func teamLine(_ team: TeamGroup, _ density: TeamLineDensity) -> TeamLineParts {
     func count(_ badge: RowBadge) -> Int { team.rows.filter { $0.badge.icon == badge.icon }.count }
     let myTurn: [RowBadge] = [.permission(minutes: nil), .waitingForUser(minutes: nil), .done(minutesAgo: nil)]
@@ -616,7 +638,7 @@ func teamLineWords(_ team: TeamGroup) -> [String] {
     let parts = teamLine(team, .full)
     return ["워커 \(parts.workers)"]
         + [myTurnText(teamLine(team, .myTurnTotal).myTurnTotal ?? 0)].compactMap { $0 }
-        + (parts.decisions > 0 ? ["결정 대기 \(parts.decisions)"] : [])
+        + (parts.decisions > 0 ? ["사용자 결정 \(parts.decisions)"] : [])
         + parts.statuses.map { "\(badgeLabel($0.badge)) \($0.count)" }
         + (team.stopped > 0 ? ["멈춤 \(team.stopped) 숨김"] : [])
 }
@@ -848,6 +870,12 @@ func workerRow(ofPane pane: String, in board: Board, home: String) -> RowID? {
         .first { $0.teamName != nil && $0.session.tmux?.pane == pane }?.id
 }
 
+/// Whether `screen`'s terminal takes a request for the keyboard: not while its editor shows over it, where the keys
+/// would go to a tmux pane out of sight.
+func terminalTakesKeyboard(_ screen: Screen, board: Board, liveRows: [LiveRow], screens: IdeScreens) -> Bool {
+    viewSwitch(for: screen, board: board, liveRows: liveRows).map { !screens.showsEditor($0.screen) } ?? true
+}
+
 /// nil on a screen without a terminal: the dashboard, history, a session or a team not in tmux.
 func viewSwitch(for screen: Screen, board: Board, liveRows: [LiveRow]) -> ViewSwitch? {
     switch screen.row {
@@ -878,7 +906,8 @@ func pickEvent(from current: Screen, to screen: Screen, liveRows: [LiveRow]) -> 
 }
 
 /// The board window's title and subtitle for `screen`: what is shown, then its team and state.
-/// `now` reads the cache's time left: a worker's screen has no head, so its subtitle says it.
+/// `now` reads the cache's time left. A team worker's screen in tmux has no head, so its subtitle says it; a screen
+/// with a head shows it there.
 func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession], usage: UsageReport,
                  now: Double = Date().timeIntervalSince1970) -> (title: String, subtitle: String) {
     switch screen.row {
@@ -888,7 +917,8 @@ func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession
         return (name, "my-team")
     case .live:
         guard let row = model.liveRows.first(where: { $0.id == screen.row }) else { break }
-        let cache = row.session.cache.map { c in cacheExpired(c, now: now) ? "캐시 만료됨" : cacheBadgeText(c, now: now) }
+        let headless = row.teamName != nil && row.session.hasAppScreen
+        let cache = row.session.cache.flatMap { c in headless ? cacheBadgeText(c, now: now) + " (추정)" : nil }
         return (row.title, [row.teamName, badgeLabel(row.badge), cache].compactMap { $0 }.joined(separator: " · "))
     case .history(let path):
         guard let h = (model.history + history).first(where: { $0.transcriptPath == path }) else { break }

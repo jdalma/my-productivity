@@ -85,7 +85,9 @@ struct MenuContent: View {
             ForEach(sections, id: \.title) { section in
                 Section(section.title) {
                     ForEach(Array(section.lines.enumerated()), id: \.offset) { _, line in
-                        Button { go(line.target) } label: { Label(line.title, systemImage: line.symbol) }
+                        Button { go(line.target) } label: {
+                            if let symbol = line.symbol { Label(line.title, systemImage: symbol) } else { Text(line.title) }
+                        }
                     }
                 }
             }
@@ -165,7 +167,7 @@ struct WindowNavigation {
     /// The screen's terminal, or its editor: a team's or a single session's switch; a worker's terminal is its team's.
     var showTerminal: (() -> Void)?
     var showEditor: (() -> Void)?
-    /// The sidebar's teams and single terminals in order (`topLevelLines`): the number keys go to the Nth.
+    /// The sidebar's teams and single terminals in order (`numberedLines`): the number keys go to the Nth.
     var lines: [(title: String, go: () -> Void)] = []
 
     /// A back or forward that is there only when the history has somewhere to go, so its menu item is off when the
@@ -245,8 +247,6 @@ struct TowerCommands: Commands {
             .disabled(arrange == nil)
             Divider()
         }
-        // an editor or a pane terminal keeps its own keys (KeyRouting.swift); WebKit offers them to the page first,
-        // and these items stand aside for one the page left
         // the terminal's own size beside the board's ⌘+/⌘-/⌘0; its font and colors in Settings › 터미널
         CommandMenu("터미널") {
             let size = TerminalFontSize(stored: terminalSize)
@@ -264,6 +264,8 @@ struct TowerCommands: Commands {
             }
             .keyboardShortcut(Shortcut.terminalSettings)
         }
+        // an editor or a pane terminal keeps its own keys (KeyRouting.swift); WebKit offers them to the page first,
+        // and these items stand aside for one the page left
         CommandMenu("이동") {
             // the sidebar's teams and single terminals, skipping a team's workers
             ForEach(1...9, id: \.self) { n in

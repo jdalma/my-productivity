@@ -229,11 +229,11 @@ public struct FolderFiles: Equatable, Sendable {
 /// limit and push the sources out of the tree.
 public let folderSkippedNames: Set<String> = ["node_modules", "build", "dist", "target", "DerivedData", "Pods", "venv", "__pycache__"]
 
+public let folderFileLimit = 5000
+
 /// The files under `path`, relative to it, for a folder outside git: hidden files and folders and `folderSkippedNames`
 /// are left out, as a `.gitignore` leaves most of them. At most `limit`, so a session started in a home folder does not
 /// stall the tree.
-public let folderFileLimit = 5000
-
 public func folderFiles(at path: String, limit: Int = folderFileLimit) -> FolderFiles {
     // the walk does not enter a link to a folder: from the folder itself
     let top = URL(fileURLWithPath: realPath(path) ?? path)

@@ -14,6 +14,10 @@ final class Tower {
     private(set) var historyRead = false
     /// A row the dropdown asked the board to select; the board takes it, open already or opening now.
     var boardSelectRequest: RowID?
+    /// A screen the app opens by itself (a started team's): not counted in `screenPicks`, which are the user's (R158 L1).
+    var appSelectRequest: RowID?
+    /// Screens the board has gone to: a 팀 실행 opens its team's screen only when none was picked since (T164 U32).
+    var screenPicks = 0
     /// A task board link's file for the board window's editor (D#17); the board takes it with the row it selects.
     var ideOpenRequest: IdeOpenRequest?
     /// Launch or reopen asked for the board window; the menu bar label opens it and clears this.
@@ -59,7 +63,11 @@ final class Tower {
 
     init() {
         notifier = Notifier(onClick: { [weak self] in self?.show($0) },
-                            onDecision: { [weak self] team, id in self?.openDecision(team: team, id: id) })
+                            onDecision: { [weak self] team, id in self?.openDecision(team: team, id: id) },
+                            onFailure: { [weak self] f in
+                                self?.failure = f
+                                self?.boardOpenRequested = true
+                            })
         // the terminals' sessions an app killed before it could end its tmux clients
         Task.detached {
             for name in readStaleGroupSessions() {
@@ -109,7 +117,9 @@ final class Tower {
             notifier?.post(s, title: displayTitle(s, in: next))
         }
         board = next
-        launches.settle(running: runningTeams(next), now: Date())
+        for late in launches.settle(running: runningTeams(next), now: Date()) {
+            show(teamNeverShowedFailure(team: late.team, config: late.config))
+        }
         shutdowns.settle(running: runningTeams(next))
         let list = await Task.detached { teamConfigs(in: teamsDir) }.value
         let read = history
@@ -243,7 +253,7 @@ final class Tower {
     /// Starts one run of a stopped team again, each claude worker resuming its last session.
     func resumeTeam(_ teamRun: TeamRun) {
         if isRunning(teamRun.team) { return showTeam(teamRun.team) }
-        guard launches.begin(teamRun.team, at: Date()) else { return }
+        guard launches.begin(teamRun.team, at: Date(), picks: screenPicks) else { return }
         guard let resumed = resumeConfig(for: teamRun, history: history),
               let data = try? JSONSerialization.data(withJSONObject: resumed.config,
                                                      options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
@@ -258,7 +268,8 @@ final class Tower {
         let path = "\(teamsDir)/\(teamRun.team).resume.json"
         do { try writeTeamConfig(data, to: path) } catch {
             launches.cancel(teamRun.team)
-            return show(teamStartFailure(team: teamRun.team, error))
+            // the resume file was not written: the command to try is the team's own config's (R158 L2)
+            return show(teamStartFailure(team: teamRun.team, config: teamConfigPath(named: teamRun.team, in: teamsDir) ?? path, error))
         }
         startTeam(teamRun.team, config: path)
     }
@@ -270,7 +281,7 @@ final class Tower {
         guard historyRead else { return }
         if case .resume(let run) = launchPlan(config, last: lastRuns(history)) { return resumeTeam(run) }
         if isRunning(config.team) { return showTeam(config.team) }
-        guard launches.begin(config.team, at: Date()) else { return }
+        guard launches.begin(config.team, at: Date(), picks: screenPicks) else { return }
         startTeam(config.team, config: config.path)
     }
 
@@ -281,15 +292,39 @@ final class Tower {
     /// `my-team start --detached` in the background; the sidebar shows the team as starting meanwhile (`launches`).
     private func startTeam(_ team: String, config: String) {
         Task {
+            var failed: (any Error)?
             do {
                 try await FocusRunner.run([teamStartArgv(config: config, myTeam: myTeamBin)], env: myTeamEnvironment(),
                                           timeout: teamStartTimeout)
-                showTeam(team)
             } catch {
-                launches.cancel(team)
-                show(teamStartFailure(team: team, error))
+                failed = error
             }
+            let end = launches.ended(team, config: config, error: failed, at: Date(), picks: screenPicks)
+            if end.opens { appSelectRequest = .team(team) }
+            if let failure = end.failure { show(failure) }
         }
+    }
+
+    /// The user's answer to `decision` (T174), by my-team's board-answer as `user`; once recorded the board shows it
+    /// answered and is read again. The test instance writes the call to its actions log instead.
+    func answerDecision(team: String, decision: BoardDecision, chosen: String, answer: String) async -> DecisionAnswerOutcome {
+        let outcome: DecisionAnswerOutcome
+        if let dryRun = towerDryRun {
+            recordDryRun("board-answer \(team) \(decision.id) \(chosen): \(answer)", to: dryRun)
+            outcome = .recorded(warning: nil)
+        } else {
+            outcome = await Task.detached {
+                TowerCore.answerDecision(team: team, decision: decision, chosen: chosen, answer: answer)
+            }.value
+        }
+        if case .recorded(let warning) = outcome {
+            taskBoards[team]?.answered(decision.id, chosen: chosen, answer: answer, at: Date())
+            lastTaskBoardRead = nil
+            reloadTaskBoards()
+            // recorded, but someone it tells may not know yet (R161 L3)
+            if let warning { show(Failure(title: "\(decision.id) 답은 기록됨", reason: "알림을 다 보내지 못함: \(warning)")) }
+        }
+        return outcome
     }
 
     /// Opens the 팀 종료 confirmation for `team`; nothing is shut down until it is confirmed.

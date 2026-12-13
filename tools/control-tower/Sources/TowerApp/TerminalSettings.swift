@@ -109,6 +109,13 @@ func hexString(_ rgb: UInt32) -> String { String(format: "#%06X", rgb) }
 /// The user's own text color, when they turned it on and it is stored readably.
 func terminalTextColor(on: Bool, stored: String) -> UInt32? { on ? rgbHex(stored) : nil }
 
+/// The color the picker of the user's own text color shows: the one they picked, else the theme's text color, the
+/// system's (`systemText`) for a theme that follows the appearance. Nothing is stored until they pick one, so the
+/// terminal's text stays the theme's, whichever theme, while they have picked none.
+func terminalTextColorStart(stored: String, theme: TerminalTheme, systemText: UInt32) -> UInt32 {
+    rgbHex(stored) ?? theme.ground?.text ?? systemText
+}
+
 func nsColor(rgb: UInt32) -> NSColor {
     NSColor(srgbRed: CGFloat(rgb >> 16 & 0xFF) / 255, green: CGFloat(rgb >> 8 & 0xFF) / 255, blue: CGFloat(rgb & 0xFF) / 255, alpha: 1)
 }
@@ -125,7 +132,7 @@ struct TerminalLook: Equatable {
         @AppStorage(TerminalSettingsKey.size) var size = TerminalFontSize.standard.value
         @AppStorage(TerminalSettingsKey.theme) var theme = TerminalTheme.bright.rawValue
         @AppStorage(TerminalSettingsKey.customText) var customText = false
-        @AppStorage(TerminalSettingsKey.text) var text = hexString(0xDCDCDC)
+        @AppStorage(TerminalSettingsKey.text) var text = ""
 
         var look: TerminalLook {
             TerminalLook(font: terminalFont(ofSize: TerminalFontSize(stored: size).value, named: font),
@@ -138,6 +145,7 @@ struct TerminalLook: Equatable {
 struct TerminalSettingsView: View {
     var stored = TerminalLook.Stored()
     private let families = terminalFontFamilies()
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let size = TerminalFontSize(stored: stored.size)
@@ -161,7 +169,10 @@ struct TerminalSettingsView: View {
                 }
                 Toggle("기본 글자 색 직접 정하기", isOn: stored.$customText)
                 ColorPicker("기본 글자 색", selection: Binding(
-                    get: { Color(nsColor: nsColor(rgb: rgbHex(stored.text) ?? 0xDCDCDC)) },
+                    get: {
+                        Color(nsColor: nsColor(rgb: terminalTextColorStart(
+                            stored: stored.text, theme: TerminalTheme(stored: stored.theme), systemText: systemText)))
+                    },
                     set: { stored.text = hexString(rgb(of: $0)) }), supportsOpacity: false)
                     .disabled(!stored.customText)
             } header: {
@@ -176,6 +187,15 @@ struct TerminalSettingsView: View {
         .formStyle(.grouped)
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The system's text color in the settings window's appearance.
+    private var systemText: UInt32 {
+        var text: UInt32 = 0
+        NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+            text = rgb(of: Color(nsColor: .textColor))
+        }
+        return text
     }
 
     private func rgb(of color: Color) -> UInt32 {

@@ -8,9 +8,9 @@
 import { readFileSync } from 'fs';
 import { basename } from 'path';
 
-import { actorOf, boardFor, withBoard } from '../../board/compose.js';
+import { actorOf, boardFor, userOf, withBoard } from '../../board/compose.js';
 import { parseOrder } from '../../board/core/goal-order.js';
-import { BoardError, isDocument, pmsOf } from '../../board/core/rules.js';
+import { BoardError, USER, isDocument, pmsOf } from '../../board/core/rules.js';
 import { toplevel } from '../../board/git.js';
 import { goalFiles, goalsDir } from './goal-order.js';
 
@@ -44,7 +44,7 @@ function requireGoal(team, { id, goal, single }) {
 export function runApiBoardWrite(command) {
     return (input = {}, env = process.env) => withBoard(input.team_name, async ({ store, roster, manifest }) => {
         const { team_name, by, ...args } = input;
-        const actor = actorOf(env, team_name, roster, by, 'by');
+        const actor = command === 'answer' && by === USER ? userOf(env) : actorOf(env, team_name, roster, by, 'by');
         // a derived task serves its parent's request; anyone else's add is refused by the board as before
         if (command === 'add' && !args.parent && pmsOf(roster).includes(actor)) requireGoal(team_name, args);
         // a document task lands no commit, so its worker need not be in a repository (T158)

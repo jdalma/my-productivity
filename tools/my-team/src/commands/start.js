@@ -325,6 +325,8 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
         ...(config.group ? { group: config.group } : {}),
         ...(config.board ? { board: config.board } : {}),
         ...(config.knowledge ? { knowledge: config.knowledge } : {}),
+        // always written: a manifest without it is of a start that did not record it, and `api guide` cannot tell that team's kind
+        solo: Boolean(config.solo),
         workers: [],
     };
 

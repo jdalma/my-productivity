@@ -77,3 +77,9 @@ test('invalid role value is rejected', () => {
         );
     });
 });
+
+test('T173 (R159 S1): a worker named user is refused: board-answer keeps the name for the user', () => {
+    withCwd((cwd) => {
+        assert.throws(() => validateConfig(cfg(cwd, [{ name: 'pm' }, { name: 'user' }])), /user/);
+    });
+});

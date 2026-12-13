@@ -51,10 +51,10 @@ private let A = "2026-11-16T07:00:00.000Z", B = "2026-11-16T07:01:00.000Z", C = 
     let board = Board(at: C, teams: [team("alpha")], loose: [])
     let alpha = try status(decisions: "[\(decision("D#1", at: B))]")
     let sections = menuSections(menuModel(board, history: [], home: "/Users/me", taskBoards: ["alpha": alpha]))
-    let s = try #require(sections.first { $0.title.hasPrefix("결정 대기") })
-    #expect(s.title == "결정 대기 1 · 작업판에서 열기")
+    let s = try #require(sections.first { $0.title.hasPrefix("사용자 결정") })
+    #expect(s.title == "사용자 결정 1 · 작업판에서 열기")
     #expect(s.lines == [MenuItemLine(title: "question D#1 · alpha", symbol: "person.fill.questionmark", target: .decision(team: "alpha", id: "D#1"))])
-    #expect(!menuSections(menuModel(board, history: [], home: "/Users/me")).contains { $0.title.hasPrefix("결정 대기") }, "none without a decision")
+    #expect(!menuSections(menuModel(board, history: [], home: "/Users/me")).contains { $0.title.hasPrefix("사용자 결정") }, "none without a decision")
 }
 
 @Test func onlyANewDecisionIsNotifiedAndOnce() throws {
@@ -102,7 +102,7 @@ private let A = "2026-11-16T07:00:00.000Z", B = "2026-11-16T07:01:00.000Z", C = 
     let n = Notifier(onClick: { _ in }, dryRun: log)
     let s = try status(decisions: "[\(decision("D#1", at: A))]")
     n.post(WaitingDecision(team: "alpha", decision: openDecisions(s)[0]))
-    #expect(try String(contentsOfFile: log, encoding: .utf8) == "notify alpha · 결정 대기: question D#1 [D#1]\n")
+    #expect(try String(contentsOfFile: log, encoding: .utf8) == "notify alpha · 사용자 결정: question D#1 [D#1]\n")
 }
 
 @Test func theBoardsUserCountIsItsOpenDecisions() throws {
@@ -200,4 +200,26 @@ private let A = "2026-11-16T07:00:00.000Z", B = "2026-11-16T07:01:00.000Z", C = 
     let counts = TaskCounts(s)
     #expect(counts.panels.map(\.panel) == [.start, .waiting, .doing, .review] && counts.panels.map(\.count) == [0, 2, 1, 0])
     #expect(taskCountsText(counts) == "사용자 결정 1 · 시작 전 0 · 결정 기다리는 작업 2 · 진행 중 1 · 리뷰 중 0")
+}
+
+/// T174: my-team takes no empty answer; an option picked without words says so in its place.
+@Test func anAnswerWithoutWordsSaysWhatWasChosen() {
+    #expect(decisionAnswerWords(chosen: "B", note: "  ") == "control-tower에서 B를 고름")
+    #expect(decisionAnswerWords(chosen: "실행 안 함", note: "") == "control-tower에서 실행 안 함을 고름")
+    #expect(decisionAnswerWords(chosen: "B", note: " 둘 다 본다 \n") == "둘 다 본다")
+}
+
+/// T174: 보내기 waits for a choice, and 기타 for the words that are its answer.
+@Test func anAnswerIsReadyOnceChosenAndAnOtherOnceWritten() {
+    #expect(!decisionAnswerReady(choice: nil, note: "글"))
+    #expect(decisionAnswerReady(choice: "A", note: ""))
+    #expect(!decisionAnswerReady(choice: decisionOtherChoice, note: "  \n"))
+    #expect(decisionAnswerReady(choice: decisionOtherChoice, note: "둘 다"))
+}
+
+/// R161 L2: an answer that starts as pm's delegated one is pm's to write; the app does not send it.
+@Test func anAnswerWrittenAsPmsIsNotSent() {
+    #expect(decisionAnswerProblem(note: "[pm 위임] A로 한다") != nil)
+    #expect(!decisionAnswerReady(choice: "A", note: " [pm 위임] A"))
+    #expect(decisionAnswerProblem(note: "A로 한다. [pm 위임]과 다르다") == nil)
 }

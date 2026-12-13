@@ -54,7 +54,17 @@ struct BoardView: View {
         .onChange(of: tower.boardSelectRequest, initial: true) { _, request in
             guard let request else { return }
             go(Screen(request))
+            // a notification, a menu bar line, the task board: the terminal takes the keys as from the sidebar,
+            // but not when the request comes with a file to open in the editor
+            if tower.ideOpenRequest == nil { typeInto(Screen(request)) }
             tower.boardSelectRequest = nil
+        }
+        .onChange(of: tower.appSelectRequest, initial: true) { _, request in
+            guard let request else { return }
+            let picks = tower.screenPicks
+            go(Screen(request))
+            tower.screenPicks = picks  // the app's own move: another started team's screen still opens after it
+            tower.appSelectRequest = nil
         }
         .onChange(of: tower.ideOpenRequest, initial: true) { _, request in
             guard let request else { return }
@@ -65,9 +75,9 @@ struct BoardView: View {
         .onChange(of: filter) { historyLimit = historyPageSize }
         .toolbar {
             ToolbarItemGroup(placement: .navigation) {
-                Button("뒤로", systemImage: "chevron.backward") { nav.back() }
+                Button("뒤로", systemImage: "chevron.backward") { back() }
                     .disabled(!nav.canGoBack).help("뒤로 (⌘[)")
-                Button("앞으로", systemImage: "chevron.forward") { nav.forward() }
+                Button("앞으로", systemImage: "chevron.forward") { forward() }
                     .disabled(!nav.canGoForward).help("앞으로 (⌘])")
             }
             ToolbarItem {
@@ -87,8 +97,8 @@ struct BoardView: View {
         }
         .focusedSceneValue(\.windowNavigation, WindowNavigation(
             // nil where there is nowhere to go, so the menu items are off as the toolbar's are (R3 L1)
-            back: WindowNavigation.step(nav.canGoBack) { nav.back() },
-            forward: WindowNavigation.step(nav.canGoForward) { nav.forward() },
+            back: WindowNavigation.step(nav.canGoBack) { back() },
+            forward: WindowNavigation.step(nav.canGoForward) { forward() },
             search: { searchFocus += 1 },
             quickOpen: ide.canSearch ? { ide.search(.files) } : nil,
             findInFiles: ide.canSearch ? { ide.search(.text) } : nil,
@@ -100,12 +110,18 @@ struct BoardView: View {
                 { openWindow(id: "diff", value: DiffTarget(workspace: w)) }
             },
             openTaskBoard: model.flatMap { taskBoardTeam(of: nav.current.row, $0) }.map { team in { openTaskBoard(team) } },
-            showTerminal: viewSwitchHere.map { s in { ide.screens.show(editor: false, on: s.screen) } },
+            showTerminal: viewSwitchHere.map { s in {
+                ide.screens.show(editor: false, on: s.screen)
+                typeInto(nav.current)
+            } },
             showEditor: viewSwitchHere.map { s in { ide.screens.show(editor: true, on: s.screen) } },
             // the whole sidebar's lines, not a search's: a search would renumber them
             lines: (tower.board.map { numberedLines(sidebarModel(board: $0, history: [], query: "", filter: .claude, historyLimit: 0, home: home)) } ?? [])
                 // go, not pick: a search would hide the line it goes to, so it ends
-                .map { line in (title: line.title, go: { go(Screen(line.id)) }) }))
+                .map { line in (title: line.title, go: {
+                    go(Screen(line.id))
+                    typeInto(Screen(line.id))
+                }) }))
         .environment(\.boardFontScale, scale.value)
         .background(BoardWindowBehavior())
         .alert(tower.failure?.title ?? "", isPresented: Binding { tower.failure != nil } set: { if !$0 { tower.failure = nil } },
@@ -151,7 +167,33 @@ struct BoardView: View {
         // the terminal is left with the screen: another row does not receive what the user types next
         if let window = NSApp.keyWindow, window.firstResponder is AttachTerminalView { window.makeFirstResponder(nil) }
         if screen == nav.current { repicks += 1 }
+        tower.screenPicks += 1
+        // a request for the keyboard is for the visit that made it: a terminal made again on a later visit to that
+        // screen would take it as new
+        keyboardScreen = nil
         nav.go(screen)
+    }
+
+    // back and forward drop the keyboard's request as `pick` does: it was for the visit that made it
+    private func back() {
+        keyboardScreen = nil
+        nav.back()
+    }
+
+    private func forward() {
+        keyboardScreen = nil
+        nav.forward()
+    }
+
+    /// `screen`'s terminal takes the keyboard once it shows: the user types into it without a click. Nothing on a
+    /// screen with no terminal.
+    private func typeInto(_ screen: Screen) {
+        if let board = tower.board {
+            let rows = sidebarModel(board: board, history: [], query: "", filter: .claude, historyLimit: 0, home: home).liveRows
+            guard terminalTakesKeyboard(screen, board: board, liveRows: rows, screens: ide.screens) else { return }
+        }
+        keyboardScreen = screen
+        keyboardRequests += 1
     }
 
     /// What 터미널 and 편집기 act on in the screen shown.
@@ -211,7 +253,10 @@ struct BoardView: View {
                        taskBoards: tower.taskBoards, ide: ide, openTask: { openTaskBoard($0.team, task: $0.task) },
                        openBoard: { openTaskBoard($0) }, openPane: { pane in
                            // F1 to F12 in a team's terminal: the worker of that pane, in the board as it is now
-                           if let board = tower.board, let row = workerRow(ofPane: pane, in: board, home: home) { go(Screen(row)) }
+                           if let board = tower.board, let row = workerRow(ofPane: pane, in: board, home: home) {
+                               go(Screen(row))
+                               typeInto(Screen(row))
+                           }
                        },
                        dashboard: DashboardView(
                            usage: tower.usage,
@@ -258,8 +303,7 @@ struct BoardView: View {
                                    openBoard: { openTaskBoard(team.name) }, toggle: { toggleTeam(team.name) },
                                    pick: {
                                        pick(Screen(.team(team.name)))
-                                       keyboardScreen = Screen(.team(team.name))
-                                       keyboardRequests += 1
+                                       typeInto(Screen(.team(team.name)))
                                    }, selected: selection == .team(team.name),
                                    shuttingDown: tower.shutdowns.running.contains(team.name),
                                    shutdown: { tower.askShutdown(team.name) })
@@ -290,10 +334,13 @@ struct BoardView: View {
     }
 
     private func teamStep(up: Bool, _ model: SidebarModel) -> KeyPress.Result {
-        guard let to = teamArrowStep(up: up, selection: selection, teams: model.teams,
-                                     expanded: { opened.isExpanded($0, query: query) }) else { return .ignored }
-        pick(Screen(to))
-        return .handled
+        switch teamArrowStep(up: up, selection: selection, model: model, expanded: { opened.isExpanded($0, query: query) }) {
+        case .list: return .ignored
+        case .stay: return .handled
+        case .to(let line):
+            pick(Screen(line))
+            return .handled
+        }
     }
 
     private func arrow(unfold: Bool, _ model: SidebarModel) -> KeyPress.Result {
@@ -340,8 +387,7 @@ struct BoardView: View {
         case .open:
             // its screen, its terminal taking the keyboard: Return and a double click type straight into the session
             pick(Screen(id))
-            keyboardScreen = Screen(id)
-            keyboardRequests += 1
+            typeInto(Screen(id))
         case .focus: if let row { tower.focus(row.session.handle) }
         case .diff: if let row { openWindow(id: "diff", value: DiffTarget(workspace: row.session.cwd)) }
         case .copyPath: if let row { copy(row.session.cwd) }
@@ -437,7 +483,7 @@ struct BoardView: View {
         .menuStyle(.borderlessButton)
         .fixedSize()
         .scaledFont(.callout)
-        .help("~/teams 의 config로 팀을 새 터미널에서 실행하거나, Claude와 새 팀 config를 만듭니다")
+        .help("~/teams 의 config로 팀을 앱이 뒤에서 실행하고 그 화면을 엽니다 (터미널 창은 뜨지 않음). 새 팀 만들기는 Claude와 config를 씁니다")
     }
 
     /// The history entry a row stands for: itself, or the entry reading a live session's transcript.
@@ -653,14 +699,14 @@ struct TeamHeader: View {
     private func decisions(_ parts: TeamLineParts) -> some View {
         switch parts.decisionsForm {
         case .words:
-            Label("결정 대기 \(parts.decisions)", systemImage: "person.fill.questionmark")
+            Label("사용자 결정 \(parts.decisions)", systemImage: "person.fill.questionmark")
                 .scaledFont(.caption1, weight: .bold).monospacedDigit()
                 .foregroundStyle(TaskColor.onRed)
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .background(TaskColor.pink, in: .capsule)
         case .icon:
             count("person.fill.questionmark", parts.decisions).foregroundStyle(TaskColor.pink)
-                .help("결정 대기 \(parts.decisions)")
+                .help("사용자 결정 \(parts.decisions)")
         }
     }
 }
@@ -696,7 +742,7 @@ struct LiveRowView: View {
 
     private func line(_ change: RowChange?) -> some View {
         HStack(spacing: 6) {
-            StatusIconView(badge: row.badge, style: .body)
+            StatusIconView(badge: row.badge, style: .body, drawn: row.drawnIcon != nil)
             Text(row.title).scaledFont(.body).foregroundStyle(.primary).lineLimit(1).layoutPriority(1)
             if let folder = row.shownFolder {
                 Text(folder).scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1)
@@ -807,7 +853,8 @@ private struct DetailView: View {
     }
 
     /// A team's line: its head, and its whole tmux window under it with the folder tree of its orchestrator's folder
-    /// on the right; a file picked there opens the editor in the terminal's place.
+    /// on the right; a file picked there opens the editor in the terminal's place. A team with no worker in tmux has
+    /// the tree all the same, beside the editor.
     private func teamDetail(_ team: Team) -> some View {
         let screen = ViewSwitch.team(team.name)
         let target = attachTarget(team: team)
@@ -823,12 +870,11 @@ private struct DetailView: View {
                     Button("작업판 열기", systemImage: "checklist") { openBoard(team.name) }
                 }
             }
-            if let target, let lead = team.workers.first(where: { $0.role == "orchestrator" }) ?? team.workers.first {
-                IdeArea(root: lead.session.cwd, at: board.at, state: ide, screen: screen,
+            if let target, let root = teamTreeRoot(team) {
+                IdeArea(root: root, at: board.at, state: ide, screen: screen,
                         terminal: AnyView(TerminalArea(target: target, picked: openPane, repick: repick, keyboard: keyboard)))
             } else {
-                Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondaryText).padding(.vertical, 8)
-                Spacer(minLength: 0)
+                TeamWithoutTerminal(team: team, at: board.at, ide: ide)
             }
         }
         .padding(16)
@@ -857,7 +903,7 @@ private struct DetailView: View {
                 if let team, let role = row.worker?.role { Pill(text: "\(team.name) · \(role)") }
                 else if let team { Pill(text: team.name) }
                 HStack(spacing: 4) {
-                    StatusIconView(badge: row.badge, style: .callout)
+                    StatusIconView(badge: row.badge, style: .callout, drawn: row.drawnIcon != nil)
                     Text(badgeLabel(row.badge)).scaledFont(.caption1).foregroundStyle(.secondaryText)
                 }
                 if let cache = s.cache { CacheStateBadge(cache: cache) }
@@ -1224,3 +1270,22 @@ private struct LaunchingTeamLine: View {
         .accessibilityLabel("\(team), 띄우는 중")
     }
 }
+
+/// The folder a team's screen shows the tree of: its orchestrator's, or its first worker's. nil for a team of none.
+func teamTreeRoot(_ team: Team) -> String? {
+    (team.workers.first { $0.role == "orchestrator" } ?? team.workers.first)?.session.cwd
+}
+
+/// A team's screen under its head when none of its workers is in tmux: why there is no terminal, and the editor with
+/// the folder tree all the same, with no terminal to put in the editor's place.
+struct TeamWithoutTerminal: View {
+    let team: Team
+    let at: String
+    let ide: IdeState
+
+    var body: some View {
+        Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondaryText).padding(.vertical, 8)
+        if let root = teamTreeRoot(team) { IdeArea(root: root, at: at, state: ide) } else { Spacer(minLength: 0) }
+    }
+}
+

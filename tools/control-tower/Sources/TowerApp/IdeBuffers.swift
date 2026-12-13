@@ -19,8 +19,6 @@ final class IdeSession {
     @ObservationIgnored private var watch: FileWatch?
     private(set) var buffers = EditorBuffers()
     private(set) var status = ""
-    /// A save that failed or was refused, shown as a banner until a save goes through or the user closes it.
-    var saveError: String?
     /// The banner's 비교: the disk's text against the buffer's.
     var comparing: FileDiff?
     /// Making, renaming and trashing from the tree: locked until the user unlocks it for this worktree (D#5 b).
@@ -40,6 +38,7 @@ final class IdeSession {
         editor = makeEditor(root)
         guard let editor else { return }
         editor.onLanguageNotice = { [weak self] notice in self?.status = notice }
+        editor.onSaveKey = { [weak self] in Task { await self?.save() } }
         editor.onDirty = { [weak self] path, dirty in
             guard let self else { return }
             let effect = buffers.setDirty(path, dirty)
@@ -206,13 +205,12 @@ final class IdeSession {
         case .written(let hash):
             buffers.saved(path, hash: hash)
             status = "저장함"
-            saveError = nil
         case .conflict(let diskHash):
             buffers.conflict(path, diskHash: diskHash)
             status = "저장 안 함: 디스크의 파일이 바뀜"
         case .refused, .failed:
             status = saveProblem(reply) ?? ""
-            saveError = saveProblem(reply).map { splitPath(path).name + " · " + $0 }
+            buffers.saveFailed(path, status)
         case .file, .ok, .lspStarted: break
         }
     }
@@ -222,8 +220,10 @@ final class IdeSession {
         guard reply?["result"] as? String == "refused" else { return }
         let gone = buffers.shown.flatMap { buffers.files[$0]?.disk } == .deleted
         status = "저장 안 함: " + saveRefusalText(gone ? "missing" : reply?["reason"] as? String ?? "")
-        saveError = (buffers.shown.map { splitPath($0).name + " · " } ?? "") + status
+        if let shown = buffers.shown { buffers.saveFailed(shown, status) }
     }
+
+    func dismissSaveProblem(_ path: String) { buffers.dismissSaveProblem(path) }
 
     /// The page's process ended: its buffers are gone, the edits in them too. The shown file opens again from disk.
     private func restarted() {
@@ -443,7 +443,7 @@ struct IdeCompare: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text("디스크 → 내 편집 · " + file.path).scaledFont(.headline, weight: .semibold)
-                Text(changeCounts(added: file.added, removed: file.removed).joined(separator: " ")).foregroundStyle(.secondary)
+                Text(changeCounts(added: file.added, removed: file.removed).joined(separator: " ")).foregroundStyle(.secondaryText)
                 Spacer()
                 Button("닫기", action: close).keyboardShortcut(.cancelAction)
             }

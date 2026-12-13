@@ -48,7 +48,7 @@ struct TaskBoardWindow: View {
             if let board = tower.board {
                 TaskBoardView(team: target.team, state: tower.taskBoards[target.team],
                               model: sidebarModel(board: board, history: [], query: "", filter: .claude, historyLimit: 0,
-                                                  home: homeDirectory()),
+                                                  home: homeDirectory(), taskBoards: tower.taskBoards.compactMapValues(\.status)),
                               selectedTask: picked,
                               family: picked.flatMap { tower.taskFamilies[TaskRef(team: target.team, task: $0)] },
                               pick: { tower.taskPicks.pick($0, on: target.team) },
@@ -68,6 +68,9 @@ struct TaskBoardWindow: View {
             } else {
                 ProgressView("수집 중…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+        .environment(\.answerDecision) { d, chosen, answer in
+            await tower.answerDecision(team: target.team, decision: d, chosen: chosen, answer: answer)
         }
         .navigationTitle("\(target.team) 작업판")
         .scaledFont(.body)

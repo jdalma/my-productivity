@@ -265,18 +265,43 @@ private func zoomed(_ server: Server) throws -> String {
 }
 
 @Test(.enabled(if: realTmux != nil))
-func aClickOnAPaneInTheAppSelectsAndZoomsItAndAnotherClickZoomsTheNext() throws {
+func aClickOnAPaneInTheAppSelectsItAndTheWindowsLayoutStays() throws {
     try withServer { server in
         let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
         try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
         #expect(try zoomed(server) == "0 %2")
+        // where each pane is and how large: `window_layout` also says which pane is active (tmux 3.8), so it
+        // changes with a selection that moves nothing
+        let places = { try server.run(["list-panes", "-t", "team:@0", "-F", "#{pane_id} #{pane_left},#{pane_top} #{pane_width}x#{pane_height}"]) }
+        let before = try places()
+        #expect(before.split(separator: "\n").count == 3)
         pty.type("\u{1b}[<0;5;2M\u{1b}[<0;5;2m")   // a left click on the top pane, %0
-        try eventually("%0 is zoomed") { try zoomed(server) == "1 %0" }
+        try eventually("%0 is selected, not zoomed") { try zoomed(server) == "0 %0" }
+        #expect(try places() == before)
+        #expect(try server.run(["show-hooks", "-t", "ct-team"]).isEmpty, "the app's session has no hook")
         #expect(try server.run(["show-hooks", "-t", "team"]).isEmpty, "team keeps its hooks")
-        #expect(!(try server.run(["show-hooks", "-g"]).contains("after-select-pane[")), "and the global ones")
         try server.run(zoomPaneCommand("%1", tmux: []))
-        #expect(try zoomed(server) == "1 %1")
+        #expect(try zoomed(server) == "1 %1", "F1 to F12 and a worker's line still zoom")
+    }
+}
+
+/// The app's session of a version that zoomed a clicked pane with a hook lives on while a client is attached: the
+/// next attach takes the hook away.
+@Test(.enabled(if: realTmux != nil))
+func attachingAgainTakesAwayTheHookAnOlderVersionSet() throws {
+    try withServer { server in
+        let first = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { first.end() }
+        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        try server.run(["set-hook", "-t", "ct-team", "after-select-pane",
+                        "if-shell -F '#{?mouse_pane,#{?window_zoomed_flag,0,1},0}' 'resize-pane -Z'"])
+        #expect(try server.run(["show-hooks", "-t", "ct-team"]).contains("after-select-pane"))
+        let second = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { second.end() }
+        try eventually("the hook is gone") { try server.run(["show-hooks", "-t", "ct-team"]).isEmpty }
+        second.type("\u{1b}[<0;5;2M\u{1b}[<0;5;2m")
+        try eventually("%0 is selected, not zoomed") { try zoomed(server) == "0 %0" }
     }
 }
 
@@ -338,7 +363,7 @@ func aTeamsLinePickedAgainUndoesAZoomMadeSince() throws {
         let pty = try Pty(attachCommand(whole, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
         try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
-        try server.run(zoomPaneCommand("%0", tmux: []))   // as a click in the terminal does
+        try server.run(zoomPaneCommand("%0", tmux: []))   // as F1 in the terminal does
         #expect(try zoomed(server) == "1 %0")
         for c in zoomCommands(whole, tmux: server.tmux) { _ = try runCommand(c, timeout: 10, unset: ["TMUX", "TMUX_PANE"]) }
         #expect(try zoomed(server).hasPrefix("0 "))

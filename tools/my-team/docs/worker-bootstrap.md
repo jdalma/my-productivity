@@ -66,7 +66,7 @@ my-team start --config my-team.json
 | `### Asking several peers` | broadcast는 없다. 여럿에게 물으려면 각자에게 kind question으로 보낸다 — 작업판이 없는 팀만 |
 | `### Mailbox: questions and notices only` | 위 네 절(비동기, correlation, self-poll, reply_to 해석)과 여럿에게 묻기를 불릿으로 압축한 절. archive-lookup의 direction 해석, 못 찾은 reply_to는 pane에 남기기, question·closeout·team-handoff가 아닌 kind에는 답장하지 않기, 막힌 태스크를 kind `blocked`(task, need, board_error)로 알리기를 포함한다 — **작업판 팀만** |
 | `## Team Role: ORCHESTRATOR` | 위임 규율 + cross-team 게이트웨이 + **Team changes**(합류 보고 1통을 받아 사용자에게 stdout으로 알림, 파일 겹침은 관리하지 않음) — `workerRole`이 non-null일 때만 |
-| `## Team Board` | 작업판 사용법. config `board`가 있는 팀에만 |
+| `## Team Board` | 작업판 사용법. config `board`가 있는 팀에만. 리뷰어 규칙과 pm 규칙은 넣지 않고, 언제 `my-team api guide --topic review` / `--topic pm`을 읽을지 알리는 줄만 둔다. 두 guide의 본문은 같은 생성 함수(`generateGuide`)가 만든다 |
 | `## Team Role: WORKER` | 오케스트레이터에게만 blocked/done 보고, 파일 조율 없음(워크트리가 워킹 트리를 분리하므로 피어에게 편집 중인 파일을 묻지 않음), 합류 시 자기소개 금지 — `workerRole`이 non-null일 때만 |
 | `## Rules` | 파일 범위, 팀 접근 제한, 병렬 작업(add-worker), 피어 제거, 교대, closeout (아래) |
 | Agent-type guidance | claude/codex/gemini/cursor 별 추가 룰 |

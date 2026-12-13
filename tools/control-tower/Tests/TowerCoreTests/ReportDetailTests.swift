@@ -140,13 +140,13 @@ private func landing(id: String = "T9#1", repo: String? = nil, commit: String = 
     let dir = try folder()
     try put("# T9 티켓", dir + "/T9.md")
     try put("# G1 목표", dir + "/G1.md")
-    #expect(try ticketDetailInput(ticketPath: dir + "/T9.md", goalPaths: [dir + "/G1.md", dir + "/G2.md"]).get()
-        == TicketDetailInput(ticket: "# T9 티켓", goals: ["# G1 목표"]))
-    let alone = try ticketDetailInput(ticketPath: dir + "/T9.md", goalPaths: []).get()
+    #expect(try ticketDetailInput(task: "T9", ticketPath: dir + "/T9.md", goals: TicketGoals(paths: [dir + "/G1.md", dir + "/G2.md"])).get()
+        == TicketDetailInput(ticket: "# T9 티켓", goals: ["# G1 목표"], missing: ["목표 파일을 읽지 못하고 썼다: \(dir)/G2.md"]))
+    let alone = try ticketDetailInput(task: "T9", ticketPath: dir + "/T9.md", goals: TicketGoals()).get()
     #expect(alone == TicketDetailInput(ticket: "# T9 티켓", goals: []))
     let request = ticketDetailRequest(alone, format: "TICKET FORMAT")
     #expect(request.contains("# 포맷\n\nTICKET FORMAT") && request.contains("# 티켓\n\n# T9 티켓") && !request.contains("# 목표"))
-    #expect(throws: UsageAdviceFailure.self) { try ticketDetailInput(ticketPath: dir + "/none.md", goalPaths: []).get() }
+    #expect(throws: UsageAdviceFailure.self) { try ticketDetailInput(task: "T9", ticketPath: dir + "/none.md", goals: TicketGoals()).get() }
 }
 
 @Test func aKeptTicketIsShownUntilTheTicketChanges() throws {
@@ -159,15 +159,144 @@ private func landing(id: String = "T9#1", repo: String? = nil, commit: String = 
     var calls: [String] = []
     let run: (String) -> Result<String, UsageAdviceFailure> = { calls.append($0); return .success("긴 티켓 \(calls.count)") }
 
-    let path = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goalPaths: [], base: base, run: run).get()
+    let path = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: []), base: base, run: run).get()
     #expect(path == dir + "/docs/t/tickets/detail/T9-아주 자세히.md")
     #expect(calls.count == 1 && calls[0].contains("TICKET FORMAT"))
-    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goalPaths: [], base: base, run: run).get()
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: []), base: base, run: run).get()
     #expect(calls.count == 1)
 
     // board-edit wrote the ticket again after the kept file
-    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: ticket)
-    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goalPaths: [], base: base, run: run).get()
+    try put("# T9 고침", ticket)
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: []), base: base, run: run).get()
     #expect(calls.count == 2)
     #expect(try String(contentsOfFile: path, encoding: .utf8) == "긴 티켓 2\n")
+}
+
+@Test func aTicketThatChangedWhileItsRunWentIsWrittenAgain() throws {
+    let dir = try folder()
+    let base = dir + "/teams", ticket = dir + "/T9.md"
+    try put("TICKET FORMAT", dir + "/docs/formats/ticket.md")
+    try put("# T9", ticket)
+    let old = Date(timeIntervalSinceNow: -3600)
+    var calls: [String] = []
+    let run: (String) -> Result<String, UsageAdviceFailure> = {
+        calls.append($0)
+        // board-edit while `claude` writes: the kept file is still the newer of the two
+        if calls.count == 1 {
+            try? put("# T9 고침", ticket)
+            try? FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: ticket)
+        }
+        return .success("긴 티켓 \(calls.count)")
+    }
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: []), base: base, run: run).get()
+    let path = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: []), base: base, run: run).get()
+    #expect(calls.count == 2 && calls[1].contains("# T9 고침"))
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == "긴 티켓 2\n")
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: []), base: base, run: run).get()
+    #expect(calls.count == 2)
+}
+
+@Test func aKeptTicketIsWrittenAgainWhenAGoalOrTheFormatChanges() throws {
+    let dir = try folder()
+    let base = dir + "/teams", ticket = dir + "/T9.md", goal = dir + "/G1.md", format = dir + "/docs/formats/ticket.md"
+    try put("TICKET FORMAT", format)
+    try put("# T9", ticket)
+    try put("# G1", goal)
+    var calls = 0
+    let run: (String) -> Result<String, UsageAdviceFailure> = { _ in calls += 1; return .success("긴 티켓 \(calls)") }
+    let ask = { _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: [goal]), base: base, run: run).get() }
+    try ask(); try ask()
+    #expect(calls == 1)
+    try put("# G1 고침", goal)
+    try ask(); try ask()
+    #expect(calls == 2)
+    try put("TICKET FORMAT 2", format)
+    try ask(); try ask()
+    #expect(calls == 3)
+}
+
+@Test func aTicketWrittenWithoutAGoalSaysSoAndIsWrittenAgainOnceTheGoalIsThere() throws {
+    let dir = try folder()
+    let base = dir + "/teams", ticket = dir + "/T9.md", goal = dir + "/G1.md"
+    try put("TICKET FORMAT", dir + "/docs/formats/ticket.md")
+    try put("# T9", ticket)
+    var calls = 0
+    let run: (String) -> Result<String, UsageAdviceFailure> = { _ in calls += 1; return .success("긴 티켓 \(calls)") }
+    let path = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: [goal]), base: base, run: run).get()
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == "목표 파일을 읽지 못하고 썼다: \(goal)\n\n긴 티켓 1\n")
+    try put("# G1", goal)
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: [goal]), base: base, run: run).get()
+    #expect(calls == 2)
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == "긴 티켓 2\n")
+}
+
+private func goalOrder(_ path: String, waves: String) throws -> GoalOrder {
+    let json = #"{"id":"G1","path":"\#(path)","waves":\#(waves),"ready_now":[],"unregistered":[],"errors":[]}"#
+    let decoder = JSONDecoder()
+    decoder.keyDecodingStrategy = .convertFromSnakeCase
+    return try decoder.decode(GoalOrder.self, from: Data(json.utf8))
+}
+
+@Test func aTicketsGoalsAreTheOnesWhoseOrderHasItAndTheOnesWithNoOrderAreKeptApart() throws {
+    let ordered = try goalOrder("/g/G1.md", waves: #"[[{"ref":"T9","task":"T9","after":[],"status":"waiting","blocked_by":[]}]]"#)
+    let other = try goalOrder("/g/G2.md", waves: #"[[{"ref":"T8","task":"T8","after":[],"status":"waiting","blocked_by":[]}]]"#)
+    let unordered = try goalOrder("/g/G3.md", waves: "[]")
+    #expect(ticketGoals(of: "T9", in: .ok([ordered, other, unordered])) == TicketGoals(paths: ["/g/G1.md"], unordered: ["/g/G3.md"]))
+    #expect(ticketGoals(of: "T9", in: nil) == TicketGoals(orderUnread: true))
+    #expect(ticketGoals(of: "T9", in: .unsupported) == TicketGoals(orderUnread: true))
+}
+
+@Test func aGoalWithNoOrderGoesWithTheTicketWhenItNamesTheTask() throws {
+    let dir = try folder()
+    try put("# T9 티켓", dir + "/T9.md")
+    try put("# G3\n- T9 캐시", dir + "/G3.md")
+    try put("# G4\n- T90, T19, AT9", dir + "/G4.md")
+    try put("# G5\nT9는 캐시를 고친다", dir + "/G5.md")
+    let input = try ticketDetailInput(task: "T9", ticketPath: dir + "/T9.md",
+                                      goals: TicketGoals(unordered: [dir + "/G3.md", dir + "/G4.md", dir + "/G5.md", dir + "/none.md"])).get()
+    #expect(input == TicketDetailInput(ticket: "# T9 티켓", goals: ["# G3\n- T9 캐시", "# G5\nT9는 캐시를 고친다"],
+                                       missing: ["목표 파일을 읽지 못하고 썼다: \(dir)/none.md"]))
+}
+
+@Test func aTicketWrittenWithoutTheGoalsOrderSaysSoAndIsWrittenAgainOnceTheOrderIsRead() throws {
+    let dir = try folder()
+    let base = dir + "/teams", ticket = dir + "/T9.md"
+    try put("TICKET FORMAT", dir + "/docs/formats/ticket.md")
+    try put("# T9", ticket)
+    var calls = 0
+    let run: (String) -> Result<String, UsageAdviceFailure> = { _ in calls += 1; return .success("긴 티켓 \(calls)") }
+    let path = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(orderUnread: true), base: base, run: run).get()
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == "목표의 순서를 읽지 못해 목표 파일 없이 썼다.\n\n긴 티켓 1\n")
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(orderUnread: true), base: base, run: run).get()
+    #expect(calls == 1)
+    // the order came, and the task is in no goal: the same request, without the line
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(), base: base, run: run).get()
+    #expect(calls == 2)
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == "긴 티켓 2\n")
+}
+
+@Test func aTicketKeptWithItsGoalsIsShownWhileTheGoalsOrderCannotBeRead() throws {
+    let dir = try folder()
+    let base = dir + "/teams", ticket = dir + "/T9.md", goal = dir + "/G1.md"
+    try put("TICKET FORMAT", dir + "/docs/formats/ticket.md")
+    try put("# T9", ticket)
+    try put("# G1", goal)
+    var calls: [String] = []
+    let run: (String) -> Result<String, UsageAdviceFailure> = { calls.append($0); return .success("긴 티켓 \(calls.count)") }
+    let unread = TicketGoals(orderUnread: true)
+    let path = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: [goal]), base: base, run: run).get()
+    // goal-order failed for one read: the file written with the goal stays
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: unread, base: base, run: run).get()
+    #expect(calls.count == 1)
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == "긴 티켓 1\n")
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: [goal]), base: base, run: run).get()
+    #expect(calls.count == 1)
+    // the ticket changed meanwhile: written again, without the goal and saying so
+    try put("# T9 고침", ticket)
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: unread, base: base, run: run).get()
+    #expect(calls.count == 2 && !calls[1].contains("# G1"))
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == "목표의 순서를 읽지 못해 목표 파일 없이 썼다.\n\n긴 티켓 2\n")
+    // the order is read again: the goal goes with it
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: [goal]), base: base, run: run).get()
+    #expect(calls.count == 3 && calls[2].contains("# G1"))
 }

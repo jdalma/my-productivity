@@ -24,9 +24,21 @@ private func subtitle(_ cache: CacheSnapshot?, now: Double) throws -> String {
 
 @Test func aWorkersSubtitleSaysItsCache() throws {
     let cache = CacheSnapshot(at: 1000, lifetime: 300, tokens: 41_000)
-    #expect(try subtitle(cache, now: 1000 + 130).hasSuffix(" · 캐시 3분 남음"))
-    #expect(try subtitle(cache, now: 1000 + 400).hasSuffix(" · 캐시 만료됨"))
+    #expect(try subtitle(cache, now: 1000 + 130).hasSuffix(" · 캐시 3분 남음 (추정)"))
+    #expect(try subtitle(cache, now: 1000 + 400).hasSuffix(" · 캐시 만료됨 · 다시 쓰기 약 4.1만 토큰 (추정)"))
     #expect(try !subtitle(nil, now: 1000).contains("캐시"))
+}
+
+/// A screen with a head shows the cache there (`CacheStateBadge`): its subtitle does not say it again.
+@Test func aSessionWithAHeadLeavesTheCacheOutOfItsSubtitle() throws {
+    var s = Session(handle: "pane:solo:%8", agent: .claude, pid: 1, cwd: "/w", startedAt: nil, status: .wait, myTurn: false,
+                    since: nil, permissionPrompt: false, title: "", tmux: TmuxRef(session: "solo", window: "@2", pane: "%8"),
+                    transcript: nil, lastUser: "", lastAssistant: "", termProgram: nil)
+    s.cache = CacheSnapshot(at: 1000, lifetime: 300, tokens: 41_000)
+    let m = sidebarModel(board: Board(at: "2026-12-10T00:00:00.000Z", teams: [], loose: [s]), history: [], query: "",
+                         filter: .claude, historyLimit: 0, home: "/Users/me")
+    let row = try #require(m.liveRows.first)
+    #expect(!screenTitle(Screen(row.id), model: m, history: [], usage: UsageLedger().report(.week), now: 1100).subtitle.contains("캐시"))
 }
 
 @Test func aSaveThatFailsOrIsRefusedIsAProblemToShow() {

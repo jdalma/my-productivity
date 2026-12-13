@@ -837,6 +837,14 @@ public struct TaskBoardState: Hashable, Sendable {
     public private(set) var lastOK: Date?
     public private(set) var failure: TaskBoardFailure?
     private var busyStreak = 0
+    /// The user's answers sent from the app that no read has shown closed yet, by decision id (T174, R161 S1).
+    private var userAnswers: [String: UserAnswer] = [:]
+
+    private struct UserAnswer: Hashable, Sendable {
+        var chosen: String
+        var answer: String
+        var at: Date
+    }
 
     public init() {}
 
@@ -847,10 +855,29 @@ public struct TaskBoardState: Hashable, Sendable {
             lastOK = now
             failure = nil
             busyStreak = 0
+            // a read begun before the answer was recorded still has it open: shown answered until one has it closed
+            userAnswers = userAnswers.filter { id, _ in s.decisions?.contains { $0.id == id && $0.open } == true }
+            for (id, a) in userAnswers { mark(id, a) }
         case .failed(let f):
             failure = f
             if case .code("busy", _) = f { busyStreak += 1 } else { busyStreak = 0 }
         }
+    }
+
+    /// The user's answer, recorded by my-team: shown answered now, and over any read that still has it open (T174).
+    public mutating func answered(_ id: String, chosen: String, answer: String, at now: Date) {
+        let a = UserAnswer(chosen: chosen, answer: answer, at: now)
+        userAnswers[id] = a
+        mark(id, a)
+    }
+
+    private mutating func mark(_ id: String, _ a: UserAnswer) {
+        guard let i = status?.decisions?.firstIndex(where: { $0.id == id }) else { return }
+        status?.decisions?[i].open = false
+        status?.decisions?[i].chosen = a.chosen
+        status?.decisions?[i].answer = a.answer
+        status?.decisions?[i].answeredBy = "user"
+        status?.decisions?[i].answeredAt = isoString(a.at)
     }
 
     /// The failure to show: a single busy passes quietly, with or without data on screen (R6 L1).

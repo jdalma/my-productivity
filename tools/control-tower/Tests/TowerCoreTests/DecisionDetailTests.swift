@@ -37,12 +37,6 @@ private func decision(refs: [String] = [], answeredAt: String? = nil, editedAt: 
     #expect(decisionDetailFormatPath(base: "/s/teams") == "/s/docs/formats/decision.md")
 }
 
-@Test func theDecisionChangedWhenItWasLastAskedEditedOrAnswered() throws {
-    #expect(decisionChangedAt(try decision()) == Date(timeIntervalSince1970: 1_796_097_600))
-    let answered = try decision(answeredAt: "2026-12-01T05:00:00.000Z", editedAt: "2026-12-01T04:30:00.000Z")
-    #expect(decisionChangedAt(answered) == Date(timeIntervalSince1970: 1_796_101_200))
-}
-
 @Test func refsAreReadOrSaidUnreadAndTheTiedTicketsGoWithThem() throws {
     let home = try folder()
     try put("# 근거", home + "/notes/a.md")
@@ -68,15 +62,51 @@ private func decision(refs: [String] = [], answeredAt: String? = nil, editedAt: 
     let run: (String) -> Result<String, UsageAdviceFailure> = { calls.append($0); return .success("긴 결정 \(calls.count)") }
 
     let open = try decision()
-    let path = try decisionDetail(team: "t", decision: open, ticketPaths: [], base: base, home: dir, run: run).get()
+    let path = try decisionDetail(team: "t", decision: open, ticketPaths: [], base: base, home: dir, format: { nil }, run: run).get()
     #expect(path == dir + "/docs/t/decisions/detail/D#9-아주 자세히.md")
     #expect(calls.count == 1 && calls[0].contains("DECISION FORMAT"))
-    _ = try decisionDetail(team: "t", decision: open, ticketPaths: [], base: base, home: dir, run: run).get()
+    _ = try decisionDetail(team: "t", decision: open, ticketPaths: [], base: base, home: dir, format: { nil }, run: run).get()
     #expect(calls.count == 1)
 
     // board-answer after the kept file was written
     let later = ISO8601DateFormatter().string(from: Date(timeIntervalSinceNow: 60))
-    _ = try decisionDetail(team: "t", decision: decision(answeredAt: later), ticketPaths: [], base: base, home: dir, run: run).get()
+    _ = try decisionDetail(team: "t", decision: decision(answeredAt: later), ticketPaths: [], base: base, home: dir, format: { nil }, run: run).get()
     #expect(calls.count == 2)
     #expect(try String(contentsOfFile: path, encoding: .utf8) == "긴 결정 2\n")
+}
+
+@Test func aDecisionAnsweredWhileItsRunWentIsWrittenAgain() throws {
+    let dir = try folder()
+    let base = dir + "/teams"
+    try put("DECISION FORMAT", dir + "/docs/formats/decision.md")
+    var calls: [String] = []
+    let run: (String) -> Result<String, UsageAdviceFailure> = { calls.append($0); return .success("긴 결정 \(calls.count)") }
+    _ = try decisionDetail(team: "t", decision: decision(), ticketPaths: [], base: base, home: dir, format: { nil }, run: run).get()
+    // board-answer while `claude` wrote: the kept file is newer than the answer
+    let answered = try decision(answeredAt: "2026-12-01T05:00:00.000Z")
+    let path = try decisionDetail(team: "t", decision: answered, ticketPaths: [], base: base, home: dir, format: { nil }, run: run).get()
+    #expect(calls.count == 2 && calls[1].contains("A로 간다"))
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == "긴 결정 2\n")
+    _ = try decisionDetail(team: "t", decision: answered, ticketPaths: [], base: base, home: dir, format: { nil }, run: run).get()
+    #expect(calls.count == 2)
+}
+
+/// T171: the format is my-team's (`doc-format`, kind decision), the repo's one copy (T165), when it defines
+/// `아주 자세히`; the file beside the teams' docs folders when the call fails or an older my-team gives one without it.
+@Test func theDecisionFormatIsMyTeamsWhenItDefinesTheFullLevel() throws {
+    let full = "| 아주 자세히 | 근거 발췌 | (버튼) | … |"
+    let answer = { (status: Int32, stdout: String) in CommandResult(status: status, stdout: stdout, stderr: "") }
+    #expect(decisionFormat(answer: answer(0, ##"{"ok":true,"kind":"decision","format":"# 결정\n\##(full)"}"##)) == "# 결정\n\(full)")
+    #expect(decisionFormat(answer: answer(0, ##"{"ok":true,"kind":"decision","format":"# 결정, 자세히까지"}"##)) == nil, "before T165")
+    #expect(decisionFormat(answer: answer(1, #"{"ok":false,"code":"invalid"}"#)) == nil)
+    #expect(decisionFormat(answer: answer(0, "not json")) == nil)
+    #expect(decisionFormat(answer: nil) == nil, "my-team did not run")
+
+    let dir = try folder()
+    try put("FILE FORMAT", dir + "/docs/formats/decision.md")
+    var asked = ""
+    let run: (String) -> Result<String, UsageAdviceFailure> = { asked = $0; return .success("긴 결정") }
+    _ = try decisionDetail(team: "t", decision: decision(), ticketPaths: [], base: dir + "/teams", home: dir,
+                           format: { "MY-TEAM FORMAT" }, run: run).get()
+    #expect(asked.contains("# 포맷\n\nMY-TEAM FORMAT") && !asked.contains("FILE FORMAT"))
 }

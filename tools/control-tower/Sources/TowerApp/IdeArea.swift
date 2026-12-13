@@ -74,27 +74,58 @@ final class IdeState {
     func show(root: String) {
         onScreen = true
         guard root != session?.root else { return }
+        if let session { lastShown[session.root] = session.outside != nil ? link.map(Shown.link) : session.buffers.shown.map(Shown.file) }
         leave()
         searching = nil
         changes.select(workspace: root)
         session = IdeParking.session(for: root, makeEditor: makeEditor)
         session?.worker = worker
         session?.editor?.onSearch = { [weak self] in self?.search($0) }
-        if let pending, pending.root == root { Task { await take(pending) } }
+        if let pending, pending.root == root {
+            Task { await take(pending) }
+        } else if let session, session.outside == nil, session.buffers.shown == nil, let last = lastShown[root] {
+            Task {
+                switch last {
+                case .file(let path):
+                    await session.open(path)
+                    await sendMarkers()
+                case .link(let request): await show(request, in: session)
+                }
+            }
+        }
     }
+
+    /// What an editor showed: a file of its worktree, or a task board link's file, which is no buffer of its own.
+    private enum Shown {
+        case file(String)
+        case link(IdeOpenRequest)
+    }
+
+    /// What each worktree's editor showed when this window left it. An editor with no edits to keep is dropped
+    /// then, and a screen that showed the editor still does when the window comes back: the file opens again there.
+    @ObservationIgnored private var lastShown: [String: Shown] = [:]
+    /// The link whose file the editor shows, while it shows one (`session.outside`).
+    @ObservationIgnored private var link: IdeOpenRequest?
 
     /// A task board link (D#17): its file read-only at its line, in this window's editor once it shows `root`.
     func take(_ request: IdeOpenRequest) async {
         guard let session, session.root == request.root else { return pending = request }
         pending = nil
         log(.editorLinkOpened)
+        repeats.note(request.target.editorPath)
         opened()
+        await show(request, in: session)
+    }
+
+    private func show(_ request: IdeOpenRequest, in session: IdeSession) async {
         // the markers' places run git: off the main actor, with the file's read
         let (found, command) = await Task.detached {
             (marks(of: request.findings, workerCwd: request.root), targetOpen(request.target))
         }.value
         findingMarks = found
         await session.show(command)
+        // a link that could not be read shows nothing: the one shown before stays the one to show again
+        if command != nil, session === self.session { link = request }
         await sendMarkers()
     }
 
@@ -116,6 +147,7 @@ final class IdeState {
         onScreen = false
         leave()
         session = nil
+        lastShown = [:]
     }
 
     /// Lets go of the editor: one with edits that are not saved waits in `IdeParking`, its servers stopped until it
@@ -125,15 +157,24 @@ final class IdeState {
         if !IdeParking.park(session) { session.editor?.close() }
     }
 
+    @ObservationIgnored private var repeats = RepeatGuard()
+
     /// A tree line picked: a file opens in the editor, a folder does nothing.
     func pick(_ line: TreeLine) {
-        guard !line.isFolder, let session, let top = changes.diff(for: session.root)?.toplevel else { return }
+        guard !line.isFolder, let session, let top = changes.diff(for: session.root)?.toplevel,
+              repeats.allows(top + "/" + line.path) else { return }
         log(.editorFileOpened)
         opened()
         Task {
             await session.open(top + "/" + line.path)
             await sendMarkers()
         }
+    }
+
+    /// A tab picked: its file shows, and the tree's next click on another file is no repeat.
+    func showTab(_ path: String) {
+        repeats.note(path)
+        Task { await session?.open(path) }
     }
 
     /// The search panel in the tree's place (T39): what it looks for; nil while the tree shows.
@@ -160,6 +201,7 @@ final class IdeState {
         log(.searchResultPicked)
         opened()
         if line == nil { searching = nil }
+        repeats.note(session.root + "/" + path)
         await session.open(session.root + "/" + path, line: line)
         await sendMarkers()
     }
@@ -216,7 +258,7 @@ struct IdeArea: View {
                         } else {
                             DiffTreeSidebar(workspace: root, state: state.changes, pick: state.pick,
                                             menu: { line in AnyView(IdeTreeMenu(line: line, state: state)) },
-                                            fold: toggleTree)
+                                            fold: toggleTree, previews: false)
                                 .environment(\.workerWritten, state.workerWritten)
                         }
                     }
@@ -265,19 +307,19 @@ struct IdeArea: View {
             Divider()
             // buffers (I7): the open files once there are two, and the shown file's banner
             if state.buffers.tabs.count > 1 {
-                IdeTabs(buffers: state.buffers, written: state.session.map { Set($0.writes.last.keys) } ?? []) { path in Task { await state.session?.open(path) } }
+                IdeTabs(buffers: state.buffers, written: state.session.map { Set($0.writes.last.keys) } ?? []) { state.showTab($0) }
                 Divider()
             }
             if let banner = state.buffers.banner {
                 IdeBanner(banner: banner) { choice in Task { await state.session?.choose(choice) } }
                 Divider()
             }
-            if let problem = state.session?.saveError {
+            if let shown = state.buffers.shown, let problem = state.buffers.files[shown]?.saveProblem {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                     Text(problem).scaledFont(.callout).lineLimit(2)
                     Spacer(minLength: 8)
-                    Button("닫기") { state.session?.saveError = nil }
+                    Button("닫기") { state.session?.dismissSaveProblem(shown) }
                 }
                 .controlSize(.small)
                 .padding(.horizontal, 10).padding(.vertical, 6)
@@ -290,7 +332,7 @@ struct IdeArea: View {
                 EditorSlot(editor: editor)
                     .overlay {
                         if state.shown == nil {
-                            Text("오른쪽 트리에서 파일을 고르세요").foregroundStyle(.secondaryText)
+                            Text(editorPlaceholder(treeShown: IdeLayout(stored: stored).treeShown)).foregroundStyle(.secondaryText)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                                 .background(.background)
                         }
@@ -358,6 +400,8 @@ struct TerminalEditorSwitch: View {
                    help: (unsaved.map { $0 + ". " } ?? "") + "편집기를 봅니다 (⌘⇧E). 오른쪽 트리에서 파일을 누르면 열립니다") {
                 state.screens.show(editor: true, on: screen)
             }
+            // the dot is for the eye: VoiceOver hears the count in the value
+            .accessibilityLabel("편집기")
             .accessibilityValue(unsaved ?? "")
         }
     }
@@ -490,4 +534,27 @@ struct IdeOpenRequest: Equatable, Sendable {
 extension EnvironmentValues {
     /// Opens a file:line a task board text names in the board window's editor (D#17); nil where it has nowhere to open.
     @Entry var openTargetInIde: ((FileTarget) -> Void)?
+}
+
+/// The empty editor's line: where to find a file, the tree folded or not.
+func editorPlaceholder(treeShown: Bool) -> String {
+    treeShown ? "오른쪽 트리에서 파일을 고르세요" : "오른쪽의 트리 펴기 버튼으로 트리를 열어 파일을 고르세요 (⌘P로 이름 찾기)"
+}
+
+/// A double click on a tree line is two clicks and a primary action: the same key asked again within `window`
+/// seconds (the system's double click interval) is let through once.
+struct RepeatGuard {
+    let window: TimeInterval
+    private var last: (key: String, at: Date)?
+
+    init(window: TimeInterval = NSEvent.doubleClickInterval) { self.window = window }
+
+    mutating func allows(_ key: String, at now: Date = Date()) -> Bool {
+        if let last, last.key == key, now.timeIntervalSince(last.at) < window { return false }
+        last = (key, now)
+        return true
+    }
+
+    /// `key` opened another way: what `allows` compares the next ask with.
+    mutating func note(_ key: String, at now: Date = Date()) { last = (key, now) }
 }

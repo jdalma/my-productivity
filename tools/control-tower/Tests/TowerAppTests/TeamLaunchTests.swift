@@ -183,9 +183,10 @@ private func session(_ id: String, team: String?, worker: String, at: String, ag
     let other = launches.begin("lab", at: t0)  // another team is its own launch
     #expect(first && !again && other)
     #expect(launches.pending("shop"))
-    launches.settle(running: ["shop"], now: t0.addingTimeInterval(20))  // the board sees it run
+    _ = launches.settle(running: ["shop"], now: t0.addingTimeInterval(20))  // the board sees it run
     #expect(!launches.pending("shop") && launches.pending("lab"))
-    launches.settle(running: [], now: t0.addingTimeInterval(TeamLaunches.wait + 1))  // never came up: the button is back
+    _ = launches.ran("lab", config: "/t/lab.json", at: t0.addingTimeInterval(10), picks: 0)
+    _ = launches.settle(running: [], now: t0.addingTimeInterval(10 + TeamLaunches.wait + 1))  // never came up: the button is back
     #expect(!launches.pending("lab"))
     let retry = launches.begin("lab", at: t0.addingTimeInterval(TeamLaunches.wait + 2))
     #expect(retry)
@@ -596,6 +597,47 @@ private final class Stubs {
     #expect(!FileManager.default.fileExists(atPath: path), "a config is started as it is")
 }
 
+/// T164 U31: my-team start returned, and the board never saw the team: that is a failure to say, not a line that goes.
+/// A start still running is not one: its own timeout reports it.
+@Test func aStartThatReturnedButNeverShowedTheTeamIsReported() {
+    let t0 = Date(timeIntervalSince1970: 1_000)
+    var launches = TeamLaunches()
+    _ = launches.begin("shop", at: t0)
+    _ = launches.begin("lab", at: t0)
+    _ = launches.ran("shop", config: "/t/shop.json", at: t0.addingTimeInterval(30), picks: 0)
+    #expect(launches.settle(running: [], now: t0.addingTimeInterval(30 + TeamLaunches.wait - 1)).isEmpty)
+    let late = launches.settle(running: [], now: t0.addingTimeInterval(30 + TeamLaunches.wait + 1))
+    #expect(late.map(\.team) == ["shop"] && late.map(\.config) == ["/t/shop.json"])
+    #expect(!launches.pending("shop"))
+    #expect(launches.pending("lab"), "its my-team start has not returned: its timeout speaks for it")
+    #expect(launches.settle(running: [], now: t0.addingTimeInterval(10 * TeamLaunches.wait)).isEmpty)
+}
+
+/// T164 U32: the team's screen opens when its start returns only if the user has not picked another screen since.
+@Test func aStartedTeamsScreenOpensOnlyIfTheUserStayedWhereTheyWere() {
+    let t0 = Date(timeIntervalSince1970: 1_000)
+    var launches = TeamLaunches()
+    _ = launches.begin("shop", at: t0, picks: 3)
+    _ = launches.begin("lab", at: t0, picks: 3)
+    let stayed = launches.ran("shop", config: "/t/shop.json", at: t0.addingTimeInterval(20), picks: 3)
+    let movedOn = launches.ran("lab", config: "/t/lab.json", at: t0.addingTimeInterval(20), picks: 4)
+    #expect(stayed && !movedOn)
+}
+
+/// R158 S1: the board may see the team before its my-team start returns. Its 띄우는 중 line goes then, and the screen
+/// still opens when the start returns, if the user stayed.
+@Test func aTeamSeenBeforeItsStartReturnedStillOpensItsScreen() {
+    let t0 = Date(timeIntervalSince1970: 1_000)
+    var launches = TeamLaunches()
+    _ = launches.begin("shop", at: t0, picks: 0)
+    #expect(launches.settle(running: ["shop"], now: t0.addingTimeInterval(5)).isEmpty)
+    #expect(launches.teams.isEmpty, "running now: no 띄우는 중 line")
+    let opens = launches.ran("shop", config: "/t/shop.json", at: t0.addingTimeInterval(8), picks: 0)
+    #expect(opens)
+    #expect(!launches.pending("shop"))
+    #expect(launches.settle(running: [], now: t0.addingTimeInterval(8 + TeamLaunches.wait + 1)).isEmpty, "seen run: no failure")
+}
+
 /// A resumed run's config goes to ~/teams, which may not be there yet, before my-team starts it.
 @Test func aResumedRunsConfigIsWrittenInAFolderMadeForIt() throws {
     let root = NSTemporaryDirectory() + "resume-\(UUID().uuidString)"
@@ -605,8 +647,52 @@ private final class Stubs {
     #expect(try String(contentsOfFile: path, encoding: .utf8) == #"{"team_name":"t"}"# + "\n")
 }
 
+/// R138 L2: a team started elsewhere a moment ago, which the board has not seen: my-team refuses the start, and
+/// that is no failure to say.
+@Test func aStartRefusedBecauseTheTeamRunsAlreadyIsNoFailure() {
+    let refused = CommandError(argv: ["my-team"], output: "[my-team] error: Team 'shop' is already running. Use 'my-team shutdown --team shop' first.",
+                               status: 1)
+    #expect(teamAlreadyRuns(refused))
+    #expect(!teamAlreadyRuns(CommandError(argv: ["my-team"], output: "error: no such folder /w", status: 1)))
+    #expect(!teamAlreadyRuns(CancellationError()))
+}
+
+/// R170 L1: what the app does when a start ends. Refused because the team runs already: no failure, the launch
+/// waits for the board and the team's screen opens. Any other failure: said, and the launch is over.
+@Test func aStartRefusedBecauseTheTeamRunsAlreadyOpensTheTeamsScreenWithNoFailure() {
+    let t0 = Date(timeIntervalSince1970: 1_000)
+    let refused = CommandError(argv: ["my-team"], output: "[my-team] error: Team 'shop' is already running. Use 'my-team shutdown --team shop' first.",
+                               status: 1)
+    var launches = TeamLaunches()
+    _ = launches.begin("shop", at: t0, picks: 0)
+    let end = launches.ended("shop", config: "/t/shop.json", error: refused, at: t0.addingTimeInterval(1), picks: 0)
+    #expect(end.opens && end.failure == nil)
+    #expect(launches.pending("shop"), "띄우는 중 until the board sees the team")
+    _ = launches.settle(running: ["shop"], now: t0.addingTimeInterval(6))
+    #expect(!launches.pending("shop"))
+
+    // the user went to another screen meanwhile: no failure still, and they stay where they went
+    _ = launches.begin("lab", at: t0, picks: 0)
+    let stayed = launches.ended("lab", config: "/t/lab.json", error: refused, at: t0.addingTimeInterval(1), picks: 1)
+    #expect(!stayed.opens && stayed.failure == nil)
+
+    _ = launches.begin("den", at: t0, picks: 0)
+    let failed = launches.ended("den", config: "/t/den.json", error: CommandError(argv: ["my-team"], output: "error: no such folder /w", status: 1),
+                                at: t0.addingTimeInterval(1), picks: 0)
+    #expect(!failed.opens && failed.failure?.title == "“den” 팀을 띄우지 못함")
+    #expect(!launches.pending("den"), "the button is back")
+
+    _ = launches.begin("inn", at: t0, picks: 0)
+    let ran = launches.ended("inn", config: "/t/inn.json", error: nil, at: t0.addingTimeInterval(1), picks: 0)
+    #expect(ran.opens && ran.failure == nil)
+}
+
 @Test func aTeamThatDoesNotStartSaysWhyInTheApp() {
-    let said = teamStartFailure(team: "shop", CommandError(argv: ["my-team"], output: "Starting…\nerror: no such folder /w", status: 1))
+    let said = teamStartFailure(team: "shop", config: "/h/teams/my shop.json",
+                                CommandError(argv: ["my-team"], output: "Starting…\nerror: no such folder /w", status: 1))
     #expect(said.title == "“shop” 팀을 띄우지 못함")
     #expect(said.reason.hasPrefix("error: no such folder /w"))
+    // T164 U8: the command to try is the one with this team's config, ready to paste
+    #expect(said.reason.contains("my-team start --continue --config '/h/teams/my shop.json'"))
+    #expect(!said.reason.contains("<설정 파일>"))
 }

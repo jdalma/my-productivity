@@ -9,6 +9,8 @@ struct DecisionBriefView: View {
     let now: Date
     /// Off where the properties above already say who asked and when.
     var showsAsked = true
+    /// The option picked to answer with (T174); nil where the brief is only read.
+    var choice: Binding<String?>? = nil
     @Environment(\.boardIds) private var ids
 
     var body: some View {
@@ -42,11 +44,20 @@ struct DecisionBriefView: View {
 
     private func option(_ o: DecisionOption) -> some View {
         let recommended = brief.recommendation?.option == o.label
+        let chosen = choice?.wrappedValue == o.label
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text(o.label).scaledFont(.body, weight: .semibold).textSelection(.enabled)
                 if recommended {
                     Label("추천", systemImage: "star.fill").scaledFont(.caption1, weight: .bold).foregroundStyle(TaskColor.pink)
+                }
+                if let choice {
+                    Spacer(minLength: 8)
+                    Button(chosen ? "고름" : "고르기", systemImage: chosen ? "checkmark.circle.fill" : "circle") {
+                        choice.wrappedValue = o.label
+                    }
+                    .buttonStyle(.bordered)
+                    .help("\(o.label)로 답합니다. 아래 답하기에서 보냅니다")
                 }
             }
             if let d = o.detail?.nonEmptyText { MarkdownView(short: d) }
@@ -55,8 +66,10 @@ struct DecisionBriefView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(recommended ? TaskColor.pink : DiffColors.border, lineWidth: recommended ? 2 : 1))
-        .accessibilityElement(children: .combine)
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(chosen ? Color.accentColor : recommended ? TaskColor.pink : DiffColors.border,
+                                                               lineWidth: chosen || recommended ? 2 : 1))
+        // a card to choose keeps its 고르기 button an element of its own
+        .accessibilityElement(children: choice == nil ? .combine : .contain)
     }
 
     @ViewBuilder

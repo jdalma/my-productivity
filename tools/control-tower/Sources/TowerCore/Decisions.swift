@@ -76,6 +76,13 @@ public func openDecisions(_ s: TaskBoardStatus) -> [BoardDecision] {
     boardDecisions(s).filter(\.open).sorted { ($0.brief.askedAt ?? "", $0.id) < ($1.brief.askedAt ?? "", $1.id) }
 }
 
+/// The workers the user owes an answer: each one who asked a decision still open, and the assignee of each task
+/// stopped for one.
+public func workersAwaitingUser(_ s: TaskBoardStatus) -> Set<String> {
+    let assignees = Dictionary(s.tasks.map { ($0.id, $0.assignee) }, uniquingKeysWith: { a, _ in a })
+    return Set(openDecisions(s).flatMap { d in [d.brief.askedBy, d.taskId.flatMap { assignees[$0] ?? nil }] }.compactMap { $0 })
+}
+
 /// The decisions answered or withdrawn, the latest first.
 public func pastDecisions(_ s: TaskBoardStatus) -> [BoardDecision] {
     boardDecisions(s).filter { !$0.open }.sorted { ($0.answeredAt ?? "", $0.id) > ($1.answeredAt ?? "", $1.id) }
@@ -120,3 +127,49 @@ public struct SeenDecisions: Sendable {
         return true
     }
 }
+
+// The user's own answer (T174): my-team's board-answer as `user` (T173), which my-team refuses from a worker's process.
+
+/// `board-answer` of `decision` as the user: a wait by its task's id, a board-ask by its `D#N`.
+public func decisionAnswerArgv(team: String, decision: BoardDecision, chosen: String, answer: String,
+                               myTeam: String = myTeamBin) -> [String] {
+    let input = ["team_name": team, "by": "user", "id": decision.taskId ?? decision.id, "chosen": chosen, "answer": answer]
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    let json = String(decoding: (try? encoder.encode(input)) ?? Data(), as: UTF8.self)
+    return [myTeam, "api", "board-answer", "--input", json, "--json"]
+}
+
+public enum DecisionAnswerOutcome: Equatable, Sendable {
+    /// Recorded; `warning` when a notice did not reach a pane, which my-team still counts a success.
+    case recorded(warning: String?)
+    case failed(String)
+}
+
+/// What board-answer's answer says; a my-team from before T173 knows no `user` and is said so.
+func decisionAnswerOutcome(_ r: CommandResult?) -> DecisionAnswerOutcome {
+    struct Answer: Decodable { var ok: Bool; var code: String?; var message: String?; var warning: String? }
+    guard let r else { return .failed("my-team을 실행하지 못했습니다") }
+    guard let a = try? JSONDecoder().decode(Answer.self, from: Data(r.stdout.utf8)) else {
+        // stopped by its timeout, maybe while it told the panes: the record may be there (R161 L1)
+        if r.status == SIGTERM {
+            return .failed("my-team이 \(Int(decisionAnswerTimeout))초 안에 끝나지 않았습니다. 답이 기록됐을 수 있으니 작업판을 다시 읽어 확인하세요.")
+        }
+        let said = (r.stdout + r.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+        return .failed("my-team이 \(r.status)로 끝났습니다" + (said.isEmpty ? "" : ": \(said)"))
+    }
+    if a.ok { return .recorded(warning: a.warning) }
+    if a.message?.contains("'user' is not in team") == true {
+        return .failed("설치된 my-team이 앱에서 보낸 답을 받지 않습니다. my-team을 새로 설치하거나, 답을 pm에게 알려 주세요.")
+    }
+    return .failed(a.message ?? a.code ?? "my-team이 답을 기록하지 않았습니다")
+}
+
+/// Records the user's answer to `decision` on `team`'s board, without the variables of a worker's pane.
+public func answerDecision(team: String, decision: BoardDecision, chosen: String, answer: String) -> DecisionAnswerOutcome {
+    let argv = decisionAnswerArgv(team: team, decision: decision, chosen: chosen, answer: answer)
+    return decisionAnswerOutcome(try? liveTaskBoardRunner(argv, decisionAnswerTimeout, Set(taskBoardUnset)))
+}
+
+/// board-answer records, then types a notice into each pane it tells, which a busy pane can take seconds over.
+let decisionAnswerTimeout: TimeInterval = 30

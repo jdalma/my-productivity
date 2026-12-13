@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 import Testing
 import TowerCore
 @testable import TowerApp
@@ -205,3 +206,95 @@ private func until(_ done: () -> Bool) async throws {
     #expect(state.screens == { var s = IdeScreens(); s.show(editor: true, on: "team:x"); return s }())
     state.areaGone()
 }
+
+/// R124 L3: a file opened in one worktree shows again when the window comes back from another worktree's screen.
+@MainActor @Test func aFileOpenedShowsAgainAfterAnotherWorktreesScreen() async throws {
+    let (work, other) = (try folder(), try folder())
+    try "x\n".write(toFile: work + "/a.swift", atomically: true, encoding: .utf8)
+    let state = IdeState(page: try page())
+    state.show(root: work)
+    await state.session?.open(work + "/a.swift")
+    #expect(state.shown == work + "/a.swift")
+    state.show(root: other)
+    #expect(state.shown == nil)
+    state.show(root: work)
+    try await until { state.shown != nil }
+    #expect(state.shown == work + "/a.swift")
+    // a window closed starts afresh
+    state.close()
+    state.show(root: work)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(state.shown == nil)
+    state.close()
+}
+
+/// R124 L2: a team's tree is its orchestrator's folder, with no worker in tmux as well.
+@Test func aTeamsTreeIsItsOrchestratorsFolderWithNoWorkerInTmux() {
+    func worker(_ name: String, _ role: String, cwd: String) -> Worker {
+        let s = Session(handle: name, agent: .claude, pid: 1, cwd: cwd, startedAt: nil, status: .wait, myTurn: false, since: nil,
+                        permissionPrompt: false, title: "", tmux: nil, transcript: nil, lastUser: "", lastAssistant: "", termProgram: nil)
+        return Worker(session: s, workerName: name, role: role, description: "", paneId: "", alive: true, spool: 0, inbox: 0,
+                      sentPending: 0, oldestPendingAt: nil, stateFile: nil)
+    }
+    func team(_ workers: [Worker]) -> Team { Team(name: "t", sessionName: "my-team-t", startedAt: nil, attached: false, workers: workers) }
+    let t = team([worker("dev", "worker", cwd: "/dev"), worker("pm", "orchestrator", cwd: "/pm")])
+    #expect(attachTarget(team: t) == nil)
+    #expect(teamTreeRoot(t) == "/pm")
+    #expect(teamTreeRoot(team([worker("dev", "worker", cwd: "/dev")])) == "/dev")
+    #expect(teamTreeRoot(team([])) == nil)
+}
+
+/// R168 L1: a file a task board link showed, which is no buffer of the editor's, shows again too.
+@MainActor @Test func aLinksFileShowsAgainAfterAnotherWorktreesScreen() async throws {
+    let (work, other) = (try folder(), try folder())
+    let file = work + "/a.swift"
+    try "a\nb\n".write(toFile: file, atomically: true, encoding: .utf8)
+    let state = IdeState(page: try page())
+    state.show(root: work)
+    await state.take(IdeOpenRequest(root: work, target: .file(path: file, line: 2), findings: []))
+    #expect(state.shown == file && state.buffers.shown == nil)
+    state.show(root: other)
+    #expect(state.shown == nil)
+    state.show(root: work)
+    try await until { state.shown != nil }
+    #expect(state.shown == file && state.readOnly)
+    #expect(state.editor?.waiting.contains(.showFile(path: file, text: "a\nb\n", line: 2)) == true)
+    state.close()
+}
+
+/// R168a L1: a link whose file cannot be read leaves the file shown as it was, and it is that file which shows again.
+@MainActor @Test func aLinkThatCannotBeReadLeavesTheLinkShownToShowAgain() async throws {
+    let (work, other) = (try folder(), try folder())
+    let file = work + "/a.swift"
+    try "a\nb\n".write(toFile: file, atomically: true, encoding: .utf8)
+    let state = IdeState(page: try page())
+    state.show(root: work)
+    await state.take(IdeOpenRequest(root: work, target: .file(path: file, line: 2), findings: []))
+    await state.take(IdeOpenRequest(root: work, target: .commit(repo: work, commit: "abc1234", path: "gone.md", line: 1), findings: []))
+    #expect(state.status == "열 수 없음" && state.shown == file)
+    state.show(root: other)
+    state.show(root: work)
+    try await until { state.shown != nil }
+    #expect(state.shown == file)
+    state.close()
+}
+
+/// R168 L2: the screen of a team with no worker in tmux draws the IDE area, which shows the orchestrator's folder.
+@MainActor @Test func aTeamWithNoWorkerInTmuxHasTheIdeAreaOnItsScreen() async throws {
+    let work = try folder()
+    let s = Session(handle: "pm", agent: .claude, pid: 1, cwd: work, startedAt: nil, status: .wait, myTurn: false, since: nil,
+                    permissionPrompt: false, title: "", tmux: nil, transcript: nil, lastUser: "", lastAssistant: "", termProgram: nil)
+    let pm = Worker(session: s, workerName: "pm", role: "orchestrator", description: "", paneId: "", alive: true, spool: 0, inbox: 0,
+                    sentPending: 0, oldestPendingAt: nil, stateFile: nil)
+    let team = Team(name: "t", sessionName: "my-team-t", startedAt: nil, attached: false, workers: [pm])
+    let state = IdeState(page: try page())
+    let window = NSWindow(contentRect: .init(x: -20000, y: -20000, width: 800, height: 500), styleMask: .borderless,
+                          backing: .buffered, defer: false)
+    window.contentView = NSHostingView(rootView: VStack { TeamWithoutTerminal(team: team, at: "", ide: state) })
+    window.orderBack(nil)
+    defer { window.contentView = nil; window.orderOut(nil) }
+    try await until { state.session != nil }
+    #expect(state.session?.root == work)
+    state.close()
+}
+

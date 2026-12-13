@@ -847,7 +847,8 @@ private struct DetailView: View {
     }
 
     /// A team's line: its head, and its whole tmux window under it with the folder tree of its orchestrator's folder
-    /// on the right; a file picked there opens the editor in the terminal's place.
+    /// on the right; a file picked there opens the editor in the terminal's place. A team with no worker in tmux has
+    /// the tree all the same, beside the editor.
     private func teamDetail(_ team: Team) -> some View {
         let screen = ViewSwitch.team(team.name)
         let target = attachTarget(team: team)
@@ -863,12 +864,13 @@ private struct DetailView: View {
                     Button("작업판 열기", systemImage: "checklist") { openBoard(team.name) }
                 }
             }
-            if let target, let lead = team.workers.first(where: { $0.role == "orchestrator" }) ?? team.workers.first {
-                IdeArea(root: lead.session.cwd, at: board.at, state: ide, screen: screen,
+            if let target, let root = teamTreeRoot(team) {
+                IdeArea(root: root, at: board.at, state: ide, screen: screen,
                         terminal: AnyView(TerminalArea(target: target, picked: openPane, repick: repick, keyboard: keyboard)))
             } else {
                 Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondaryText).padding(.vertical, 8)
-                Spacer(minLength: 0)
+                // no terminal to put in the editor's place: the editor and the tree alone
+                if let root = teamTreeRoot(team) { IdeArea(root: root, at: board.at, state: ide) } else { Spacer(minLength: 0) }
             }
         }
         .padding(16)
@@ -1263,4 +1265,9 @@ private struct LaunchingTeamLine: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(team), 띄우는 중")
     }
+}
+
+/// The folder a team's screen shows the tree of: its orchestrator's, or its first worker's. nil for a team of none.
+func teamTreeRoot(_ team: Team) -> String? {
+    (team.workers.first { $0.role == "orchestrator" } ?? team.workers.first)?.session.cwd
 }

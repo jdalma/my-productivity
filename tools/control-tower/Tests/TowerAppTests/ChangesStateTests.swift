@@ -143,6 +143,21 @@ private struct CountedReads {
     #expect(s.fullTreeFailed)
 }
 
+/// R124 L5: a list that failed is read again at the next refresh of the same diff, not only once the diff changes.
+@MainActor @Test func aFailedListIsReadAgainAtTheNextRefresh() async {
+    let fails = OSAllocatedUnfairLock(initialState: true)
+    let s = ChangesState(reads: DiffReads(diff: { _, _ in loaded("let a = 1") },
+                                          files: { _, _ in fails.withLock { $0 } ? nil : ["a.swift"] }))
+    await s.load(workspace: "/w")
+    s.treeMode = .all
+    await s.loadFullTree()
+    #expect(s.fullTreeFailed)
+    fails.withLock { $0 = false }
+    await s.load(workspace: "/w")
+    #expect(!s.fullTreeFailed)
+    #expect(s.fullTree?.nodes.map(\.name) == ["a.swift"])
+}
+
 private let docs = TreeLine(ChangeTreeNode(name: "docs", path: "docs", kind: .directory([])), part: nil)
 
 @MainActor @Test func aFolderOpensAndClosesAgainstItsDefault() {

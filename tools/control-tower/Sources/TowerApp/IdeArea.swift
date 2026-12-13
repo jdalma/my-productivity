@@ -74,14 +74,26 @@ final class IdeState {
     func show(root: String) {
         onScreen = true
         guard root != session?.root else { return }
+        if let session { lastShown[session.root] = session.buffers.shown }
         leave()
         searching = nil
         changes.select(workspace: root)
         session = IdeParking.session(for: root, makeEditor: makeEditor)
         session?.worker = worker
         session?.editor?.onSearch = { [weak self] in self?.search($0) }
-        if let pending, pending.root == root { Task { await take(pending) } }
+        if let pending, pending.root == root {
+            Task { await take(pending) }
+        } else if let session, session.buffers.shown == nil, let file = lastShown[root] {
+            Task {
+                await session.open(file)
+                await sendMarkers()
+            }
+        }
     }
+
+    /// The file each worktree's editor showed when this window left it. An editor with no edits to keep is dropped
+    /// then, and a screen that showed the editor still does when the window comes back: the file opens again there.
+    @ObservationIgnored private var lastShown: [String: String] = [:]
 
     /// A task board link (D#17): its file read-only at its line, in this window's editor once it shows `root`.
     func take(_ request: IdeOpenRequest) async {
@@ -117,6 +129,7 @@ final class IdeState {
         onScreen = false
         leave()
         session = nil
+        lastShown = [:]
     }
 
     /// Lets go of the editor: one with edits that are not saved waits in `IdeParking`, its servers stopped until it

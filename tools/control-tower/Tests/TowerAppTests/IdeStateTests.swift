@@ -205,3 +205,40 @@ private func until(_ done: () -> Bool) async throws {
     #expect(state.screens == { var s = IdeScreens(); s.show(editor: true, on: "team:x"); return s }())
     state.areaGone()
 }
+
+/// R124 L3: a file opened in one worktree shows again when the window comes back from another worktree's screen.
+@MainActor @Test func aFileOpenedShowsAgainAfterAnotherWorktreesScreen() async throws {
+    let (work, other) = (try folder(), try folder())
+    try "x\n".write(toFile: work + "/a.swift", atomically: true, encoding: .utf8)
+    let state = IdeState(page: try page())
+    state.show(root: work)
+    await state.session?.open(work + "/a.swift")
+    #expect(state.shown == work + "/a.swift")
+    state.show(root: other)
+    #expect(state.shown == nil)
+    state.show(root: work)
+    try await until { state.shown != nil }
+    #expect(state.shown == work + "/a.swift")
+    // a window closed starts afresh
+    state.close()
+    state.show(root: work)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(state.shown == nil)
+    state.close()
+}
+
+/// R124 L2: a team's tree is its orchestrator's folder, with no worker in tmux as well.
+@Test func aTeamsTreeIsItsOrchestratorsFolderWithNoWorkerInTmux() {
+    func worker(_ name: String, _ role: String, cwd: String) -> Worker {
+        let s = Session(handle: name, agent: .claude, pid: 1, cwd: cwd, startedAt: nil, status: .wait, myTurn: false, since: nil,
+                        permissionPrompt: false, title: "", tmux: nil, transcript: nil, lastUser: "", lastAssistant: "", termProgram: nil)
+        return Worker(session: s, workerName: name, role: role, description: "", paneId: "", alive: true, spool: 0, inbox: 0,
+                      sentPending: 0, oldestPendingAt: nil, stateFile: nil)
+    }
+    func team(_ workers: [Worker]) -> Team { Team(name: "t", sessionName: "my-team-t", startedAt: nil, attached: false, workers: workers) }
+    let t = team([worker("dev", "worker", cwd: "/dev"), worker("pm", "orchestrator", cwd: "/pm")])
+    #expect(attachTarget(team: t) == nil)
+    #expect(teamTreeRoot(t) == "/pm")
+    #expect(teamTreeRoot(team([worker("dev", "worker", cwd: "/dev")])) == "/dev")
+    #expect(teamTreeRoot(team([])) == nil)
+}

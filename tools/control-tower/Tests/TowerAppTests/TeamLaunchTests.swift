@@ -657,6 +657,36 @@ private final class Stubs {
     #expect(!teamAlreadyRuns(CancellationError()))
 }
 
+/// R170 L1: what the app does when a start ends. Refused because the team runs already: no failure, the launch
+/// waits for the board and the team's screen opens. Any other failure: said, and the launch is over.
+@Test func aStartRefusedBecauseTheTeamRunsAlreadyOpensTheTeamsScreenWithNoFailure() {
+    let t0 = Date(timeIntervalSince1970: 1_000)
+    let refused = CommandError(argv: ["my-team"], output: "[my-team] error: Team 'shop' is already running. Use 'my-team shutdown --team shop' first.",
+                               status: 1)
+    var launches = TeamLaunches()
+    _ = launches.begin("shop", at: t0, picks: 0)
+    let end = launches.ended("shop", config: "/t/shop.json", error: refused, at: t0.addingTimeInterval(1), picks: 0)
+    #expect(end.opens && end.failure == nil)
+    #expect(launches.pending("shop"), "띄우는 중 until the board sees the team")
+    _ = launches.settle(running: ["shop"], now: t0.addingTimeInterval(6))
+    #expect(!launches.pending("shop"))
+
+    // the user went to another screen meanwhile: no failure still, and they stay where they went
+    _ = launches.begin("lab", at: t0, picks: 0)
+    let stayed = launches.ended("lab", config: "/t/lab.json", error: refused, at: t0.addingTimeInterval(1), picks: 1)
+    #expect(!stayed.opens && stayed.failure == nil)
+
+    _ = launches.begin("den", at: t0, picks: 0)
+    let failed = launches.ended("den", config: "/t/den.json", error: CommandError(argv: ["my-team"], output: "error: no such folder /w", status: 1),
+                                at: t0.addingTimeInterval(1), picks: 0)
+    #expect(!failed.opens && failed.failure?.title == "“den” 팀을 띄우지 못함")
+    #expect(!launches.pending("den"), "the button is back")
+
+    _ = launches.begin("inn", at: t0, picks: 0)
+    let ran = launches.ended("inn", config: "/t/inn.json", error: nil, at: t0.addingTimeInterval(1), picks: 0)
+    #expect(ran.opens && ran.failure == nil)
+}
+
 @Test func aTeamThatDoesNotStartSaysWhyInTheApp() {
     let said = teamStartFailure(team: "shop", config: "/h/teams/my shop.json",
                                 CommandError(argv: ["my-team"], output: "Starting…\nerror: no such folder /w", status: 1))

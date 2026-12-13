@@ -177,6 +177,20 @@ struct TeamLaunches {
     }
 }
 
+extension TeamLaunches {
+    /// `my-team start` of `team` ended, with `error` when it failed: whether the team's screen may open, and the
+    /// failure to say. A start my-team refused because the team runs already (`teamAlreadyRuns`) ended as one that
+    /// ran: the team is up, and the board has `wait` to see it.
+    mutating func ended(_ team: String, config: String, error: (any Error)?, at now: Date,
+                        picks: Int) -> (opens: Bool, failure: Failure?) {
+        if let error, !teamAlreadyRuns(error) {
+            cancel(team)
+            return (false, teamStartFailure(team: team, config: config, error))
+        }
+        return (ran(team, config: config, at: now, picks: picks), nil)
+    }
+}
+
 /// The new-team terminal's command: makes `teams` when the machine has none yet, and starts Claude in it.
 func newTeamCommand(teams: String, claude: String) -> [String] {
     ["/bin/sh", "-c", #"mkdir -p "$1" && cd "$1" && exec "$2" "$3""#, "sh", teams, claude, newTeamPrompt]

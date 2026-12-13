@@ -292,16 +292,16 @@ final class Tower {
     /// `my-team start --detached` in the background; the sidebar shows the team as starting meanwhile (`launches`).
     private func startTeam(_ team: String, config: String) {
         Task {
+            var failed: (any Error)?
             do {
                 try await FocusRunner.run([teamStartArgv(config: config, myTeam: myTeamBin)], env: myTeamEnvironment(),
                                           timeout: teamStartTimeout)
-                if launches.ran(team, config: config, at: Date(), picks: screenPicks) { appSelectRequest = .team(team) }
-            } catch where teamAlreadyRuns(error) {
-                if launches.ran(team, config: config, at: Date(), picks: screenPicks) { appSelectRequest = .team(team) }
             } catch {
-                launches.cancel(team)
-                show(teamStartFailure(team: team, config: config, error))
+                failed = error
             }
+            let end = launches.ended(team, config: config, error: failed, at: Date(), picks: screenPicks)
+            if end.opens { appSelectRequest = .team(team) }
+            if let failure = end.failure { show(failure) }
         }
     }
 

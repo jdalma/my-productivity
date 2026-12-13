@@ -901,7 +901,7 @@ private func teamHistory(_ id: String, team: String?, worker: String, at: String
     #expect(sections[2].lines.map(\.target).contains(.terminal(handle: "pid:9")), "the same session below goes to its terminal")
     #expect(mine[0].title == "\(model(board).queue[0].title) · 답 기다림 20분 · Claude")
     #expect(mine[1].title.hasSuffix(" · 답 기다림 5분 · t"))
-    #expect(mine.allSatisfy { $0.symbol == nil }, "their turn only ended: no hand (T200)")
+    #expect(mine.map(\.symbol) == ["hand.raised.fill", nil], "a single session waits for the user; the worker's turn only ended (T200, T203)")
 
     #expect(sections[1].lines == [MenuItemLine(title: "t · 내 차례 1", symbol: "macwindow", target: .board(.live("pane:t:%2#1")))])
     #expect(sections[3].lines.map(\.symbol) == ["ellipsis.circle"])
@@ -1093,8 +1093,9 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
 }
 
 /// T200: the hand is for a worker the user owes an answer on the team's board (it asked an open decision, or its task
-/// stopped for one). A turn that only ended, and a session that rests, draw no icon; working, a permission prompt and
-/// done draw theirs. The state, its words and the counts stay.
+/// stopped for one). A worker's turn that only ended, and a session that rests, draw no icon; working, a permission
+/// prompt and done draw theirs. A session outside any team has the hand whenever its turn ended (T203). The state,
+/// its words and the counts stay.
 @Test func theHandIsOnlyForAWorkerTheUserOwesAnAnswer() throws {
     func waits(_ name: String, _ pane: String) -> Worker { worker(name, session: session("pane:t:\(pane)", myTurn: true)) }
     let board = Board(at: at, teams: [
@@ -1119,12 +1120,12 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     #expect(icons["asker"] == .waiting && icons["stopped"] == .waiting)
     #expect(icons["rested"] == .some(nil) && icons["idle"] == .some(nil))
     #expect(icons["busy"] == .spinner)
-    #expect(with.liveRows.last?.drawnIcon == nil, "a single session keeps no board: its turn only ended")
+    #expect(with.liveRows.last?.drawnIcon == .waiting, "a single session has no board to ask on: its turn ended, it waits for the user")
     // the states and the counts are the same with and without the board
     let without = model(board)
     #expect(with.liveRows.map(\.badge) == without.liveRows.map(\.badge))
     #expect(with.teams.map(\.myTurn) == without.teams.map(\.myTurn) && with.queue.map(\.id) == without.queue.map(\.id))
-    #expect(without.liveRows.allSatisfy { $0.drawnIcon != .waiting }, "no board read: no hand")
+    #expect(without.teams.flatMap(\.rows).allSatisfy { $0.drawnIcon != .waiting }, "no board read: no worker has the hand")
 
     let lines = menuSections(menuModel(board, history: [], home: "/Users/me", taskBoards: ["t": status])).flatMap(\.lines)
     #expect(lines.first { $0.title.hasPrefix("asker") }?.symbol == "hand.raised.fill")

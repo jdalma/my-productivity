@@ -111,7 +111,7 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   the state. The icon: a spinner while it works, a red mark for a permission prompt, a green check when done, and an
   orange hand only for a worker the user owes an answer on the team's task board (it asked a decision still open, or
   its task is stopped for one). A worker whose turn only ended, or that rests, has no icon, its place left empty; the
-  tooltip still says its state. A worker whose folder is a git work tree with changes has `+N −M` before the time: the lines added and
+  tooltip still says its state. A session outside any team has the hand whenever its turn ended. A worker whose folder is a git work tree with changes has `+N −M` before the time: the lines added and
   removed against the base the diff window uses (a base picked there too), its 커밋된 변경 and 미커밋 변경 counts
   added up, so a line committed and then changed again counts twice. Untracked files count as added lines by the
   diff window's rules (the first 200, up to 1 MB each); a binary file counts no lines. No changes, or a folder

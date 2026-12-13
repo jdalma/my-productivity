@@ -87,11 +87,12 @@ struct LiveRow: Equatable {
     /// The user owes this worker an answer on its team's task board (`workersAwaitingUser`).
     var asksUser = false
 
-    /// The icon the row draws. A session whose turn only ended, or that rests, draws none: the hand is for a worker
-    /// the user owes an answer. The states and their counts stay `badge`'s.
+    /// The icon the row draws. A worker whose turn only ended, or a session that rests, draws none: the hand is for a
+    /// worker the user owes an answer, and for a session outside any team, which waits for the user whenever its turn
+    /// ended and has no board to ask on. The states and their counts stay `badge`'s.
     var drawnIcon: StatusIcon? {
         switch badge {
-        case .waitingForUser: asksUser ? .waiting : nil
+        case .waitingForUser: asksUser || worker == nil ? .waiting : nil
         case .idle: nil
         case .working, .permission, .done: badge.icon
         }

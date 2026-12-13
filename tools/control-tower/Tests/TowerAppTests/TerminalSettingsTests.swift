@@ -43,14 +43,19 @@ import Testing
     #expect(!families.contains("Helvetica"))
 }
 
-/// R123 L2: the user's own text color starts from the theme's text color, not from a fixed light gray that reads
-/// 1.37:1 on the bright theme's white. A color stored before stays.
-@Test func theUsersOwnTextColorStartsFromTheThemes() {
-    #expect(terminalTextColorStart(stored: nil, theme: .bright, systemText: 0x000000) == 0x000000)
-    #expect(terminalTextColorStart(stored: nil, theme: .highContrast, systemText: 0x000000) == 0xFFFFFF)
-    #expect(terminalTextColorStart(stored: nil, theme: .soft, systemText: 0x000000) == 0xABB2BF)
-    #expect(terminalTextColorStart(stored: "#112233", theme: .soft, systemText: 0x000000) == 0x112233)
+/// R123 L2, R169 L1: the user's own text color starts from the theme's text color, not from a fixed light gray that
+/// reads 1.37:1 on the bright theme's white. Turning it on stores nothing, so turned off, the theme changed and
+/// turned on again, it starts from the theme of now; a color they picked stays.
+@Test func theUsersOwnTextColorStartsFromTheThemeOfNow() {
+    #expect(terminalTextColorStart(stored: "", theme: .bright, systemText: 0x000000) == 0x000000)
+    #expect(terminalTextColorStart(stored: "", theme: .highContrast, systemText: 0x000000) == 0xFFFFFF)
+    #expect(terminalTextColorStart(stored: "", theme: .soft, systemText: 0x000000) == 0xABB2BF)
     #expect(terminalTextColorStart(stored: "bad", theme: .soft, systemText: 0x000000) == 0xABB2BF)
+    // on with none picked: the terminal draws the theme's text, whatever theme comes next
+    #expect(terminalTextColor(on: true, stored: "") == nil)
+    // picked: kept over every theme, on again after off
+    #expect(terminalTextColorStart(stored: "#112233", theme: .soft, systemText: 0x000000) == 0x112233)
+    #expect(terminalTextColor(on: true, stored: "#112233") == 0x112233)
 }
 
 /// R123 L3: a terminal view takes the look's palette, text and background, and the user's own text color over the

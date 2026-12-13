@@ -109,10 +109,11 @@ func hexString(_ rgb: UInt32) -> String { String(format: "#%06X", rgb) }
 /// The user's own text color, when they turned it on and it is stored readably.
 func terminalTextColor(on: Bool, stored: String) -> UInt32? { on ? rgbHex(stored) : nil }
 
-/// The color the user's own text color starts from when they turn it on: one they stored before, else the theme's
-/// text color, the system's (`systemText`) for a theme that follows the appearance.
-func terminalTextColorStart(stored: String?, theme: TerminalTheme, systemText: UInt32) -> UInt32 {
-    stored.flatMap(rgbHex) ?? theme.ground?.text ?? systemText
+/// The color the picker of the user's own text color shows: the one they picked, else the theme's text color, the
+/// system's (`systemText`) for a theme that follows the appearance. Nothing is stored until they pick one, so the
+/// terminal's text stays the theme's, whichever theme, while they have picked none.
+func terminalTextColorStart(stored: String, theme: TerminalTheme, systemText: UInt32) -> UInt32 {
+    rgbHex(stored) ?? theme.ground?.text ?? systemText
 }
 
 func nsColor(rgb: UInt32) -> NSColor {
@@ -131,7 +132,7 @@ struct TerminalLook: Equatable {
         @AppStorage(TerminalSettingsKey.size) var size = TerminalFontSize.standard.value
         @AppStorage(TerminalSettingsKey.theme) var theme = TerminalTheme.bright.rawValue
         @AppStorage(TerminalSettingsKey.customText) var customText = false
-        @AppStorage(TerminalSettingsKey.text) var text = hexString(0xDCDCDC)
+        @AppStorage(TerminalSettingsKey.text) var text = ""
 
         var look: TerminalLook {
             TerminalLook(font: terminalFont(ofSize: TerminalFontSize(stored: size).value, named: font),
@@ -166,16 +167,12 @@ struct TerminalSettingsView: View {
                 Picker("테마", selection: stored.$theme) {
                     ForEach(TerminalTheme.allCases, id: \.self) { Text($0.label).tag($0.rawValue) }
                 }
-                Toggle("기본 글자 색 직접 정하기", isOn: Binding(get: { stored.customText }, set: { on in
-                    if on {
-                        stored.text = hexString(terminalTextColorStart(
-                            stored: UserDefaults.standard.string(forKey: TerminalSettingsKey.text),
-                            theme: TerminalTheme(stored: stored.theme), systemText: systemText))
-                    }
-                    stored.customText = on
-                }))
+                Toggle("기본 글자 색 직접 정하기", isOn: stored.$customText)
                 ColorPicker("기본 글자 색", selection: Binding(
-                    get: { Color(nsColor: nsColor(rgb: rgbHex(stored.text) ?? 0xDCDCDC)) },
+                    get: {
+                        Color(nsColor: nsColor(rgb: terminalTextColorStart(
+                            stored: stored.text, theme: TerminalTheme(stored: stored.theme), systemText: systemText)))
+                    },
                     set: { stored.text = hexString(rgb(of: $0)) }), supportsOpacity: false)
                     .disabled(!stored.customText)
             } header: {

@@ -18,6 +18,9 @@ export function runApiGuide(input = {}, env = process.env) {
     const pinned = env.MY_TEAM_WORKER ?? '';
     const worker = input.worker ?? (pinned.includes('/') ? pinned.slice(pinned.indexOf('/') + 1) : undefined);
     const me = (manifest.workers ?? []).find((w) => w.name === worker);
-    const guide = generateGuide(input.topic, { teamName: manifest.team_name ?? input.team_name, workerRole: me?.role ?? null, solo: Boolean(manifest.solo) });
+    // a manifest that does not say (a start before solo was recorded) may be a solo team's, whose pm has no
+    // Delegation discipline to be pointed to: the guide spells those rules out, which holds for either kind
+    const solo = manifest.solo !== false;
+    const guide = generateGuide(input.topic, { teamName: manifest.team_name ?? input.team_name, workerRole: me?.role ?? null, solo });
     return { ok: true, topic: input.topic, guide };
 }

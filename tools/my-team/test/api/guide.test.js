@@ -22,7 +22,7 @@ function team(t, extra = {}) {
     const root = join(base, 'gt');
     mkdirSync(root, { recursive: true });
     writeFileSync(join(root, 'manifest.json'), JSON.stringify({
-        team_name: 'gt', state_root: root, session_name: 'my-team-gt-x:0', board: { store: 'sqlite' }, ...extra,
+        team_name: 'gt', state_root: root, session_name: 'my-team-gt-x:0', board: { store: 'sqlite' }, solo: false, ...extra,
         workers: [{ name: 'pm', role: 'orchestrator' }, { name: 'core', role: 'worker' }].map((w) => ({ ...w, agent_type: 'claude', pane_id: '%999' })),
     }));
     return base;
@@ -54,6 +54,14 @@ test('guide prints the text the overlay generator makes for the worker\'s role, 
 
 test('guide of a solo team spells out what the solo dev has no Delegation discipline for', (t) => {
     const base = team(t, { solo: true });
+    const pm = run(base, ['guide', '--topic', 'pm'], 'gt/pm');
+    assert.equal(pm.code, 0, pm.err);
+    assert.doesNotMatch(pm.out, /Delegation discipline/);
+    assert.match(pm.out, /expensive to undo \(a DB migration/);
+});
+
+test('guide of a team whose manifest does not say solo spells it out too: its pm may be a solo dev started before', (t) => {
+    const base = team(t, { solo: undefined });
     const pm = run(base, ['guide', '--topic', 'pm'], 'gt/pm');
     assert.equal(pm.code, 0, pm.err);
     assert.doesNotMatch(pm.out, /Delegation discipline/);

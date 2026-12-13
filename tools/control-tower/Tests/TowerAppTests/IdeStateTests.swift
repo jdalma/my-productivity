@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 import Testing
 import TowerCore
 @testable import TowerApp
@@ -242,3 +243,41 @@ private func until(_ done: () -> Bool) async throws {
     #expect(teamTreeRoot(team([worker("dev", "worker", cwd: "/dev")])) == "/dev")
     #expect(teamTreeRoot(team([])) == nil)
 }
+
+/// R168 L1: a file a task board link showed, which is no buffer of the editor's, shows again too.
+@MainActor @Test func aLinksFileShowsAgainAfterAnotherWorktreesScreen() async throws {
+    let (work, other) = (try folder(), try folder())
+    let file = work + "/a.swift"
+    try "a\nb\n".write(toFile: file, atomically: true, encoding: .utf8)
+    let state = IdeState(page: try page())
+    state.show(root: work)
+    await state.take(IdeOpenRequest(root: work, target: .file(path: file, line: 2), findings: []))
+    #expect(state.shown == file && state.buffers.shown == nil)
+    state.show(root: other)
+    #expect(state.shown == nil)
+    state.show(root: work)
+    try await until { state.shown != nil }
+    #expect(state.shown == file && state.readOnly)
+    #expect(state.editor?.waiting.contains(.showFile(path: file, text: "a\nb\n", line: 2)) == true)
+    state.close()
+}
+
+/// R168 L2: the screen of a team with no worker in tmux draws the IDE area, which shows the orchestrator's folder.
+@MainActor @Test func aTeamWithNoWorkerInTmuxHasTheIdeAreaOnItsScreen() async throws {
+    let work = try folder()
+    let s = Session(handle: "pm", agent: .claude, pid: 1, cwd: work, startedAt: nil, status: .wait, myTurn: false, since: nil,
+                    permissionPrompt: false, title: "", tmux: nil, transcript: nil, lastUser: "", lastAssistant: "", termProgram: nil)
+    let pm = Worker(session: s, workerName: "pm", role: "orchestrator", description: "", paneId: "", alive: true, spool: 0, inbox: 0,
+                    sentPending: 0, oldestPendingAt: nil, stateFile: nil)
+    let team = Team(name: "t", sessionName: "my-team-t", startedAt: nil, attached: false, workers: [pm])
+    let state = IdeState(page: try page())
+    let window = NSWindow(contentRect: .init(x: -20000, y: -20000, width: 800, height: 500), styleMask: .borderless,
+                          backing: .buffered, defer: false)
+    window.contentView = NSHostingView(rootView: VStack { TeamWithoutTerminal(team: team, at: "", ide: state) })
+    window.orderBack(nil)
+    defer { window.contentView = nil; window.orderOut(nil) }
+    try await until { state.session != nil }
+    #expect(state.session?.root == work)
+    state.close()
+}
+

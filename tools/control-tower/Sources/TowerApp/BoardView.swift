@@ -868,9 +868,7 @@ private struct DetailView: View {
                 IdeArea(root: root, at: board.at, state: ide, screen: screen,
                         terminal: AnyView(TerminalArea(target: target, picked: openPane, repick: repick, keyboard: keyboard)))
             } else {
-                Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondaryText).padding(.vertical, 8)
-                // no terminal to put in the editor's place: the editor and the tree alone
-                if let root = teamTreeRoot(team) { IdeArea(root: root, at: board.at, state: ide) } else { Spacer(minLength: 0) }
+                TeamWithoutTerminal(team: team, at: board.at, ide: ide)
             }
         }
         .padding(16)
@@ -1271,3 +1269,17 @@ private struct LaunchingTeamLine: View {
 func teamTreeRoot(_ team: Team) -> String? {
     (team.workers.first { $0.role == "orchestrator" } ?? team.workers.first)?.session.cwd
 }
+
+/// A team's screen under its head when none of its workers is in tmux: why there is no terminal, and the editor with
+/// the folder tree all the same, with no terminal to put in the editor's place.
+struct TeamWithoutTerminal: View {
+    let team: Team
+    let at: String
+    let ide: IdeState
+
+    var body: some View {
+        Text("tmux 안에서 도는 워커가 없어 터미널을 붙일 수 없습니다.").foregroundStyle(.secondaryText).padding(.vertical, 8)
+        if let root = teamTreeRoot(team) { IdeArea(root: root, at: at, state: ide) } else { Spacer(minLength: 0) }
+    }
+}
+

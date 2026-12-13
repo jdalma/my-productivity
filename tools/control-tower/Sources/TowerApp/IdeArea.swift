@@ -74,7 +74,7 @@ final class IdeState {
     func show(root: String) {
         onScreen = true
         guard root != session?.root else { return }
-        if let session { lastShown[session.root] = session.buffers.shown }
+        if let session { lastShown[session.root] = session.outside != nil ? link.map(Shown.link) : session.buffers.shown.map(Shown.file) }
         leave()
         searching = nil
         changes.select(workspace: root)
@@ -83,17 +83,29 @@ final class IdeState {
         session?.editor?.onSearch = { [weak self] in self?.search($0) }
         if let pending, pending.root == root {
             Task { await take(pending) }
-        } else if let session, session.buffers.shown == nil, let file = lastShown[root] {
+        } else if let session, session.outside == nil, session.buffers.shown == nil, let last = lastShown[root] {
             Task {
-                await session.open(file)
-                await sendMarkers()
+                switch last {
+                case .file(let path):
+                    await session.open(path)
+                    await sendMarkers()
+                case .link(let request): await show(request, in: session)
+                }
             }
         }
     }
 
-    /// The file each worktree's editor showed when this window left it. An editor with no edits to keep is dropped
+    /// What an editor showed: a file of its worktree, or a task board link's file, which is no buffer of its own.
+    private enum Shown {
+        case file(String)
+        case link(IdeOpenRequest)
+    }
+
+    /// What each worktree's editor showed when this window left it. An editor with no edits to keep is dropped
     /// then, and a screen that showed the editor still does when the window comes back: the file opens again there.
-    @ObservationIgnored private var lastShown: [String: String] = [:]
+    @ObservationIgnored private var lastShown: [String: Shown] = [:]
+    /// The link whose file the editor shows, while it shows one (`session.outside`).
+    @ObservationIgnored private var link: IdeOpenRequest?
 
     /// A task board link (D#17): its file read-only at its line, in this window's editor once it shows `root`.
     func take(_ request: IdeOpenRequest) async {
@@ -102,12 +114,17 @@ final class IdeState {
         log(.editorLinkOpened)
         repeats.note(request.target.editorPath)
         opened()
+        await show(request, in: session)
+    }
+
+    private func show(_ request: IdeOpenRequest, in session: IdeSession) async {
         // the markers' places run git: off the main actor, with the file's read
         let (found, command) = await Task.detached {
             (marks(of: request.findings, workerCwd: request.root), targetOpen(request.target))
         }.value
         findingMarks = found
         await session.show(command)
+        if session === self.session { link = request }
         await sendMarkers()
     }
 

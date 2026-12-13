@@ -398,14 +398,19 @@ func numberedLines(_ model: SidebarModel) -> [(id: RowID, title: String)] {
     model.teams.map { (RowID.team($0.name), $0.name) } + model.agents.flatMap { $0.rows.map { ($0.id, $0.title) } }
 }
 
-/// The arrow keys between a team's line, a list header the list's own keys skip, and its first worker: ↑ on that
-/// worker picks the team's line, ↓ on the team's line picks the worker when the team is unfolded. nil: the list's keys.
-func teamArrowStep(up: Bool, selection: RowID?, teams: [TeamGroup], expanded: (String) -> Bool) -> RowID? {
-    if up {
-        return teams.first { $0.rows.first?.id == selection && expanded($0.name) }.map { .team($0.name) }
-    }
-    guard case .team(let name) = selection, let team = teams.first(where: { $0.name == name }), expanded(name) else { return nil }
-    return team.rows.first?.id
+/// The arrow keys to and from a team's line. A team's line is a list header: the list's own keys skip it, and with
+/// one picked the list has nothing selected, so its ↑ would go to its last line and its ↓ to its first. The step is
+/// to the line above or below as the sidebar shows them: the dashboard, each team's line with its workers under it
+/// when unfolded, then the single terminals. On a team's line with no line that way, the team's line itself: the
+/// pick stays. nil between two lines of the list itself: the list's keys.
+func teamArrowStep(up: Bool, selection: RowID?, model: SidebarModel, expanded: (String) -> Bool) -> RowID? {
+    let lines = [RowID.dashboard] + model.teams.flatMap { [.team($0.name)] + (expanded($0.name) ? $0.rows.map(\.id) : []) }
+        + model.agents.flatMap { $0.rows.map(\.id) }
+    func isTeam(_ id: RowID) -> Bool { if case .team = id { true } else { false } }
+    guard let selection, let i = lines.firstIndex(of: selection) else { return nil }
+    let to = up ? i - 1 : i + 1
+    guard lines.indices.contains(to) else { return isTeam(selection) ? selection : nil }
+    return isTeam(selection) || isTeam(lines[to]) ? lines[to] : nil
 }
 
 extension Session {

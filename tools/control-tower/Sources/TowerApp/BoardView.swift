@@ -334,7 +334,7 @@ struct BoardView: View {
     }
 
     private func teamStep(up: Bool, _ model: SidebarModel) -> KeyPress.Result {
-        guard let to = teamArrowStep(up: up, selection: selection, teams: model.teams,
+        guard let to = teamArrowStep(up: up, selection: selection, model: model,
                                      expanded: { opened.isExpanded($0, query: query) }) else { return .ignored }
         pick(Screen(to))
         return .handled

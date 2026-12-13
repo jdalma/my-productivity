@@ -225,29 +225,35 @@ public func ticketDetail(team: String, task: String, ticketPath: String, goals: 
     }
     let request = ticketDetailRequest(input, format: format)
     let missing = input.missing.map { $0 + "\n\n" }.joined()
-    if isKept(path, from: missing + request) { return .success(path) }
-    return run(request).flatMap { keep(missing + $0, at: path, from: missing + request) }
+    // without the goals: while their order cannot be read, a file kept from this ticket and format stays, the one
+    // written with its goals too
+    let alone = ticketDetailRequest(TicketDetailInput(ticket: input.ticket, goals: []), format: format)
+    if isKept(path, from: missing + request) || (goals.orderUnread && isKept(path, from: alone, line: 1)) { return .success(path) }
+    return run(request).flatMap { keep(missing + $0, at: path, from: [missing + request, alone]) }
 }
 
 // MARK: a kept file that can go stale
 
-/// Beside a kept file: the hash of what it was written from.
+/// Beside a kept file: the hash of what it was written from, and on a line each those of the parts of it a caller
+/// compares alone.
 private func keptFromPath(_ path: String) -> String { path + ".from" }
 
 /// Whether the file at `path` was written from `source`. The source is the one read before the run, so a file
 /// whose inputs changed while its run went is not kept for the inputs that are there now.
-func isKept(_ path: String, from source: String) -> Bool {
-    FileManager.default.fileExists(atPath: path)
-        && (try? String(contentsOfFile: keptFromPath(path), encoding: .utf8)) == sha256(Data(source.utf8))
+func isKept(_ path: String, from source: String, line: Int = 0) -> Bool {
+    guard FileManager.default.fileExists(atPath: path),
+          let hashes = (try? String(contentsOfFile: keptFromPath(path), encoding: .utf8))?.split(separator: "\n"),
+          hashes.indices.contains(line) else { return false }
+    return hashes[line] == sha256(Data(source.utf8))
 }
 
-/// `keep`, with the hash of `source` beside the file. The old hash goes first: a write that stops halfway leaves a
-/// file no source matches.
-func keep(_ text: String, at path: String, from source: String) -> Result<String, UsageAdviceFailure> {
+/// `keep`, with the hash of each of `sources` beside the file. The old hashes go first: a write that stops halfway
+/// leaves a file no source matches.
+func keep(_ text: String, at path: String, from sources: [String]) -> Result<String, UsageAdviceFailure> {
     let from = URL(fileURLWithPath: keptFromPath(path))
     try? FileManager.default.removeItem(at: from)
     return keep(text, at: path).map {
-        try? Data(sha256(Data(source.utf8)).utf8).write(to: from, options: .atomic)
+        try? Data(sources.map { sha256(Data($0.utf8)) }.joined(separator: "\n").utf8).write(to: from, options: .atomic)
         return $0
     }
 }

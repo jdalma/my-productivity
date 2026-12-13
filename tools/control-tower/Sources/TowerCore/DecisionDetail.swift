@@ -102,5 +102,5 @@ public func decisionDetail(team: String, decision: BoardDecision, ticketPaths: [
     } else {
         return .failure(UsageAdviceFailure(reason: "포맷을 읽지 못했습니다: my-team doc-format, \(formatPath)"))
     }
-    return run(decisionDetailRequest(input, format: text)).flatMap { keep($0, at: path, from: source) }
+    return run(decisionDetailRequest(input, format: text)).flatMap { keep($0, at: path, from: [source]) }
 }

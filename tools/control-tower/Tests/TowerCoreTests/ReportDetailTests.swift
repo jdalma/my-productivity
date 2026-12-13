@@ -274,3 +274,29 @@ private func goalOrder(_ path: String, waves: String) throws -> GoalOrder {
     #expect(calls == 2)
     #expect(try String(contentsOfFile: path, encoding: .utf8) == "긴 티켓 2\n")
 }
+
+@Test func aTicketKeptWithItsGoalsIsShownWhileTheGoalsOrderCannotBeRead() throws {
+    let dir = try folder()
+    let base = dir + "/teams", ticket = dir + "/T9.md", goal = dir + "/G1.md"
+    try put("TICKET FORMAT", dir + "/docs/formats/ticket.md")
+    try put("# T9", ticket)
+    try put("# G1", goal)
+    var calls: [String] = []
+    let run: (String) -> Result<String, UsageAdviceFailure> = { calls.append($0); return .success("긴 티켓 \(calls.count)") }
+    let unread = TicketGoals(orderUnread: true)
+    let path = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: [goal]), base: base, run: run).get()
+    // goal-order failed for one read: the file written with the goal stays
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: unread, base: base, run: run).get()
+    #expect(calls.count == 1)
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == "긴 티켓 1\n")
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: [goal]), base: base, run: run).get()
+    #expect(calls.count == 1)
+    // the ticket changed meanwhile: written again, without the goal and saying so
+    try put("# T9 고침", ticket)
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: unread, base: base, run: run).get()
+    #expect(calls.count == 2 && !calls[1].contains("# G1"))
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == "목표의 순서를 읽지 못해 목표 파일 없이 썼다.\n\n긴 티켓 2\n")
+    // the order is read again: the goal goes with it
+    _ = try ticketDetail(team: "t", task: "T9", ticketPath: ticket, goals: TicketGoals(paths: [goal]), base: base, run: run).get()
+    #expect(calls.count == 3 && calls[2].contains("# G1"))
+}

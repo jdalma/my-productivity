@@ -127,7 +127,8 @@ public func reportDetail(team: String, landing: TaskBoardLanding, ticketPath: St
 // MARK: a ticket (T67, D#37, D#38)
 
 /// `<docs>/<team>/tickets/detail/<task id>-아주 자세히.md`. A ticket can change (board-edit): the file is kept only
-/// while it is newer than the ticket.
+/// while the ticket, its goals and the format are the ones it was written from; while the goals' order cannot be
+/// read, while the ticket and the format are.
 public func ticketDetailPath(team: String, task: String, base: String = stateRootBase()) -> String? {
     guard let docs = documentsFolder(team: team, base: base), !task.isEmpty, !task.contains("/") else { return nil }
     return docs + "/tickets/detail/\(task)-\(ReportDetailLevel.full.rawValue).md"
@@ -138,19 +139,56 @@ public func ticketDetailFormatPath(base: String = stateRootBase()) -> String {
     URL(fileURLWithPath: base).deletingLastPathComponent().appendingPathComponent("docs/formats/ticket.md").path
 }
 
+/// The goal files a task's ticket is written again with, as the goals' order (`goal-order`) gives them.
+public struct TicketGoals: Equatable, Sendable {
+    /// The goals whose order has the task.
+    public var paths: [String] = []
+    /// Goal files with no order to find the task in (no `## 순서`, a cycle, errors): one that names the task goes too.
+    public var unordered: [String] = []
+    /// The order was not read (not yet, a failure, a my-team without `goal-order`): which goals the task is in is not known.
+    public var orderUnread = false
+
+    public init(paths: [String] = [], unordered: [String] = [], orderUnread: Bool = false) {
+        self.paths = paths
+        self.unordered = unordered
+        self.orderUnread = orderUnread
+    }
+}
+
+public func ticketGoals(of task: String, in read: GoalOrderRead?) -> TicketGoals {
+    guard case .ok(let goals)? = read else { return TicketGoals(orderUnread: true) }
+    return TicketGoals(paths: goals.filter { $0.waves.contains { $0.contains { $0.task == task } } }.map(\.path),
+                       unordered: goals.filter(\.waves.isEmpty).map(\.path))
+}
+
 public struct TicketDetailInput: Equatable, Sendable {
     public var ticket: String
     /// The goal files the task is in that could be read.
     public var goals: [String]
+    /// Why goals may be missing from `goals`, a line each: the kept file starts with them.
+    public var missing: [String] = []
 }
 
-/// The ticket must be read; a goal file that cannot be read is left out.
-public func ticketDetailInput(ticketPath: String, goalPaths: [String]) -> Result<TicketDetailInput, UsageAdviceFailure> {
+/// The ticket must be read; a goal file that cannot be read is left out, and said missing.
+public func ticketDetailInput(task: String, ticketPath: String, goals: TicketGoals) -> Result<TicketDetailInput, UsageAdviceFailure> {
     switch readPage(ticketPath, what: "티켓") {
     case .unreadable(let why): return .failure(UsageAdviceFailure(reason: why))
     case .read(let ticket):
-        let goals = goalPaths.compactMap { p -> String? in if case .read(let t) = readPage(p, what: "목표") { t } else { nil } }
-        return .success(TicketDetailInput(ticket: ticket, goals: goals))
+        var input = TicketDetailInput(ticket: ticket, goals: [])
+        if goals.orderUnread { input.missing.append("목표의 순서를 읽지 못해 목표 파일 없이 썼다.") }
+        for p in goals.paths {
+            if case .read(let t) = readPage(p, what: "목표") { input.goals.append(t) } else { input.missing.append("목표 파일을 읽지 못하고 썼다: \(p)") }
+        }
+        // not \b: a particle follows the id with no space (`T9는`), and Hangul is a word character
+        let named = "(?<![A-Za-z0-9])" + NSRegularExpression.escapedPattern(for: task) + "(?![0-9])"
+        for p in goals.unordered {
+            guard case .read(let t) = readPage(p, what: "목표") else {
+                input.missing.append("목표 파일을 읽지 못하고 썼다: \(p)")
+                continue
+            }
+            if t.range(of: named, options: .regularExpression) != nil { input.goals.append(t) }
+        }
+        return .success(input)
     }
 }
 
@@ -170,16 +208,17 @@ public func ticketDetailRequest(_ input: TicketDetailInput, format: String) -> S
     return parts.joined(separator: "\n\n") + "\n"
 }
 
-/// The kept file's path: read from disk while it is newer than the ticket (`run` is not called), written by `run` otherwise.
-public func ticketDetail(team: String, task: String, ticketPath: String, goalPaths: [String], base: String = stateRootBase(),
+/// The kept file's path: read from disk while the request is the one it was written from (`run` is not called),
+/// written by `run` otherwise. While the goals' order cannot be read, a file kept from the same ticket and format is
+/// read too, whatever goals it was written with. One written without a goal file, or without the goals' order, says
+/// so in its first lines.
+public func ticketDetail(team: String, task: String, ticketPath: String, goals: TicketGoals, base: String = stateRootBase(),
                          run: (String) -> Result<String, UsageAdviceFailure> = runReportDetail) -> Result<String, UsageAdviceFailure> {
     guard let path = ticketDetailPath(team: team, task: task, base: base) else {
         return .failure(UsageAdviceFailure(reason: "저장할 경로를 정하지 못했습니다: \(team) \(task)"))
     }
-    func modified(_ p: String) -> Date? { (try? FileManager.default.attributesOfItem(atPath: p))?[.modificationDate] as? Date }
-    if let kept = modified(path), let ticket = modified(ticketPath), kept >= ticket { return .success(path) }
     let input: TicketDetailInput
-    switch ticketDetailInput(ticketPath: ticketPath, goalPaths: goalPaths) {
+    switch ticketDetailInput(task: task, ticketPath: ticketPath, goals: goals) {
     case .success(let i): input = i
     case .failure(let f): return .failure(f)
     }
@@ -187,7 +226,39 @@ public func ticketDetail(team: String, task: String, ticketPath: String, goalPat
     guard case .read(let format) = readPage(formatPath, what: "포맷") else {
         return .failure(UsageAdviceFailure(reason: "포맷 파일을 읽지 못했습니다: \(formatPath)"))
     }
-    return run(ticketDetailRequest(input, format: format)).flatMap { keep($0, at: path) }
+    let request = ticketDetailRequest(input, format: format)
+    let missing = input.missing.map { $0 + "\n\n" }.joined()
+    // without the goals: while their order cannot be read, a file kept from this ticket and format stays, the one
+    // written with its goals too
+    let alone = ticketDetailRequest(TicketDetailInput(ticket: input.ticket, goals: []), format: format)
+    if isKept(path, from: missing + request) || (goals.orderUnread && isKept(path, from: alone, line: 1)) { return .success(path) }
+    return run(request).flatMap { keep(missing + $0, at: path, from: [missing + request, alone]) }
+}
+
+// MARK: a kept file that can go stale
+
+/// Beside a kept file: the hash of what it was written from, and on a line each those of the parts of it a caller
+/// compares alone.
+private func keptFromPath(_ path: String) -> String { path + ".from" }
+
+/// Whether the file at `path` was written from `source`. The source is the one read before the run, so a file
+/// whose inputs changed while its run went is not kept for the inputs that are there now.
+func isKept(_ path: String, from source: String, line: Int = 0) -> Bool {
+    guard FileManager.default.fileExists(atPath: path),
+          let hashes = (try? String(contentsOfFile: keptFromPath(path), encoding: .utf8))?.split(separator: "\n"),
+          hashes.indices.contains(line) else { return false }
+    return hashes[line] == sha256(Data(source.utf8))
+}
+
+/// `keep`, with the hash of each of `sources` beside the file. The old hashes go first: a write that stops halfway
+/// leaves a file no source matches.
+func keep(_ text: String, at path: String, from sources: [String]) -> Result<String, UsageAdviceFailure> {
+    let from = URL(fileURLWithPath: keptFromPath(path))
+    try? FileManager.default.removeItem(at: from)
+    return keep(text, at: path).map {
+        try? Data(sources.map { sha256(Data($0.utf8)) }.joined(separator: "\n").utf8).write(to: from, options: .atomic)
+        return $0
+    }
 }
 
 /// Writes `text` whole at `path`, its folder made first.

@@ -94,7 +94,6 @@ private let worker = session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-tea
     let b = board(worker: worker, loose: [inTmux])
     let all = sidebarModel(board: b, history: [], query: "", filter: .claude, historyLimit: 0, home: "/Users/me")
     let lines = numberedLines(all)
-    #expect(lines.map(\.id) == topLevelLines(all))
     #expect(lines.first?.title == "t")
     #expect(lines.count == 2)
 }
@@ -110,8 +109,8 @@ private let worker = session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-tea
     let b = board(worker: worker)
     let m = sidebarModel(board: b, history: [], query: "", filter: .claude, historyLimit: 0, home: "/Users/me")
     let first = try #require(m.teams.first?.rows.first?.id)
-    #expect(teamArrowStep(up: true, selection: first, teams: m.teams, expanded: { _ in true }) == .team("t"))
-    #expect(teamArrowStep(up: false, selection: .team("t"), teams: m.teams, expanded: { _ in true }) == first)
-    #expect(teamArrowStep(up: false, selection: .team("t"), teams: m.teams, expanded: { _ in false }) == nil, "a folded team shows no worker")
-    #expect(teamArrowStep(up: true, selection: .team("t"), teams: m.teams, expanded: { _ in true }) == nil)
+    #expect(teamArrowStep(up: true, selection: first, model: m, expanded: { _ in true }) == .to(.team("t")))
+    #expect(teamArrowStep(up: false, selection: .team("t"), model: m, expanded: { _ in true }) == .to(first))
+    #expect(teamArrowStep(up: false, selection: .team("t"), model: m, expanded: { _ in false }) == .stay, "a folded team shows no worker, and it is the last line: nothing is picked again")
+    #expect(teamArrowStep(up: true, selection: .team("t"), model: m, expanded: { _ in true }) == .to(.dashboard))
 }

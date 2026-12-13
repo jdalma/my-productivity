@@ -167,7 +167,7 @@ struct WindowNavigation {
     /// The screen's terminal, or its editor: a team's or a single session's switch; a worker's terminal is its team's.
     var showTerminal: (() -> Void)?
     var showEditor: (() -> Void)?
-    /// The sidebar's teams and single terminals in order (`topLevelLines`): the number keys go to the Nth.
+    /// The sidebar's teams and single terminals in order (`numberedLines`): the number keys go to the Nth.
     var lines: [(title: String, go: () -> Void)] = []
 
     /// A back or forward that is there only when the history has somewhere to go, so its menu item is off when the

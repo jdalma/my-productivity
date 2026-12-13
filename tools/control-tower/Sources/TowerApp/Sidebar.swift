@@ -404,26 +404,32 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
                         queue: queue)
 }
 
-/// The lines the number keys go to, as the sidebar shows them: each team's own line, then each single terminal.
-/// A team's workers are not among them.
-func topLevelLines(_ model: SidebarModel) -> [RowID] {
-    numberedLines(model).map(\.id)
-}
-
 /// The lines ⌘1 to ⌘9 go to, with the names the 이동 menu shows for them. Give it the whole sidebar, not a search's:
 /// a search would renumber the lines.
 func numberedLines(_ model: SidebarModel) -> [(id: RowID, title: String)] {
     model.teams.map { (RowID.team($0.name), $0.name) } + model.agents.flatMap { $0.rows.map { ($0.id, $0.title) } }
 }
 
-/// The arrow keys between a team's line, a list header the list's own keys skip, and its first worker: ↑ on that
-/// worker picks the team's line, ↓ on the team's line picks the worker when the team is unfolded. nil: the list's keys.
-func teamArrowStep(up: Bool, selection: RowID?, teams: [TeamGroup], expanded: (String) -> Bool) -> RowID? {
-    if up {
-        return teams.first { $0.rows.first?.id == selection && expanded($0.name) }.map { .team($0.name) }
-    }
-    guard case .team(let name) = selection, let team = teams.first(where: { $0.name == name }), expanded(name) else { return nil }
-    return team.rows.first?.id
+/// What ↑ or ↓ does in the sidebar: `list`, the list's own keys; `to`, that line picked; `stay`, nothing, the key
+/// taken all the same.
+enum TeamArrowStep: Equatable {
+    case list, stay
+    case to(RowID)
+}
+
+/// The arrow keys to and from a team's line. A team's line is a list header: the list's own keys skip it, and with
+/// one picked the list has nothing selected, so its ↑ would go to its last line and its ↓ to its first. The step is
+/// to the line above or below as the sidebar shows them: the dashboard, each team's line with its workers under it
+/// when unfolded, then the single terminals. On a team's line with no line that way the pick stays, and its screen is
+/// not picked again: that would take the team's window out of its zoom.
+func teamArrowStep(up: Bool, selection: RowID?, model: SidebarModel, expanded: (String) -> Bool) -> TeamArrowStep {
+    let lines = [RowID.dashboard] + model.teams.flatMap { [.team($0.name)] + (expanded($0.name) ? $0.rows.map(\.id) : []) }
+        + model.agents.flatMap { $0.rows.map(\.id) }
+    func isTeam(_ id: RowID) -> Bool { if case .team = id { true } else { false } }
+    guard let selection, let i = lines.firstIndex(of: selection) else { return .list }
+    let to = up ? i - 1 : i + 1
+    guard lines.indices.contains(to) else { return isTeam(selection) ? .stay : .list }
+    return isTeam(selection) || isTeam(lines[to]) ? .to(lines[to]) : .list
 }
 
 extension Session {

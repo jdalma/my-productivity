@@ -272,6 +272,8 @@ struct TaskDetailView: View {
     let reload: () -> Void
     /// The goals whose order has this task (T214): a 목표, 선행 and 후행 line each, under 관련 작업.
     var goalLinks: [GoalTaskLinks] = []
+    /// The goal files the ticket's `아주 자세히` is written with.
+    var ticketGoals = TicketGoals()
     /// The board's tasks by id, for the 선행·후행 links' state and title.
     var boardTasks: [String: TaskBoardTask] = [:]
     /// The 목표 line's link, with that goal's file: the 순서 view, this task's card in that goal picked.
@@ -281,7 +283,7 @@ struct TaskDetailView: View {
         // one task's folds stay with it: another task starts from the defaults
         TaskDetailBody(team: team, line: line, family: family, decisions: decisions, listsDecisions: listsDecisions, now: now,
                        workerRow: workerRow, pick: pick, select: select, reload: reload, goalLinks: goalLinks,
-                       boardTasks: boardTasks, showInOrder: showInOrder)
+                       ticketGoals: ticketGoals, boardTasks: boardTasks, showInOrder: showInOrder)
             .id(line.task.id)
     }
 }
@@ -298,6 +300,7 @@ private struct TaskDetailBody: View {
     let select: (RowID) -> Void
     let reload: () -> Void
     let goalLinks: [GoalTaskLinks]
+    let ticketGoals: TicketGoals
     let boardTasks: [String: TaskBoardTask]
     let showInOrder: ((String) -> Void)?
     /// History lines the user opened or folded, against `historyOpenAtFirst`.
@@ -586,7 +589,7 @@ private struct TaskDetailBody: View {
                     DetailSectionTitle(title: "티켓 본문")
                 }
                 if let path = line.task.ticketPath?.nonEmptyText {
-                    TicketDetailButton(team: team, task: line.task.id, ticketPath: path, goalPaths: goalLinks.map(\.goal.path))
+                    TicketDetailButton(team: team, task: line.task.id, ticketPath: path, goals: ticketGoals)
                 }
             }
             .padding(.top, 6)

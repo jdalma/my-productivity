@@ -1067,8 +1067,39 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
         session("pane:x:%9", agent: .codex, cwd: "/Users/me/codex-proj"),
         session("pane:s:%8", cwd: "/Users/me/solo"),
     ])
-    #expect(topLevelLines(model(board)) == [.team("t1"), .team("t2"), .live("pane:s:%8#1"), .live("pane:x:%9#1")])
-    #expect(topLevelLines(model(board, query: "solo")) == [.live("pane:s:%8#1")])
+    #expect(numberedLines(model(board)).map(\.id) == [.team("t1"), .team("t2"), .live("pane:s:%8#1"), .live("pane:x:%9#1")])
+    #expect(numberedLines(model(board, query: "solo")).map(\.id) == [.live("pane:s:%8#1")])
+}
+
+/// A team's line is a list header, which the list's own arrow keys skip and leave with nothing picked: from there
+/// the list would go to its last line on ↑ and its first on ↓. The arrows step through the lines as they show.
+@Test func theArrowKeysStepOverTheTeamsLinesInTheOrderShown() throws {
+    let board = Board(at: at, teams: [
+        team("t1", [worker("a", session: session("pane:t1:%1")), worker("b", session: session("pane:t1:%2"))]),
+        team("t2", [worker("c", session: session("pane:t2:%3"))]),
+    ], loose: [session("pane:s:%8", cwd: "/Users/me/solo")])
+    let m = model(board)
+    let (a, b, c) = (try #require(m.teams[0].rows.first?.id), try #require(m.teams[0].rows.last?.id), try #require(m.teams[1].rows.first?.id))
+    let solo = RowID.live("pane:s:%8#1")
+    func step(_ up: Bool, _ from: RowID?, folded: Set<String> = []) -> TeamArrowStep {
+        teamArrowStep(up: up, selection: from, model: m, expanded: { !folded.contains($0) })
+    }
+    #expect(step(true, .team("t1")) == .to(.dashboard))
+    #expect(step(true, .team("t2")) == .to(b), "the team above's last worker")
+    #expect(step(true, .team("t2"), folded: ["t1"]) == .to(.team("t1")))
+    #expect(step(true, c) == .to(.team("t2")))
+    #expect(step(false, .team("t1")) == .to(a))
+    #expect(step(false, .team("t1"), folded: ["t1"]) == .to(.team("t2")))
+    #expect(step(false, .team("t2"), folded: ["t2"]) == .to(solo))
+    #expect(step(false, b) == .to(.team("t2")), "not past the next team's line to its worker")
+    #expect(step(false, .dashboard) == .to(.team("t1")))
+    #expect(step(true, solo, folded: ["t2"]) == .to(.team("t2")))
+    // between two lines of the list itself, the list's keys
+    #expect(step(false, a) == .list && step(true, b) == .list && step(true, solo) == .list && step(false, solo) == .list)
+    #expect(step(true, .dashboard) == .list && step(false, nil) == .list)
+    // the last team's line, folded, with no line under it: its screen is not picked again, which would undo a zoom
+    let teamsOnly = model(Board(at: at, teams: board.teams, loose: []))
+    #expect(teamArrowStep(up: false, selection: .team("t2"), model: teamsOnly, expanded: { $0 != "t2" }) == .stay)
 }
 
 /// The user's request: a team's line counts no worker waiting for an answer; each worker's line still shows ✋, and

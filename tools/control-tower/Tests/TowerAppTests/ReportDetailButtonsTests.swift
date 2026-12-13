@@ -73,11 +73,11 @@ private func landing() throws -> TaskBoardLanding {
     try Data("FORMAT".utf8).write(to: URL(fileURLWithPath: dir + "/docs/formats/ticket.md"))
     try Data("# T9".utf8).write(to: URL(fileURLWithPath: dir + "/T9.md"))
     let runs = ReportDetails(run: { _ in .success("긴 티켓") }, base: dir + "/teams", home: dir + "/home")
-    await runs.convertTicket(team: "t", task: "T9", ticketPath: dir + "/T9.md", goalPaths: [])
+    await runs.convertTicket(team: "t", task: "T9", ticketPath: dir + "/T9.md", goals: TicketGoals())
     let key = ReportDetails.ticketKey("t", "T9")
     #expect(runs.kept[key] == dir + "/docs/t/tickets/detail/T9-아주 자세히.md")
     let first = try #require(runs.keptAt[key])
-    await runs.convertTicket(team: "t", task: "T9", ticketPath: dir + "/T9.md", goalPaths: [])
+    await runs.convertTicket(team: "t", task: "T9", ticketPath: dir + "/T9.md", goals: TicketGoals())
     #expect(try #require(runs.keptAt[key]) > first)
 }
 

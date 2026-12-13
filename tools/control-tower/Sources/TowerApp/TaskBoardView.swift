@@ -707,6 +707,7 @@ struct TaskBoardView: View {
                            decisions: decisions(of: line.task.id, in: s), listsDecisions: s.decisions != nil,
                            now: now, workerRow: workerRow, pick: pick, select: select, reload: reload,
                            goalLinks: goalLinks(of: line.task.id, in: goals),
+                           ticketGoals: ticketGoals(of: line.task.id, in: goalOrder),
                            boardTasks: Dictionary(s.tasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }),
                            showInOrder: { showInOrder(OrderScroll(task: line.task.id, goal: $0)) })
                 .environment(\.openTargetInIde, row.map { row in

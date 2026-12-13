@@ -54,6 +54,9 @@ struct BoardView: View {
         .onChange(of: tower.boardSelectRequest, initial: true) { _, request in
             guard let request else { return }
             go(Screen(request))
+            // a notification, a menu bar line, the task board: the terminal takes the keys as from the sidebar,
+            // but not when the request comes with a file to open in the editor
+            if tower.ideOpenRequest == nil { typeInto(Screen(request)) }
             tower.boardSelectRequest = nil
         }
         .onChange(of: tower.appSelectRequest, initial: true) { _, request in
@@ -331,10 +334,13 @@ struct BoardView: View {
     }
 
     private func teamStep(up: Bool, _ model: SidebarModel) -> KeyPress.Result {
-        guard let to = teamArrowStep(up: up, selection: selection, teams: model.teams,
-                                     expanded: { opened.isExpanded($0, query: query) }) else { return .ignored }
-        pick(Screen(to))
-        return .handled
+        switch teamArrowStep(up: up, selection: selection, model: model, expanded: { opened.isExpanded($0, query: query) }) {
+        case .list: return .ignored
+        case .stay: return .handled
+        case .to(let line):
+            pick(Screen(line))
+            return .handled
+        }
     }
 
     private func arrow(unfold: Bool, _ model: SidebarModel) -> KeyPress.Result {

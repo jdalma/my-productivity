@@ -901,7 +901,7 @@ private func teamHistory(_ id: String, team: String?, worker: String, at: String
     #expect(sections[2].lines.map(\.target).contains(.terminal(handle: "pid:9")), "the same session below goes to its terminal")
     #expect(mine[0].title == "\(model(board).queue[0].title) · 답 기다림 20분 · Claude")
     #expect(mine[1].title.hasSuffix(" · 답 기다림 5분 · t"))
-    #expect(mine.allSatisfy { $0.symbol == "hand.raised.fill" })
+    #expect(mine.allSatisfy { $0.symbol == nil }, "their turn only ended: no hand (T200)")
 
     #expect(sections[1].lines == [MenuItemLine(title: "t · 내 차례 1", symbol: "macwindow", target: .board(.live("pane:t:%2#1")))])
     #expect(sections[3].lines.map(\.symbol) == ["ellipsis.circle"])
@@ -1091,3 +1091,45 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     #expect(goneReason(.team("lab"), starting: ["lab"]) == "팀 lab을(를) 띄우는 중입니다. 뜨면 여기에 터미널이 보입니다.")
     #expect(goneReason(.team("lab"), starting: []) == "팀 lab이(가) 더 이상 실행 중이 아닙니다.")
 }
+
+/// T200: the hand is for a worker the user owes an answer on the team's board (it asked an open decision, or its task
+/// stopped for one). A turn that only ended, and a session that rests, draw no icon; working, a permission prompt and
+/// done draw theirs. The state, its words and the counts stay.
+@Test func theHandIsOnlyForAWorkerTheUserOwesAnAnswer() throws {
+    func waits(_ name: String, _ pane: String) -> Worker { worker(name, session: session("pane:t:\(pane)", myTurn: true)) }
+    let board = Board(at: at, teams: [
+        team("t", [waits("asker", "%1"), waits("stopped", "%2"), waits("rested", "%3"),
+                   worker("busy", session: session("pane:t:%4", status: .busy)),
+                   worker("idle", session: session("pane:t:%5"))]),
+    ], loose: [session("pid:9", myTurn: true)])
+    let d = JSONDecoder()
+    d.keyDecodingStrategy = .convertFromSnakeCase
+    let status = try d.decode(TaskBoardStatus.self, from: Data(#"""
+        {"tasks":[{"id":"T1","title":"t","state":"waiting","assignee":"stopped","priority":1},
+                  {"id":"T2","title":"t","state":"doing","assignee":"busy","priority":1}],
+         "workers":[],"open_findings":[],"recent":[],"announcements":[],
+         "decisions":[{"id":"D#1","task_id":null,"tasks":["T2"],"state":"open","question":"q","asked_by":"asker","asked_at":"2026-11-02T09:50:00.000Z"},
+                      {"id":"T1:1","task_id":"T1","tasks":["T1"],"state":"open","question":"q","asked_by":"pm","asked_at":"2026-11-02T09:50:00.000Z"},
+                      {"id":"D#2","task_id":null,"tasks":[],"state":"answered","question":"q","asked_by":"rested","asked_at":"2026-11-02T09:50:00.000Z"}]}
+        """#.utf8))
+    #expect(workersAwaitingUser(status) == ["asker", "stopped", "pm"])
+
+    let with = sidebarModel(board: board, history: [], query: "", filter: .claude, historyLimit: 0, home: "/Users/me", taskBoards: ["t": status])
+    let icons = Dictionary(uniqueKeysWithValues: with.liveRows.map { ($0.title, $0.drawnIcon) })
+    #expect(icons["asker"] == .waiting && icons["stopped"] == .waiting)
+    #expect(icons["rested"] == .some(nil) && icons["idle"] == .some(nil))
+    #expect(icons["busy"] == .spinner)
+    #expect(with.liveRows.last?.drawnIcon == nil, "a single session keeps no board: its turn only ended")
+    // the states and the counts are the same with and without the board
+    let without = model(board)
+    #expect(with.liveRows.map(\.badge) == without.liveRows.map(\.badge))
+    #expect(with.teams.map(\.myTurn) == without.teams.map(\.myTurn) && with.queue.map(\.id) == without.queue.map(\.id))
+    #expect(without.liveRows.allSatisfy { $0.drawnIcon != .waiting }, "no board read: no hand")
+
+    let lines = menuSections(menuModel(board, history: [], home: "/Users/me", taskBoards: ["t": status])).flatMap(\.lines)
+    #expect(lines.first { $0.title.hasPrefix("asker") }?.symbol == "hand.raised.fill")
+    #expect(lines.first { $0.title.hasPrefix("rested") }?.symbol == .some(nil))
+
+    #expect(liveRow(.permission(minutes: nil)).drawnIcon == .alert && liveRow(.done(minutesAgo: nil)).drawnIcon == .check)
+}
+

@@ -84,6 +84,18 @@ struct LiveRow: Equatable {
     var badge: RowBadge
     /// The history entry that reads this session's transcript: source of its branch and resume command.
     var matched: HistorySession?
+    /// The user owes this worker an answer on its team's task board (`workersAwaitingUser`).
+    var asksUser = false
+
+    /// The icon the row draws. A session whose turn only ended, or that rests, draws none: the hand is for a worker
+    /// the user owes an answer. The states and their counts stay `badge`'s.
+    var drawnIcon: StatusIcon? {
+        switch badge {
+        case .waitingForUser: asksUser ? .waiting : nil
+        case .idle: nil
+        case .working, .permission, .done: badge.icon
+        }
+    }
 
     /// The folder shown after the title; nil when it would repeat the title.
     var shownFolder: String? { folder == title ? nil : folder }
@@ -336,11 +348,12 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
     var all: [LiveRow] = []
     var teams: [TeamGroup] = []
     for team in sortTeams(board.teams) {
+        let asking = taskBoards[team.name].map(workersAwaitingUser) ?? []
         let rows = screenOrdered(team.workers).compactMap { w -> LiveRow? in
             guard let badge = badge(displayState(w), at: board.at) else { return nil }
             return LiveRow(id: .live(w.session.rowID), session: w.session, worker: w, teamName: team.name,
                            title: w.cardName, folder: basename(w.session.cwd), path: abbreviate(w.session.cwd, home: home),
-                           badge: badge, matched: w.transcript.flatMap { byTranscript[$0] })
+                           badge: badge, matched: w.transcript.flatMap { byTranscript[$0] }, asksUser: asking.contains(w.workerName))
         }
         listed.formUnion(rows.compactMap(\.session.transcript))
         all += rows
@@ -483,7 +496,8 @@ struct MenuItemLine: Equatable {
     }
 
     var title: String
-    var symbol: String
+    /// nil: no symbol, as a row that draws no icon (`LiveRow.drawnIcon`).
+    var symbol: String?
     var target: Target
 }
 
@@ -492,7 +506,7 @@ struct MenuItemLine: Equatable {
 func menuSections(_ m: MenuModel) -> [MenuSection] {
     func line(_ row: LiveRow, group: Bool) -> MenuItemLine {
         let words = [row.title, badgeLabel(row.badge)] + (group ? [row.teamName ?? agentName(row.session.agent)] : [])
-        return MenuItemLine(title: words.joined(separator: " · "), symbol: row.badge.icon.symbol,
+        return MenuItemLine(title: words.joined(separator: " · "), symbol: row.drawnIcon?.symbol,
                             target: group || row.session.hasAppScreen ? .board(row.id) : .terminal(handle: row.session.handle))
     }
     var out: [MenuSection] = []
@@ -521,7 +535,8 @@ func menuSections(_ m: MenuModel) -> [MenuSection] {
 
 func menuModel(_ board: Board, history: [HistorySession], home: String, taskBoards: [String: TaskBoardStatus] = [:]) -> MenuModel {
     // no history page: the dropdown shows running sessions only
-    let side = sidebarModel(board: board, history: history, query: "", filter: .claude, historyLimit: 0, home: home)
+    let side = sidebarModel(board: board, history: history, query: "", filter: .claude, historyLimit: 0, home: home,
+                            taskBoards: taskBoards)
     return MenuModel(
         myTurn: side.queue,
         decisions: waitingDecisions(board, taskBoards: taskBoards),

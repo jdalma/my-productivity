@@ -76,6 +76,13 @@ public func openDecisions(_ s: TaskBoardStatus) -> [BoardDecision] {
     boardDecisions(s).filter(\.open).sorted { ($0.brief.askedAt ?? "", $0.id) < ($1.brief.askedAt ?? "", $1.id) }
 }
 
+/// The workers the user owes an answer: each one who asked a decision still open, and the assignee of each task
+/// stopped for one.
+public func workersAwaitingUser(_ s: TaskBoardStatus) -> Set<String> {
+    let assignees = Dictionary(s.tasks.map { ($0.id, $0.assignee) }, uniquingKeysWith: { a, _ in a })
+    return Set(openDecisions(s).flatMap { d in [d.brief.askedBy, d.taskId.flatMap { assignees[$0] ?? nil }] }.compactMap { $0 })
+}
+
 /// The decisions answered or withdrawn, the latest first.
 public func pastDecisions(_ s: TaskBoardStatus) -> [BoardDecision] {
     boardDecisions(s).filter { !$0.open }.sorted { ($0.answeredAt ?? "", $0.id) > ($1.answeredAt ?? "", $1.id) }

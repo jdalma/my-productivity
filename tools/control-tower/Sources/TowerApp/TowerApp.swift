@@ -85,7 +85,9 @@ struct MenuContent: View {
             ForEach(sections, id: \.title) { section in
                 Section(section.title) {
                     ForEach(Array(section.lines.enumerated()), id: \.offset) { _, line in
-                        Button { go(line.target) } label: { Label(line.title, systemImage: line.symbol) }
+                        Button { go(line.target) } label: {
+                            if let symbol = line.symbol { Label(line.title, systemImage: symbol) } else { Text(line.title) }
+                        }
                     }
                 }
             }

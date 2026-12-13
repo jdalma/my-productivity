@@ -442,7 +442,7 @@ decisions = [
         [("Keep it", "Leave the panes as they are.", ["Monday starts at once"], ["the machine stays busy"]),
          ("Stop it", "Shut the team down on Friday.", ["nothing runs unwatched"], ["a restart on Monday"])],
         {"option": None, "reason": "Either is fine for the work; it is the user's machine."},
-        "Nothing waits on it this week.", "T1", 4, "pm")),
+        "Nothing waits on it this week.", "T1", 4, "alpha")),
     decision("D#3", brief(
         "Rename the example module before the release?",
         "Asked before the release was moved.",

@@ -67,6 +67,8 @@ struct KindTag: View {
 struct StatusIconView: View {
     let badge: RowBadge
     var style: NSFont.TextStyle?
+    /// false: the icon's place with nothing in it, for a row that draws none (`LiveRow.drawnIcon`); the words stay.
+    var drawn = true
     @Environment(\.boardFontScale) private var scale
 
     /// The icon's square side: the style's point size at the board's font scale.
@@ -76,7 +78,7 @@ struct StatusIconView: View {
 
     var body: some View {
         let size = style.map { Self.size($0, scale: scale) } ?? Self.size(.body, scale: 1)
-        icon(size: size)
+        icon(size: size).opacity(drawn ? 1 : 0)
             .frame(width: size, height: size)
             .help(badgeLabel(badge))
             .accessibilityElement()

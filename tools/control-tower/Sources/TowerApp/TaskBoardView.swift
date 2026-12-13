@@ -830,7 +830,7 @@ struct TaskBoardView: View {
         let row = workerRow(w.name)
         let counts = [w.assigned > 0 ? "담당 \(w.assigned)" : nil, w.reviewing > 0 ? "리뷰 \(w.reviewing)" : nil].compactMap { $0 }
         return HStack(alignment: .firstTextBaseline, spacing: 6) {
-            if let row { StatusIconView(badge: row.badge, style: .callout) }
+            if let row { StatusIconView(badge: row.badge, style: .callout, drawn: row.drawnIcon != nil) }
             Text(w.name).scaledFont(.body, weight: .semibold)
             Text(counts.isEmpty ? "일 없음" : counts.joined(separator: " · ")).scaledFont(.callout).foregroundStyle(.secondaryText)
             Spacer(minLength: 8)

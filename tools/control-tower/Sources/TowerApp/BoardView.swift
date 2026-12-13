@@ -736,7 +736,7 @@ struct LiveRowView: View {
 
     private func line(_ change: RowChange?) -> some View {
         HStack(spacing: 6) {
-            StatusIconView(badge: row.badge, style: .body)
+            StatusIconView(badge: row.badge, style: .body, drawn: row.drawnIcon != nil)
             Text(row.title).scaledFont(.body).foregroundStyle(.primary).lineLimit(1).layoutPriority(1)
             if let folder = row.shownFolder {
                 Text(folder).scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1)
@@ -897,7 +897,7 @@ private struct DetailView: View {
                 if let team, let role = row.worker?.role { Pill(text: "\(team.name) · \(role)") }
                 else if let team { Pill(text: team.name) }
                 HStack(spacing: 4) {
-                    StatusIconView(badge: row.badge, style: .callout)
+                    StatusIconView(badge: row.badge, style: .callout, drawn: row.drawnIcon != nil)
                     Text(badgeLabel(row.badge)).scaledFont(.caption1).foregroundStyle(.secondaryText)
                 }
                 if let cache = s.cache { CacheStateBadge(cache: cache) }

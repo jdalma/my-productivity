@@ -108,7 +108,10 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
 - 기록 (history): the ended Claude Code or Codex sessions outside any team, newest first, Claude or Codex picked
   above the list. A team's workers are not listed there: 팀 실행 starts a stopped team again.
 - Worker line: under an unfolded team, each worker's state icon, name, folder (when it is not the name) and time in
-  the state. A worker whose folder is a git work tree with changes has `+N −M` before the time: the lines added and
+  the state. The icon: a spinner while it works, a red mark for a permission prompt, a green check when done, and an
+  orange hand only for a worker the user owes an answer on the team's task board (it asked a decision still open, or
+  its task is stopped for one). A worker whose turn only ended, or that rests, has no icon, its place left empty; the
+  tooltip still says its state. A worker whose folder is a git work tree with changes has `+N −M` before the time: the lines added and
   removed against the base the diff window uses (a base picked there too), its 커밋된 변경 and 미커밋 변경 counts
   added up, so a line committed and then changed again counts twice. Untracked files count as added lines by the
   diff window's rules (the first 200, up to 1 MB each); a binary file counts no lines. No changes, or a folder
@@ -349,7 +352,7 @@ kill -TERM <test-instance.sh pid>             # not INT: a bash started with & f
 ```
 
 Fixture (`scripts/test-instance/fixture.py`): team `example-team` with a worker in each state (alpha 답 기다림,
-beta 작업 중, gamma 권한 요청, delta 완료, epsilon 쉬는 중 on a 220-column pane), most in a tmux window of their own;
+who asked the open decision D#2 and so has the hand; beta 작업 중, gamma 권한 요청, delta 완료, epsilon 쉬는 중 on a 220-column pane), most in a tmux window of their own;
 team `example-panes` (eta, theta, iota) with its workers as panes of one window, as my-team lays a team out; a
 loose session; an ended session and a worker of an ended team in history; git repositories in `work/alpha` and
 `work/beta` with different committed and uncommitted changes; and a task board for `example-team` with a task in

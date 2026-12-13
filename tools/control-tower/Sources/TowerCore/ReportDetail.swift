@@ -127,7 +127,8 @@ public func reportDetail(team: String, landing: TaskBoardLanding, ticketPath: St
 // MARK: a ticket (T67, D#37, D#38)
 
 /// `<docs>/<team>/tickets/detail/<task id>-아주 자세히.md`. A ticket can change (board-edit): the file is kept only
-/// while the ticket, its goals and the format are the ones it was written from.
+/// while the ticket, its goals and the format are the ones it was written from; while the goals' order cannot be
+/// read, while the ticket and the format are.
 public func ticketDetailPath(team: String, task: String, base: String = stateRootBase()) -> String? {
     guard let docs = documentsFolder(team: team, base: base), !task.isEmpty, !task.contains("/") else { return nil }
     return docs + "/tickets/detail/\(task)-\(ReportDetailLevel.full.rawValue).md"
@@ -208,7 +209,9 @@ public func ticketDetailRequest(_ input: TicketDetailInput, format: String) -> S
 }
 
 /// The kept file's path: read from disk while the request is the one it was written from (`run` is not called),
-/// written by `run` otherwise. One written without a goal file, or without the goals' order, says so in its first lines.
+/// written by `run` otherwise. While the goals' order cannot be read, a file kept from the same ticket and format is
+/// read too, whatever goals it was written with. One written without a goal file, or without the goals' order, says
+/// so in its first lines.
 public func ticketDetail(team: String, task: String, ticketPath: String, goals: TicketGoals, base: String = stateRootBase(),
                          run: (String) -> Result<String, UsageAdviceFailure> = runReportDetail) -> Result<String, UsageAdviceFailure> {
     guard let path = ticketDetailPath(team: team, task: task, base: base) else {

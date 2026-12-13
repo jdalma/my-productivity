@@ -138,22 +138,49 @@ public func ticketDetailFormatPath(base: String = stateRootBase()) -> String {
     URL(fileURLWithPath: base).deletingLastPathComponent().appendingPathComponent("docs/formats/ticket.md").path
 }
 
+/// The goal files a task's ticket is written again with, as the goals' order (`goal-order`) gives them.
+public struct TicketGoals: Equatable, Sendable {
+    /// The goals whose order has the task.
+    public var paths: [String] = []
+    /// Goal files with no order to find the task in (no `## 순서`, a cycle, errors): one that names the task goes too.
+    public var unordered: [String] = []
+    /// The order was not read (not yet, a failure, a my-team without `goal-order`): which goals the task is in is not known.
+    public var orderUnread = false
+
+    public init(paths: [String] = [], unordered: [String] = [], orderUnread: Bool = false) {
+        self.paths = paths
+        self.unordered = unordered
+        self.orderUnread = orderUnread
+    }
+}
+
+public func ticketGoals(of task: String, in read: GoalOrderRead?) -> TicketGoals {
+    guard case .ok(let goals)? = read else { return TicketGoals(orderUnread: true) }
+    return TicketGoals(paths: goals.filter { $0.waves.contains { $0.contains { $0.task == task } } }.map(\.path),
+                       unordered: goals.filter(\.waves.isEmpty).map(\.path))
+}
+
 public struct TicketDetailInput: Equatable, Sendable {
     public var ticket: String
     /// The goal files the task is in that could be read.
     public var goals: [String]
-    /// The goal files that could not be read: the kept file says it was written without them.
-    public var unreadGoals: [String] = []
+    /// Why goals may be missing from `goals`, a line each: the kept file starts with them.
+    public var missing: [String] = []
 }
 
-/// The ticket must be read; a goal file that cannot be read is left out.
-public func ticketDetailInput(ticketPath: String, goalPaths: [String]) -> Result<TicketDetailInput, UsageAdviceFailure> {
+/// The ticket must be read; a goal file that cannot be read is left out, and said missing.
+public func ticketDetailInput(task: String, ticketPath: String, goals: TicketGoals) -> Result<TicketDetailInput, UsageAdviceFailure> {
     switch readPage(ticketPath, what: "티켓") {
     case .unreadable(let why): return .failure(UsageAdviceFailure(reason: why))
     case .read(let ticket):
         var input = TicketDetailInput(ticket: ticket, goals: [])
-        for p in goalPaths {
-            if case .read(let t) = readPage(p, what: "목표") { input.goals.append(t) } else { input.unreadGoals.append(p) }
+        if goals.orderUnread { input.missing.append("목표의 순서를 읽지 못해 목표 파일 없이 썼다.") }
+        for p in goals.paths {
+            if case .read(let t) = readPage(p, what: "목표") { input.goals.append(t) } else { input.missing.append("목표 파일을 읽지 못하고 썼다: \(p)") }
+        }
+        let named = "\\b" + NSRegularExpression.escapedPattern(for: task) + "\\b"
+        for p in goals.unordered {
+            if case .read(let t) = readPage(p, what: "목표"), t.range(of: named, options: .regularExpression) != nil { input.goals.append(t) }
         }
         return .success(input)
     }
@@ -176,14 +203,14 @@ public func ticketDetailRequest(_ input: TicketDetailInput, format: String) -> S
 }
 
 /// The kept file's path: read from disk while the request is the one it was written from (`run` is not called),
-/// written by `run` otherwise. One written without a goal file says so in its first line.
-public func ticketDetail(team: String, task: String, ticketPath: String, goalPaths: [String], base: String = stateRootBase(),
+/// written by `run` otherwise. One written without a goal file, or without the goals' order, says so in its first lines.
+public func ticketDetail(team: String, task: String, ticketPath: String, goals: TicketGoals, base: String = stateRootBase(),
                          run: (String) -> Result<String, UsageAdviceFailure> = runReportDetail) -> Result<String, UsageAdviceFailure> {
     guard let path = ticketDetailPath(team: team, task: task, base: base) else {
         return .failure(UsageAdviceFailure(reason: "저장할 경로를 정하지 못했습니다: \(team) \(task)"))
     }
     let input: TicketDetailInput
-    switch ticketDetailInput(ticketPath: ticketPath, goalPaths: goalPaths) {
+    switch ticketDetailInput(task: task, ticketPath: ticketPath, goals: goals) {
     case .success(let i): input = i
     case .failure(let f): return .failure(f)
     }
@@ -192,9 +219,9 @@ public func ticketDetail(team: String, task: String, ticketPath: String, goalPat
         return .failure(UsageAdviceFailure(reason: "포맷 파일을 읽지 못했습니다: \(formatPath)"))
     }
     let request = ticketDetailRequest(input, format: format)
-    if isKept(path, from: request) { return .success(path) }
-    let unread = input.unreadGoals.isEmpty ? "" : "목표 파일을 읽지 못하고 썼다: \(input.unreadGoals.joined(separator: ", "))\n\n"
-    return run(request).flatMap { keep(unread + $0, at: path, from: request) }
+    let missing = input.missing.map { $0 + "\n\n" }.joined()
+    if isKept(path, from: missing + request) { return .success(path) }
+    return run(request).flatMap { keep(missing + $0, at: path, from: missing + request) }
 }
 
 // MARK: a kept file that can go stale

@@ -39,10 +39,10 @@ final class ReportDetails {
         }
     }
 
-    func convertTicket(team: String, task: String, ticketPath: String, goalPaths: [String]) async {
+    func convertTicket(team: String, task: String, ticketPath: String, goals: TicketGoals) async {
         let (run, base) = (run, base)
         await convert(Self.ticketKey(team, task)) {
-            ticketDetail(team: team, task: task, ticketPath: ticketPath, goalPaths: goalPaths, base: base, run: run)
+            ticketDetail(team: team, task: task, ticketPath: ticketPath, goals: goals, base: base, run: run)
         }
     }
 
@@ -95,11 +95,11 @@ struct TicketDetailButton: View {
     let team: String
     let task: String
     let ticketPath: String
-    let goalPaths: [String]
+    let goals: TicketGoals
 
     var body: some View {
         DetailButton(key: ReportDetails.ticketKey(team, task), what: "티켓", event: .ticketDetailAsked) {
-            await $0.convertTicket(team: team, task: task, ticketPath: ticketPath, goalPaths: goalPaths)
+            await $0.convertTicket(team: team, task: task, ticketPath: ticketPath, goals: goals)
         }
     }
 }

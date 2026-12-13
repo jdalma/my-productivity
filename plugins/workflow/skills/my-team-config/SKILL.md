@@ -333,7 +333,7 @@ my-team start --config <저장 경로>
    - Step 3 description → `description` 그대로.
    - Step 5 extra_prompt → `extra_prompt` 그대로. 한 글자도 고치거나 덧붙이지 않는다. 안전 규칙도 이 안에 있다.
    - Step 4 plugin, Step 6 권한 플래그 → `launch_args`의 항목마다 `--launch-arg <항목>`. "프리셋 없이 추가"의 3번(권한 플래그 고르기)은 하지 않는다.
-   - `launch_args`가 빈 목록이면 `--launch-arg`를 하나도 주지 않는다. 이때 워커가 호출하면 add-worker가 호출자의 `launch_args`를 새 워커에게 그대로 물려준다. 사용자가 셸에서 호출하면 플래그 없이 뜬다. 프리셋의 `agent_type`이 호출자 워커의 agent_type과 다르면 새 CLI가 물려받은 플래그를 몰라 기동에 실패할 수 있으므로, 실행 전에 호출자에게 이 점을 알린다.
+   - `launch_args`가 빈 목록이면 `--launch-arg`를 하나도 주지 않는다. 이때 워커가 호출하면 add-worker가 호출자의 `launch_args`를 새 워커에게 물려준다. 호출자가 claude이면 세션 인자(`--resume`·`-r`, `--session-id`, `--continue`·`-c`, `--fork-session`)는 빼고 물려준다. 사용자가 셸에서 호출하면 플래그 없이 뜬다. 프리셋의 `agent_type`이 호출자 워커의 agent_type과 다르면 새 CLI가 물려받은 플래그를 몰라 기동에 실패할 수 있으므로, 실행 전에 호출자에게 이 점을 알린다.
    - `deny`가 비어 있지 않으면 `--deny <deny>`.
    - Step 6a(워커용 지식 문서)는 하지 않는다. 팀 전체 문서는 manifest의 `knowledge`로 들어간다.
 4. 팀별 값 확인: `$MY_TEAM_STATE_ROOT/manifest.json`(사용자가 호출하면 `~/.my-team/sessions/<team>/manifest.json`)에 `knowledge`가 없거나 비어 있으면 호출자에게 알린다. 알릴 내용은 세 가지다.

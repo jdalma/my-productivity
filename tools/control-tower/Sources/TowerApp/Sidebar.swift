@@ -392,10 +392,6 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
 
 /// The lines the number keys go to, as the sidebar shows them: each team's own line, then each single terminal.
 /// A team's workers are not among them.
-func topLevelLines(_ model: SidebarModel) -> [RowID] {
-    numberedLines(model).map(\.id)
-}
-
 /// The lines ⌘1 to ⌘9 go to, with the names the 이동 menu shows for them. Give it the whole sidebar, not a search's:
 /// a search would renumber the lines.
 func numberedLines(_ model: SidebarModel) -> [(id: RowID, title: String)] {

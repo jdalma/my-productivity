@@ -94,7 +94,6 @@ private let worker = session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-tea
     let b = board(worker: worker, loose: [inTmux])
     let all = sidebarModel(board: b, history: [], query: "", filter: .claude, historyLimit: 0, home: "/Users/me")
     let lines = numberedLines(all)
-    #expect(lines.map(\.id) == topLevelLines(all))
     #expect(lines.first?.title == "t")
     #expect(lines.count == 2)
 }

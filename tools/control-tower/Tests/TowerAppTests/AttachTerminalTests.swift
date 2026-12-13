@@ -32,3 +32,24 @@ func theTerminalDrawsInD2CodingAtTheSizeItIsGiven() {
     #expect(try number("\u{F704}", .shift) == nil)
     #expect(try number("a") == nil)
 }
+
+/// An F key pressed while the sidebar has the keyboard zooms the team's pane; an editor keeps its own F keys, and
+/// another window's keys are not the terminal's.
+@MainActor @Test func anFKeyZoomsThePaneWhileTheSidebarHasTheKeyboardButNotFromAnEditor() {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let terminal = AttachTerminalView(frame: NSRect(x: 100, y: 0, width: 300, height: 300))
+    let sidebar = NSTableView(frame: NSRect(x: 0, y: 0, width: 100, height: 300))
+    let editor = EditorPageView(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+    for view in [terminal, sidebar, editor] { window.contentView?.addSubview(view) }
+    var zoomed: [Int] = []
+    terminal.zoomPane = { zoomed.append($0) }
+    func f(_ pane: Int?, in w: NSWindow?) -> Bool { terminal.takesKey(in: w, pane: pane, mods: [], code: 0, key: nil) }
+
+    #expect(window.makeFirstResponder(sidebar))
+    #expect(f(2, in: window) && zoomed == [2])
+    #expect(!f(nil, in: window), "a key that is not an F key stays the sidebar's")
+    #expect(!f(3, in: NSWindow()) && zoomed == [2])
+    #expect(window.makeFirstResponder(editor))
+    #expect(!f(4, in: window) && zoomed == [2])
+}

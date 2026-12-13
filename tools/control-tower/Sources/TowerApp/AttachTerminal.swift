@@ -315,20 +315,25 @@ final class AttachTerminalView: LocalProcessTerminalView {
         keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let window = event.window, code = event.keyCode, key = event.charactersIgnoringModifiers, number = paneNumber(of: event)
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
-            let taken = MainActor.assumeIsolated { () -> Bool in
-                guard let self, window === self.window else { return false }
-                if let number, terminalTakesPaneKeys(focus: KeyFocus(responder: window?.firstResponder)) {
-                    self.zoomPane?(number)
-                    return true
-                }
-                guard self.window?.firstResponder === self else { return false }
-                if mods.isEmpty, code == 53 { self.send(data: [0x1b][...]); return true }
-                if mods == .command, key == "v" { self.paste(self); return true }
-                if mods == .command, key == "c", self.selectionActive { self.copy(self); return true }
-                return false
+            let taken = MainActor.assumeIsolated {
+                self?.takesKey(in: window, pane: number, mods: mods, code: code, key: key) ?? false
             }
             return taken ? nil : event
         }
+    }
+
+    /// Whether the view took a key pressed in `window`, and acted on it. `pane`: `paneNumber` of the key.
+    func takesKey(in window: NSWindow?, pane: Int?, mods: NSEvent.ModifierFlags, code: UInt16, key: String?) -> Bool {
+        guard let window, window === self.window else { return false }
+        if let pane, terminalTakesPaneKeys(focus: KeyFocus(responder: window.firstResponder)) {
+            zoomPane?(pane)
+            return true
+        }
+        guard window.firstResponder === self else { return false }
+        if mods.isEmpty, code == 53 { send(data: [0x1b][...]); return true }
+        if mods == .command, key == "v" { paste(self); return true }
+        if mods == .command, key == "c", selectionActive { copy(self); return true }
+        return false
     }
 
     /// SwiftTerm's own Copy writes the system clipboard; this one writes the app's, which a test instance keeps apart.

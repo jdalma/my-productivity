@@ -1067,8 +1067,8 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
         session("pane:x:%9", agent: .codex, cwd: "/Users/me/codex-proj"),
         session("pane:s:%8", cwd: "/Users/me/solo"),
     ])
-    #expect(topLevelLines(model(board)) == [.team("t1"), .team("t2"), .live("pane:s:%8#1"), .live("pane:x:%9#1")])
-    #expect(topLevelLines(model(board, query: "solo")) == [.live("pane:s:%8#1")])
+    #expect(numberedLines(model(board)).map(\.id) == [.team("t1"), .team("t2"), .live("pane:s:%8#1"), .live("pane:x:%9#1")])
+    #expect(numberedLines(model(board, query: "solo")).map(\.id) == [.live("pane:s:%8#1")])
 }
 
 /// The user's request: a team's line counts no worker waiting for an answer; each worker's line still shows ✋, and

@@ -54,6 +54,9 @@ struct BoardView: View {
         .onChange(of: tower.boardSelectRequest, initial: true) { _, request in
             guard let request else { return }
             go(Screen(request))
+            // a notification, a menu bar line, the task board: the terminal takes the keys as from the sidebar,
+            // but not when the request comes with a file to open in the editor
+            if tower.ideOpenRequest == nil { typeInto(Screen(request)) }
             tower.boardSelectRequest = nil
         }
         .onChange(of: tower.appSelectRequest, initial: true) { _, request in

@@ -262,6 +262,23 @@ private func until(_ done: () -> Bool) async throws {
     state.close()
 }
 
+/// R168a L1: a link whose file cannot be read leaves the file shown as it was, and it is that file which shows again.
+@MainActor @Test func aLinkThatCannotBeReadLeavesTheLinkShownToShowAgain() async throws {
+    let (work, other) = (try folder(), try folder())
+    let file = work + "/a.swift"
+    try "a\nb\n".write(toFile: file, atomically: true, encoding: .utf8)
+    let state = IdeState(page: try page())
+    state.show(root: work)
+    await state.take(IdeOpenRequest(root: work, target: .file(path: file, line: 2), findings: []))
+    await state.take(IdeOpenRequest(root: work, target: .commit(repo: work, commit: "abc1234", path: "gone.md", line: 1), findings: []))
+    #expect(state.status == "열 수 없음" && state.shown == file)
+    state.show(root: other)
+    state.show(root: work)
+    try await until { state.shown != nil }
+    #expect(state.shown == file)
+    state.close()
+}
+
 /// R168 L2: the screen of a team with no worker in tmux draws the IDE area, which shows the orchestrator's folder.
 @MainActor @Test func aTeamWithNoWorkerInTmuxHasTheIdeAreaOnItsScreen() async throws {
     let work = try folder()

@@ -124,7 +124,8 @@ final class IdeState {
         }.value
         findingMarks = found
         await session.show(command)
-        if session === self.session { link = request }
+        // a link that could not be read shows nothing: the one shown before stays the one to show again
+        if command != nil, session === self.session { link = request }
         await sendMarkers()
     }
 

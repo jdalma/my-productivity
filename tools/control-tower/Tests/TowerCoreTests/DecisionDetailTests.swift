@@ -37,12 +37,6 @@ private func decision(refs: [String] = [], answeredAt: String? = nil, editedAt: 
     #expect(decisionDetailFormatPath(base: "/s/teams") == "/s/docs/formats/decision.md")
 }
 
-@Test func theDecisionChangedWhenItWasLastAskedEditedOrAnswered() throws {
-    #expect(decisionChangedAt(try decision()) == Date(timeIntervalSince1970: 1_796_097_600))
-    let answered = try decision(answeredAt: "2026-12-01T05:00:00.000Z", editedAt: "2026-12-01T04:30:00.000Z")
-    #expect(decisionChangedAt(answered) == Date(timeIntervalSince1970: 1_796_101_200))
-}
-
 @Test func refsAreReadOrSaidUnreadAndTheTiedTicketsGoWithThem() throws {
     let home = try folder()
     try put("# 근거", home + "/notes/a.md")
@@ -79,6 +73,22 @@ private func decision(refs: [String] = [], answeredAt: String? = nil, editedAt: 
     _ = try decisionDetail(team: "t", decision: decision(answeredAt: later), ticketPaths: [], base: base, home: dir, format: { nil }, run: run).get()
     #expect(calls.count == 2)
     #expect(try String(contentsOfFile: path, encoding: .utf8) == "긴 결정 2\n")
+}
+
+@Test func aDecisionAnsweredWhileItsRunWentIsWrittenAgain() throws {
+    let dir = try folder()
+    let base = dir + "/teams"
+    try put("DECISION FORMAT", dir + "/docs/formats/decision.md")
+    var calls: [String] = []
+    let run: (String) -> Result<String, UsageAdviceFailure> = { calls.append($0); return .success("긴 결정 \(calls.count)") }
+    _ = try decisionDetail(team: "t", decision: decision(), ticketPaths: [], base: base, home: dir, format: { nil }, run: run).get()
+    // board-answer while `claude` wrote: the kept file is newer than the answer
+    let answered = try decision(answeredAt: "2026-12-01T05:00:00.000Z")
+    let path = try decisionDetail(team: "t", decision: answered, ticketPaths: [], base: base, home: dir, format: { nil }, run: run).get()
+    #expect(calls.count == 2 && calls[1].contains("A로 간다"))
+    #expect(try String(contentsOfFile: path, encoding: .utf8) == "긴 결정 2\n")
+    _ = try decisionDetail(team: "t", decision: answered, ticketPaths: [], base: base, home: dir, format: { nil }, run: run).get()
+    #expect(calls.count == 2)
 }
 
 /// T171: the format is my-team's (`doc-format`, kind decision), the repo's one copy (T165), when it defines

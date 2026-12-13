@@ -2,8 +2,8 @@ import Foundation
 
 // A decision written again at `아주 자세히` (T68, D#39): the decision's every field, the files its refs name, and
 // the tickets of the tasks it is tied to go to the fixed `claude` call (ReportDetail.swift) with pm's decision
-// format. What it writes is kept in the team's docs folder while the decision has not changed since; the board and
-// the files are only read.
+// format. What it writes is kept in the team's docs folder while the decision, its refs' files and its tickets are
+// the ones it was written from; the board and the files are only read.
 
 /// `<docs>/<team>/decisions/detail/<decision id>-아주 자세히.md`.
 public func decisionDetailPath(team: String, decision: String, base: String = stateRootBase()) -> String? {
@@ -28,11 +28,6 @@ func decisionFormat(answer r: CommandResult?) -> String? {
     guard let r, r.status == 0, let a = try? JSONDecoder().decode(Answer.self, from: Data(r.stdout.utf8)), a.ok,
           let format = a.format, format.contains(ReportDetailLevel.full.rawValue) else { return nil }
     return format
-}
-
-/// When the decision last changed: asked, edited (board-decision-edit) or answered (board-answer), the latest.
-public func decisionChangedAt(_ d: BoardDecision) -> Date? {
-    [d.brief.askedAt, d.editedAt, d.answeredAt].compactMap(parseISO).max().map { Date(timeIntervalSince1970: $0 / 1000) }
 }
 
 public struct DecisionDetailInput: Equatable, Sendable {
@@ -86,16 +81,18 @@ public func decisionDetailRequest(_ input: DecisionDetailInput, format: String) 
     return parts.joined(separator: "\n\n") + "\n"
 }
 
-/// The kept file's path: read from disk while it is newer than the decision's last change (`run` is not called),
-/// written by `run` otherwise. The format is `format`'s (my-team's), else the file beside the teams' docs folders.
+/// The kept file's path: read from disk while the decision's input is the one it was written from (`run` is not
+/// called), written by `run` otherwise. The format is `format`'s (my-team's), else the file beside the teams' docs
+/// folders; it is asked only for a run, so a my-team call that fails once does not make a kept file stale.
 public func decisionDetail(team: String, decision: BoardDecision, ticketPaths: [String], base: String = stateRootBase(),
                            home: String = homeDirectory(), format: () -> String? = myTeamDecisionFormat,
                            run: (String) -> Result<String, UsageAdviceFailure> = runReportDetail) -> Result<String, UsageAdviceFailure> {
     guard let path = decisionDetailPath(team: team, decision: decision.id, base: base) else {
         return .failure(UsageAdviceFailure(reason: "저장할 경로를 정하지 못했습니다: \(team) \(decision.id)"))
     }
-    let kept = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date
-    if let kept, kept >= decisionChangedAt(decision) ?? .distantPast { return .success(path) }
+    let input = decisionDetailInput(decision, ticketPaths: ticketPaths, home: home)
+    let source = decisionDetailRequest(input, format: "")
+    if isKept(path, from: source) { return .success(path) }
     let formatPath = decisionDetailFormatPath(base: base)
     let text: String
     if let given = format() {
@@ -105,6 +102,5 @@ public func decisionDetail(team: String, decision: BoardDecision, ticketPaths: [
     } else {
         return .failure(UsageAdviceFailure(reason: "포맷을 읽지 못했습니다: my-team doc-format, \(formatPath)"))
     }
-    let input = decisionDetailInput(decision, ticketPaths: ticketPaths, home: home)
-    return run(decisionDetailRequest(input, format: text)).flatMap { keep($0, at: path) }
+    return run(decisionDetailRequest(input, format: text)).flatMap { keep($0, at: path, from: source) }
 }

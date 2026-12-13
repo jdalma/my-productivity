@@ -127,7 +127,7 @@ public func reportDetail(team: String, landing: TaskBoardLanding, ticketPath: St
 // MARK: a ticket (T67, D#37, D#38)
 
 /// `<docs>/<team>/tickets/detail/<task id>-아주 자세히.md`. A ticket can change (board-edit): the file is kept only
-/// while it is newer than the ticket.
+/// while the ticket, its goals and the format are the ones it was written from.
 public func ticketDetailPath(team: String, task: String, base: String = stateRootBase()) -> String? {
     guard let docs = documentsFolder(team: team, base: base), !task.isEmpty, !task.contains("/") else { return nil }
     return docs + "/tickets/detail/\(task)-\(ReportDetailLevel.full.rawValue).md"
@@ -142,6 +142,8 @@ public struct TicketDetailInput: Equatable, Sendable {
     public var ticket: String
     /// The goal files the task is in that could be read.
     public var goals: [String]
+    /// The goal files that could not be read: the kept file says it was written without them.
+    public var unreadGoals: [String] = []
 }
 
 /// The ticket must be read; a goal file that cannot be read is left out.
@@ -149,8 +151,11 @@ public func ticketDetailInput(ticketPath: String, goalPaths: [String]) -> Result
     switch readPage(ticketPath, what: "티켓") {
     case .unreadable(let why): return .failure(UsageAdviceFailure(reason: why))
     case .read(let ticket):
-        let goals = goalPaths.compactMap { p -> String? in if case .read(let t) = readPage(p, what: "목표") { t } else { nil } }
-        return .success(TicketDetailInput(ticket: ticket, goals: goals))
+        var input = TicketDetailInput(ticket: ticket, goals: [])
+        for p in goalPaths {
+            if case .read(let t) = readPage(p, what: "목표") { input.goals.append(t) } else { input.unreadGoals.append(p) }
+        }
+        return .success(input)
     }
 }
 
@@ -170,14 +175,13 @@ public func ticketDetailRequest(_ input: TicketDetailInput, format: String) -> S
     return parts.joined(separator: "\n\n") + "\n"
 }
 
-/// The kept file's path: read from disk while it is newer than the ticket (`run` is not called), written by `run` otherwise.
+/// The kept file's path: read from disk while the request is the one it was written from (`run` is not called),
+/// written by `run` otherwise. One written without a goal file says so in its first line.
 public func ticketDetail(team: String, task: String, ticketPath: String, goalPaths: [String], base: String = stateRootBase(),
                          run: (String) -> Result<String, UsageAdviceFailure> = runReportDetail) -> Result<String, UsageAdviceFailure> {
     guard let path = ticketDetailPath(team: team, task: task, base: base) else {
         return .failure(UsageAdviceFailure(reason: "저장할 경로를 정하지 못했습니다: \(team) \(task)"))
     }
-    func modified(_ p: String) -> Date? { (try? FileManager.default.attributesOfItem(atPath: p))?[.modificationDate] as? Date }
-    if let kept = modified(path), let ticket = modified(ticketPath), kept >= ticket { return .success(path) }
     let input: TicketDetailInput
     switch ticketDetailInput(ticketPath: ticketPath, goalPaths: goalPaths) {
     case .success(let i): input = i
@@ -187,7 +191,33 @@ public func ticketDetail(team: String, task: String, ticketPath: String, goalPat
     guard case .read(let format) = readPage(formatPath, what: "포맷") else {
         return .failure(UsageAdviceFailure(reason: "포맷 파일을 읽지 못했습니다: \(formatPath)"))
     }
-    return run(ticketDetailRequest(input, format: format)).flatMap { keep($0, at: path) }
+    let request = ticketDetailRequest(input, format: format)
+    if isKept(path, from: request) { return .success(path) }
+    let unread = input.unreadGoals.isEmpty ? "" : "목표 파일을 읽지 못하고 썼다: \(input.unreadGoals.joined(separator: ", "))\n\n"
+    return run(request).flatMap { keep(unread + $0, at: path, from: request) }
+}
+
+// MARK: a kept file that can go stale
+
+/// Beside a kept file: the hash of what it was written from.
+private func keptFromPath(_ path: String) -> String { path + ".from" }
+
+/// Whether the file at `path` was written from `source`. The source is the one read before the run, so a file
+/// whose inputs changed while its run went is not kept for the inputs that are there now.
+func isKept(_ path: String, from source: String) -> Bool {
+    FileManager.default.fileExists(atPath: path)
+        && (try? String(contentsOfFile: keptFromPath(path), encoding: .utf8)) == sha256(Data(source.utf8))
+}
+
+/// `keep`, with the hash of `source` beside the file. The old hash goes first: a write that stops halfway leaves a
+/// file no source matches.
+func keep(_ text: String, at path: String, from source: String) -> Result<String, UsageAdviceFailure> {
+    let from = URL(fileURLWithPath: keptFromPath(path))
+    try? FileManager.default.removeItem(at: from)
+    return keep(text, at: path).map {
+        try? Data(sha256(Data(source.utf8)).utf8).write(to: from, options: .atomic)
+        return $0
+    }
 }
 
 /// Writes `text` whole at `path`, its folder made first.

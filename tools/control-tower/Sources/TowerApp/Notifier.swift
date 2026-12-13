@@ -65,7 +65,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
 
     /// A decision now waiting for the user (T147); clicking it opens the team's task board on it.
     func post(_ w: WaitingDecision) {
-        let title = "\(w.team) · 결정 대기"
+        let title = "\(w.team) · 사용자 결정"
         let body = decisionQuestion(w.decision)
         if let dryRun { return recordDryRun("notify \(title): \(body) [\(w.decision.id)]", to: dryRun) }
         let content = UNMutableNotificationContent()

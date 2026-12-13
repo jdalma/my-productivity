@@ -51,10 +51,10 @@ private let A = "2026-11-16T07:00:00.000Z", B = "2026-11-16T07:01:00.000Z", C = 
     let board = Board(at: C, teams: [team("alpha")], loose: [])
     let alpha = try status(decisions: "[\(decision("D#1", at: B))]")
     let sections = menuSections(menuModel(board, history: [], home: "/Users/me", taskBoards: ["alpha": alpha]))
-    let s = try #require(sections.first { $0.title.hasPrefix("결정 대기") })
-    #expect(s.title == "결정 대기 1 · 작업판에서 열기")
+    let s = try #require(sections.first { $0.title.hasPrefix("사용자 결정") })
+    #expect(s.title == "사용자 결정 1 · 작업판에서 열기")
     #expect(s.lines == [MenuItemLine(title: "question D#1 · alpha", symbol: "person.fill.questionmark", target: .decision(team: "alpha", id: "D#1"))])
-    #expect(!menuSections(menuModel(board, history: [], home: "/Users/me")).contains { $0.title.hasPrefix("결정 대기") }, "none without a decision")
+    #expect(!menuSections(menuModel(board, history: [], home: "/Users/me")).contains { $0.title.hasPrefix("사용자 결정") }, "none without a decision")
 }
 
 @Test func onlyANewDecisionIsNotifiedAndOnce() throws {
@@ -102,7 +102,7 @@ private let A = "2026-11-16T07:00:00.000Z", B = "2026-11-16T07:01:00.000Z", C = 
     let n = Notifier(onClick: { _ in }, dryRun: log)
     let s = try status(decisions: "[\(decision("D#1", at: A))]")
     n.post(WaitingDecision(team: "alpha", decision: openDecisions(s)[0]))
-    #expect(try String(contentsOfFile: log, encoding: .utf8) == "notify alpha · 결정 대기: question D#1 [D#1]\n")
+    #expect(try String(contentsOfFile: log, encoding: .utf8) == "notify alpha · 사용자 결정: question D#1 [D#1]\n")
 }
 
 @Test func theBoardsUserCountIsItsOpenDecisions() throws {

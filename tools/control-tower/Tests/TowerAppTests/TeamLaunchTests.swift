@@ -647,6 +647,16 @@ private final class Stubs {
     #expect(try String(contentsOfFile: path, encoding: .utf8) == #"{"team_name":"t"}"# + "\n")
 }
 
+/// R138 L2: a team started elsewhere a moment ago, which the board has not seen: my-team refuses the start, and
+/// that is no failure to say.
+@Test func aStartRefusedBecauseTheTeamRunsAlreadyIsNoFailure() {
+    let refused = CommandError(argv: ["my-team"], output: "[my-team] error: Team 'shop' is already running. Use 'my-team shutdown --team shop' first.",
+                               status: 1)
+    #expect(teamAlreadyRuns(refused))
+    #expect(!teamAlreadyRuns(CommandError(argv: ["my-team"], output: "error: no such folder /w", status: 1)))
+    #expect(!teamAlreadyRuns(CancellationError()))
+}
+
 @Test func aTeamThatDoesNotStartSaysWhyInTheApp() {
     let said = teamStartFailure(team: "shop", config: "/h/teams/my shop.json",
                                 CommandError(argv: ["my-team"], output: "Starting…\nerror: no such folder /w", status: 1))

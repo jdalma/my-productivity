@@ -122,7 +122,7 @@ func taskBoardTagsAndBandsReadAtFourPointFive(_ name: NSAppearance.Name) {
     }
 }
 
-/// T116: the sidebar's 결정 대기 count, its word on the filled pink.
+/// T116: the sidebar's 사용자 결정 count, its word on the filled pink.
 @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
 func theUsersDecisionCountReadsAtFourPointFive(_ name: NSAppearance.Name) {
     #expect(contrast(resolve(TaskColor.onRed, name), resolve(TaskColor.pink, name)) >= 4.5, "\(name.rawValue)")

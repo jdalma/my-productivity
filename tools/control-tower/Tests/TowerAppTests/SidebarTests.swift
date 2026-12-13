@@ -718,7 +718,7 @@ private func liveRow(_ badge: RowBadge) -> LiveRow {
 
 @Test func aTeamLineSpellsEveryNumberInWordsForVoiceOver() {
     let rows = [liveRow(.working), liveRow(.working), liveRow(.permission(minutes: 1)), liveRow(.done(minutesAgo: 4))]
-    #expect(teamLineLabel(line(rows, board: true, decisions: 3)) == "t, 워커 4, 내 차례 2, 결정 대기 3, 권한 요청 1, 완료 1, 작업 중 2")
+    #expect(teamLineLabel(line(rows, board: true, decisions: 3)) == "t, 워커 4, 내 차례 2, 사용자 결정 3, 권한 요청 1, 완료 1, 작업 중 2")
     #expect(teamLineLabel(line([liveRow(.idle(minutes: 1))])) == "t, 워커 1")
     #expect(teamLineLabel(line([])) == "t, 워커 0")
     // the label takes no density: the last steps drop the workers and the working count from the line, not from it

@@ -147,6 +147,17 @@ private func status(_ json: String) throws -> TaskBoardStatus {
     #expect(r.stdout.contains("PATH="))
 }
 
+/// R150 L2: the runner the app reads the board with hands its `unset` on. HOME stands in for a worker's variable,
+/// which the test's own environment may not have.
+@Test func theLiveRunnerLeavesTheNamedVariablesOut() throws {
+    func names(_ unset: Set<String>) throws -> Set<String> {
+        Set(try liveTaskBoardRunner(["/usr/bin/env"], 3, unset).stdout.split(separator: "\n").map { String($0.prefix { $0 != "=" }) })
+    }
+    #expect(try names([]).isSuperset(of: ["HOME", "PATH"]))
+    let left = try names(["HOME"])
+    #expect(!left.contains("HOME") && left.contains("PATH"))
+}
+
 @Test func aReadKeepsTheSelectedTaskWhileItIsThere() throws {
     let a = try status(statusJSON(tasks: [task("T1", "doing"), task("T2", "review")]))
     let b = try status(statusJSON(tasks: [task("T1", "review"), task("T2", "done")]))

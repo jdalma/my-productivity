@@ -500,7 +500,7 @@ func menuSections(_ m: MenuModel) -> [MenuSection] {
         out.append(MenuSection(title: "\(n) · 보드에서 열기", lines: m.myTurn.map { line($0, group: true) }))
     }
     if !m.decisions.isEmpty {
-        out.append(MenuSection(title: "결정 대기 \(m.decisions.count) · 작업판에서 열기", lines: m.decisions.map { w in
+        out.append(MenuSection(title: "사용자 결정 \(m.decisions.count) · 작업판에서 열기", lines: m.decisions.map { w in
             MenuItemLine(title: "\(decisionQuestion(w.decision)) · \(w.team)", symbol: "person.fill.questionmark",
                          target: .decision(team: w.team, id: w.decision.id))
         }))
@@ -540,7 +540,7 @@ func myTurnText(_ n: Int) -> String? { n > 0 ? "내 차례 \(n)" : nil }
 
 /// How much of a team's line is shown, widest first; the sidebar shows the first that fits the name whole (T184).
 enum TeamLineDensity: CaseIterable {
-    /// The task board button says `작업판`, the worker count `워커`, the decisions are a `결정 대기` tag.
+    /// The task board button says `작업판`, the worker count `워커`, the decisions are a `사용자 결정` tag.
     case full
     /// The button and the worker count are an icon.
     case icons
@@ -616,7 +616,7 @@ func teamLineWords(_ team: TeamGroup) -> [String] {
     let parts = teamLine(team, .full)
     return ["워커 \(parts.workers)"]
         + [myTurnText(teamLine(team, .myTurnTotal).myTurnTotal ?? 0)].compactMap { $0 }
-        + (parts.decisions > 0 ? ["결정 대기 \(parts.decisions)"] : [])
+        + (parts.decisions > 0 ? ["사용자 결정 \(parts.decisions)"] : [])
         + parts.statuses.map { "\(badgeLabel($0.badge)) \($0.count)" }
         + (team.stopped > 0 ? ["멈춤 \(team.stopped) 숨김"] : [])
 }

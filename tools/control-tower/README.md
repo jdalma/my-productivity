@@ -67,13 +67,13 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   daily run off; the button still works. The last analysis, when and from which period it was written, and a failed
   try's reason are kept in `~/Library/Application Support/ControlTower/advice/v1.json`.
 - Team line: one line per team in the sidebar, never two: a chevron (the fold), the team's name, a `작업판` button
-  when the team keeps a task board, `워커 N`, the decisions waiting for the user in a pink `결정 대기 N` tag (not at 0),
+  when the team keeps a task board, `워커 N`, the decisions waiting for the user in a pink `사용자 결정 N` tag (not at 0),
   then an icon and a number for each of 권한 요청, 답 기다림, 완료 and 작업 중 (not at 0). The line never wraps. When
-  the name whole does not fit, it gives way in this order: `작업판` and `워커` become icons, then `결정 대기` too, then
+  the name whole does not fit, it gives way in this order: `작업판` and `워커` become icons, then `사용자 결정` too, then
   the worker count goes, then 작업 중 goes. What is your turn stays longest (the button, the decisions, 권한 요청, 답
   기다림, 완료): the name is cut to its first four characters first, then those three counts are added into one
   `내 차례` number (a tray icon) beside the decisions, and the name is cut further before any count is.
-  The tooltip and VoiceOver read the same words whatever is drawn: `워커 N`, `내 차례 N`, `결정 대기 N`, each state's
+  The tooltip and VoiceOver read the same words whatever is drawn: `워커 N`, `내 차례 N`, `사용자 결정 N`, each state's
   count and `멈춤 N 숨김`, all of the workers the line lists by the state each shows. VoiceOver adds the task
   board's panel counts or why its read failed.
   Teams start folded: a click on the line opens its workers and is kept; a search opens every team; a worker picked

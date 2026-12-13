@@ -693,14 +693,14 @@ struct TeamHeader: View {
     private func decisions(_ parts: TeamLineParts) -> some View {
         switch parts.decisionsForm {
         case .words:
-            Label("결정 대기 \(parts.decisions)", systemImage: "person.fill.questionmark")
+            Label("사용자 결정 \(parts.decisions)", systemImage: "person.fill.questionmark")
                 .scaledFont(.caption1, weight: .bold).monospacedDigit()
                 .foregroundStyle(TaskColor.onRed)
                 .padding(.horizontal, 5).padding(.vertical, 1)
                 .background(TaskColor.pink, in: .capsule)
         case .icon:
             count("person.fill.questionmark", parts.decisions).foregroundStyle(TaskColor.pink)
-                .help("결정 대기 \(parts.decisions)")
+                .help("사용자 결정 \(parts.decisions)")
         }
     }
 }

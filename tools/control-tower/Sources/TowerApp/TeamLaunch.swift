@@ -325,6 +325,13 @@ func teamStartFailure(team: String, config: String, _ error: any Error) -> Failu
     return teamStartFailure(team: team, config: config, said: said)
 }
 
+/// my-team refused the start because the team runs already: one started elsewhere a moment ago, which the board has
+/// not seen yet. Nothing failed for the user, who asked for the team to run.
+// ponytail: my-team's own words; an exit code of its own for this if it ever gives one
+func teamAlreadyRuns(_ error: any Error) -> Bool {
+    (error as? CommandError)?.output.contains("is already running") == true
+}
+
 /// `my-team start` returned, and the board did not see the team within `TeamLaunches.wait` (T164 U31).
 func teamNeverShowedFailure(team: String, config: String) -> Failure {
     teamStartFailure(team: team, config: config,

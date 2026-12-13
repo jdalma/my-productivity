@@ -296,6 +296,8 @@ final class Tower {
                 try await FocusRunner.run([teamStartArgv(config: config, myTeam: myTeamBin)], env: myTeamEnvironment(),
                                           timeout: teamStartTimeout)
                 if launches.ran(team, config: config, at: Date(), picks: screenPicks) { appSelectRequest = .team(team) }
+            } catch where teamAlreadyRuns(error) {
+                if launches.ran(team, config: config, at: Date(), picks: screenPicks) { appSelectRequest = .team(team) }
             } catch {
                 launches.cancel(team)
                 show(teamStartFailure(team: team, config: config, error))

@@ -473,7 +473,7 @@ private let waitingTask = #"{"id":"T9","parent_id":null,"title":"t","ticket_path
                           findings: [finding("R1 S1", task: "T1", "should"), finding("R2 S1", task: "T2", "should"), finding("R2 L1", task: "T2", "low")].joined(separator: ","))
     var going = doing[.doing]!
     going[0].decisions = ["D#1"]
-    #expect(foldedSummary(.doing, lines: going, decisions: [], nearly: 1, now: now) == ["결정 대기 1", "권장 2", "제출 직전 1"], "a task going on with a decision open")
+    #expect(foldedSummary(.doing, lines: going, decisions: [], nearly: 1, now: now) == ["결정 묻는 작업 1", "권장 2", "제출 직전 1"], "a task going on with a decision open")
     #expect(foldedSummary(.waiting, lines: doing[.waiting]!, decisions: [], now: now) == ["가장 오래 25분째"])
     let s = try taskBoard(waitingTask)
     #expect(foldedSummary(.decisions, lines: [], decisions: openDecisions(s), now: now) == ["Should the example list keep going past …", "25분째"])

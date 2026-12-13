@@ -49,16 +49,15 @@ public func attachTarget(loose session: Session) -> AttachTarget? {
 /// asks for that session exactly: tmux would otherwise take another whose name starts with it. `has-session` goes
 /// first because `new-session -t` with no such session makes a new group of that name and attaches to an empty shell.
 /// With `othersAttached` the app's client keeps out of the window's size, so the other client's layout stays.
-/// `set-option` and `set-hook` without `-t` set the session just made: the mouse is on, the status bar off, and a pane
-/// the user clicks is zoomed (`zoomPaneCommand`) for the app's session alone; the user's session and global options
-/// and hooks stay as they are. The window is the same in both sessions, so the zoom shows in the user's terminal too.
-/// tmux runs the hook for a `select-pane -t %N` from outside as well (it takes the app's session as the pane's), so
-/// only a selection made with the mouse, which alone sets `mouse_pane`, zooms.
+/// `set-option` and `set-hook` without `-t` set the session just made: the mouse is on and the status bar off for the
+/// app's session alone; the user's session and global options and hooks stay as they are. A pane the user clicks is
+/// selected and takes the keys, and the window's layout stays: the app's session has no `after-select-pane` hook.
+/// `set-hook -u` takes away the one an app that zoomed a clicked pane set on a session still attached to.
 public func attachCommand(_ t: AttachTarget, tmux: [String] = towerTmux) -> [String] {
     tmux + ["-u", "has-session", "-t", "=" + t.session, ";", "new-session", "-A"] + (t.othersAttached ? ["-f", "ignore-size"] : [])
         + ["-t", "=" + t.session, "-s", t.groupName, ";", "set-option", "destroy-unattached", "on",
            ";", "set-option", "mouse", "on", ";", "set-option", "status", "off",
-           ";", "set-hook", "after-select-pane", "if-shell -F '#{?mouse_pane,#{?window_zoomed_flag,0,1},0}' 'resize-pane -Z'", ";", "select-window", "-t", "\(t.groupName):\(t.window)"]
+           ";", "set-hook", "-u", "after-select-pane", ";", "select-window", "-t", "\(t.groupName):\(t.window)"]
         + (t.pane.map { [";", "select-pane", "-t", $0] } ?? [])
         + zoomArguments(t)
 }

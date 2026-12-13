@@ -117,8 +117,8 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         view.startProcess(executable: argv[0], args: Array(argv.dropFirst()), environment: Self.environment())
     }
 
-    /// The `repick` of the last update: a new one sends the target's zoom again (`zoomCommands`), which a click in the
-    /// terminal or prefix+z may have changed since.
+    /// The `repick` of the last update: a new one sends the target's zoom again (`zoomCommands`), which F1 to F12 in
+    /// the terminal or prefix+z may have changed since.
     private var repick: Int?
 
     /// The last `keyboard` request the terminal took; a newer one makes it the first responder, a hop later, once the

@@ -43,3 +43,12 @@ test('a kind that has no format is refused with the kinds that have one', () => 
         assert.deepEqual(r.json, { ok: false, code: 'invalid', message: 'kind is one of report, document, ticket, decision' });
     }
 });
+
+test('the decision format is the one copy: writers stop at 자세히, the 아주 자세히 rows are control-tower\'s button\'s, refs are absolute, an empty field is left out', () => {
+    const f = run({ kind: 'decision' }).json.format;
+    for (const row of ['근거 발췌', '선택지 비교', '되돌리는 법']) assert.match(f, new RegExp(`\\| ${row} \\| \\(버튼\\) \\|`), row);
+    assert.ok(f.indexOf('| 아주 자세히 |') > f.indexOf('| 자세히 |'));
+    assert.match(f, /`자세히` 단계까지 쓴다[^\n]*`아주 자세히`는 control-tower[^\n]*버튼/);
+    assert.match(f, /\| 참고 \| refs \|[^\n]*절대 경로/);
+    assert.match(f, /내용이 없는 칸은 뺀다[^\n]*지어내지 않는다/);
+});

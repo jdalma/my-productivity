@@ -593,3 +593,18 @@ both('stale_counts: open findings over 7 days old, open decisions over 8 hours o
     assert.equal('stale_counts' in (await inbox(store, ROSTER, 'core', {}, { now })), false, 'pm only');
     assert.equal((await status(store, ROSTER, { now: T0 + 7 * DAY })).stale_counts.old_open_findings, 0, 'exactly 7 days is not over');
 });
+
+both('T166: an announcement headed [접힘 <n>, …: <commit>] hides those and itself; one headed [대체 <n>, …] hides those and stays; board-status lists what is hidden and by which', async ({ store, as }) => {
+    for (const body of ['rule one', 'rule two', 'rule three', 'rule four']) await as('pm').announce({ body });
+    await as('pm').announce({ body: '[대체 2] rule two, now this way' });          // 5
+    await as('pm').announce({ body: '[접힘 1, 3: abc1234] in AGENTS.md now' });    // 6
+    await as('pm').announce({ body: 'a [대체 4] not at the head is no mark' });    // 7
+
+    const fresh = await inbox(store, ROSTER, 'core');
+    assert.deepEqual(fresh.announcements.map((a) => a.seq), [4, 5, 7]);
+    assert.equal(fresh.cursor.announcement, 7, 'the cursor passes the hidden ones too');
+    const st = await status(store, ROSTER, {});
+    assert.deepEqual(st.announcements.map((a) => a.seq), [4, 5, 7]);
+    assert.deepEqual(st.hidden_announcements.map((a) => [a.seq, a.hidden_by]), [[1, 6], [2, 5], [3, 6], [6, 6]]);
+    assert.equal(st.hidden_announcements[0].body, 'rule one');
+});

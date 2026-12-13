@@ -17,7 +17,7 @@ import { listPanes, liveness } from '../lib/team-liveness.js';
 import { validateTeamName } from '../lib/team-name.js';
 import { logRefusedTrigger, queueDirectMessage } from '../lib/tmux-comm.js';
 import { MigrationRefused, SCHEMA_VERSION } from './core/contract.js';
-import { BoardError } from './core/rules.js';
+import { BoardError, USER } from './core/rules.js';
 import { createBoard } from './core/service.js';
 import { gitRange } from './git.js';
 import { createMemoryStore } from './store/memory/index.js';
@@ -120,6 +120,13 @@ export function actorOf(env, teamName, roster, named, field = 'worker') {
     if (!worker) fail('invalid', `name the worker: "${field}" in the input (no MY_TEAM_WORKER here)`);
     if (!roster.some((w) => w.name === worker)) fail('invalid', `'${worker}' is not in team '${teamName}'`);
     return worker;
+}
+
+/** The user as board-answer's recorder: only from a process that is no worker's, so a worker cannot answer as the user. */
+export function userOf(env) {
+    const pinned = env.MY_TEAM_WORKER;
+    if (pinned) fail('forbidden', `this process is worker '${pinned}' (MY_TEAM_WORKER); only the user's shell or control-tower answers as the user`);
+    return USER;
 }
 
 /** A worker of another team (MY_TEAM_WORKER names one) does not read this board; the user's shell may (R69 L1). */

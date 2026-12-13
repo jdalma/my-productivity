@@ -27,6 +27,7 @@ import { loadManifest, manifestPathForTeam, resolveTeamManifest } from './_manif
 import { WORKER_NAME_PATTERN, validateWorker } from '../config/parser.js';
 import { AGENT_CLI, stripSessionArgs, validateAgentCLIs } from './start.js';
 import { sanitizeName } from '../lib/team-name.js';
+import { USER } from '../board/core/rules.js';
 import { ensureWorkerStateDir, generateWorkerOverlay } from '../lib/worker-bootstrap.js';
 import { atomicWriteJson } from '../lib/fs-utils.js';
 import { guardLaunch } from '../lib/worker-guard.js';
@@ -144,6 +145,7 @@ export async function runAddWorker(opts, deps = {}) {
     if (!WORKER_NAME_PATTERN.test(opts.name)) {
         throw new Error(`--name must match ${WORKER_NAME_PATTERN}. Got: ${JSON.stringify(opts.name)}`);
     }
+    if (opts.name === USER) throw new Error(`--name '${USER}' is kept for the user, who records answers on the board as '${USER}'.`);
     if (manifest.workers.some((w) => w.name === opts.name)) {
         throw new Error(`Duplicate worker name '${opts.name}' — already in team '${opts.team}'.`);
     }

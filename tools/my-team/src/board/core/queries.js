@@ -205,6 +205,26 @@ export async function reviewQueue(store, roster, reviewer) {
     return { queue, incomplete, ...(hint ? { hint } : {}) };
 }
 
+const HEAD = /^\[(접힘|대체) (\d+(?:\s*,\s*\d+)*)(?::[^\]]*)?\]/;
+/**
+ * Announcements a later one retired, by its head: `[접힘 <n>, …: <commit>]` (now in the worker instructions; that
+ * announcement is retired too, it says nothing else) or `[대체 <n>, …]` (it replaces them, and stays). A head names
+ * earlier announcements only. Returns the shown rows and the hidden ones, each with `hidden_by`.
+ */
+function retire(rows) {
+    const by = new Map();
+    for (const a of rows) {
+        const m = HEAD.exec(a.body);
+        if (!m) continue;
+        for (const n of m[2].split(',').map(Number)) if (n < a.seq && !by.has(n)) by.set(n, a.seq);
+        if (m[1] === '접힘' && !by.has(a.seq)) by.set(a.seq, a.seq);
+    }
+    return {
+        shown: rows.filter((a) => !by.has(a.seq)),
+        hidden: rows.filter((a) => by.has(a.seq)).map((a) => ({ ...a, hidden_by: by.get(a.seq) })),
+    };
+}
+
 /**
  * A worker's own: its unfinished tasks not waiting on its reviewer (ready, doing, changes, held, waiting), its review
  * requests, notes to it and announcements after `since` ({board, note, announcement, decision}), the open decisions (all of
@@ -232,7 +252,7 @@ export async function inbox(store, roster, worker, cursor = {}, { now } = {}) {
         ...(hint ? { review_hint: hint } : {}),
         incomplete,
         notes: after(notes, since.note).filter((n) => n.to?.includes(worker)),
-        announcements: after(announcements, since.announcement),
+        announcements: after(retire(announcements).shown, since.announcement),
         // the decisions waiting for the user (pm's to record), and the answers to this worker's questions (T146)
         decisions: {
             open: decisions.filter((d) => d.state === 'open' && (pmsOf(roster).includes(worker) || d.asked_by === worker)).map(listed),
@@ -393,6 +413,7 @@ export async function status(store, roster, { task, open = false, now } = {}) {
         };
     }
     const log = await store.logSince(0, Number.MAX_SAFE_INTEGER);
+    const retired = retire(await store.list('announcement', {}));
     const summaries = progressSummaries(log);
     const hist = histories(log);
     const tasks = (await store.list('task', {})).sort(byPriority).map((t) => withSummary(t, summaries, hist));
@@ -415,7 +436,8 @@ export async function status(store, roster, { task, open = false, now } = {}) {
         open_findings: findings.filter((f) => isOpen(f, approved)),
         // what changed on the board: progress reports are no change, and are read per task (R47 S2)
         recent: log.filter((e) => e.action !== 'progress').slice(-RECENT),
-        announcements: (await store.list('announcement', {})).slice(-ANNOUNCEMENTS),
+        announcements: retired.shown.slice(-ANNOUNCEMENTS),
+        hidden_announcements: retired.hidden,
         // every decision asked of the user, oldest first (T146)
         decisions: decisions.filter((d) => !open || d.state === 'open').map(listed),
         ...(repeated.length ? { repeated_failures: repeated } : {}),

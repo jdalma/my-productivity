@@ -271,10 +271,14 @@ func aClickOnAPaneInTheAppSelectsItAndTheWindowsLayoutStays() throws {
         defer { pty.end() }
         try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
         #expect(try zoomed(server) == "0 %2")
-        let layout = try server.run(["display-message", "-p", "-t", "team:@0", "#{window_layout}"])
+        // where each pane is and how large: `window_layout` also says which pane is active (tmux 3.8), so it
+        // changes with a selection that moves nothing
+        let places = { try server.run(["list-panes", "-t", "team:@0", "-F", "#{pane_id} #{pane_left},#{pane_top} #{pane_width}x#{pane_height}"]) }
+        let before = try places()
+        #expect(before.split(separator: "\n").count == 3)
         pty.type("\u{1b}[<0;5;2M\u{1b}[<0;5;2m")   // a left click on the top pane, %0
         try eventually("%0 is selected, not zoomed") { try zoomed(server) == "0 %0" }
-        #expect(try server.run(["display-message", "-p", "-t", "team:@0", "#{window_layout}"]) == layout)
+        #expect(try places() == before)
         #expect(try server.run(["show-hooks", "-t", "ct-team"]).isEmpty, "the app's session has no hook")
         #expect(try server.run(["show-hooks", "-t", "team"]).isEmpty, "team keeps its hooks")
         try server.run(zoomPaneCommand("%1", tmux: []))

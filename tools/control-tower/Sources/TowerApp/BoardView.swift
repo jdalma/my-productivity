@@ -334,11 +334,13 @@ struct BoardView: View {
     }
 
     private func teamStep(up: Bool, _ model: SidebarModel) -> KeyPress.Result {
-        guard let to = teamArrowStep(up: up, selection: selection, model: model,
-                                     expanded: { opened.isExpanded($0, query: query) }) else { return .ignored }
-        // the pick that stays is not picked again: a screen picked again takes the team's window out of its zoom
-        if to != selection { pick(Screen(to)) }
-        return .handled
+        switch teamArrowStep(up: up, selection: selection, model: model, expanded: { opened.isExpanded($0, query: query) }) {
+        case .list: return .ignored
+        case .stay: return .handled
+        case .to(let line):
+            pick(Screen(line))
+            return .handled
+        }
     }
 
     private func arrow(unfold: Bool, _ model: SidebarModel) -> KeyPress.Result {

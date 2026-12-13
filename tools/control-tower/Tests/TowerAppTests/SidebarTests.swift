@@ -1081,22 +1081,25 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     let m = model(board)
     let (a, b, c) = (try #require(m.teams[0].rows.first?.id), try #require(m.teams[0].rows.last?.id), try #require(m.teams[1].rows.first?.id))
     let solo = RowID.live("pane:s:%8#1")
-    func step(_ up: Bool, _ from: RowID?, folded: Set<String> = []) -> RowID? {
+    func step(_ up: Bool, _ from: RowID?, folded: Set<String> = []) -> TeamArrowStep {
         teamArrowStep(up: up, selection: from, model: m, expanded: { !folded.contains($0) })
     }
-    #expect(step(true, .team("t1")) == .dashboard)
-    #expect(step(true, .team("t2")) == b, "the team above's last worker")
-    #expect(step(true, .team("t2"), folded: ["t1"]) == .team("t1"))
-    #expect(step(true, c) == .team("t2"))
-    #expect(step(false, .team("t1")) == a)
-    #expect(step(false, .team("t1"), folded: ["t1"]) == .team("t2"))
-    #expect(step(false, .team("t2"), folded: ["t2"]) == solo)
-    #expect(step(false, b) == .team("t2"), "not past the next team's line to its worker")
-    #expect(step(false, .dashboard) == .team("t1"))
-    #expect(step(true, solo, folded: ["t2"]) == .team("t2"))
+    #expect(step(true, .team("t1")) == .to(.dashboard))
+    #expect(step(true, .team("t2")) == .to(b), "the team above's last worker")
+    #expect(step(true, .team("t2"), folded: ["t1"]) == .to(.team("t1")))
+    #expect(step(true, c) == .to(.team("t2")))
+    #expect(step(false, .team("t1")) == .to(a))
+    #expect(step(false, .team("t1"), folded: ["t1"]) == .to(.team("t2")))
+    #expect(step(false, .team("t2"), folded: ["t2"]) == .to(solo))
+    #expect(step(false, b) == .to(.team("t2")), "not past the next team's line to its worker")
+    #expect(step(false, .dashboard) == .to(.team("t1")))
+    #expect(step(true, solo, folded: ["t2"]) == .to(.team("t2")))
     // between two lines of the list itself, the list's keys
-    #expect(step(false, a) == nil && step(true, b) == nil && step(true, solo) == nil && step(false, solo) == nil)
-    #expect(step(true, .dashboard) == nil && step(false, nil) == nil)
+    #expect(step(false, a) == .list && step(true, b) == .list && step(true, solo) == .list && step(false, solo) == .list)
+    #expect(step(true, .dashboard) == .list && step(false, nil) == .list)
+    // the last team's line, folded, with no line under it: its screen is not picked again, which would undo a zoom
+    let teamsOnly = model(Board(at: at, teams: board.teams, loose: []))
+    #expect(teamArrowStep(up: false, selection: .team("t2"), model: teamsOnly, expanded: { $0 != "t2" }) == .stay)
 }
 
 /// The user's request: a team's line counts no worker waiting for an answer; each worker's line still shows ✋, and

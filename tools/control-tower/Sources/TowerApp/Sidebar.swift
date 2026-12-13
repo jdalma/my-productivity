@@ -396,19 +396,26 @@ func numberedLines(_ model: SidebarModel) -> [(id: RowID, title: String)] {
     model.teams.map { (RowID.team($0.name), $0.name) } + model.agents.flatMap { $0.rows.map { ($0.id, $0.title) } }
 }
 
+/// What ↑ or ↓ does in the sidebar: `list`, the list's own keys; `to`, that line picked; `stay`, nothing, the key
+/// taken all the same.
+enum TeamArrowStep: Equatable {
+    case list, stay
+    case to(RowID)
+}
+
 /// The arrow keys to and from a team's line. A team's line is a list header: the list's own keys skip it, and with
 /// one picked the list has nothing selected, so its ↑ would go to its last line and its ↓ to its first. The step is
 /// to the line above or below as the sidebar shows them: the dashboard, each team's line with its workers under it
-/// when unfolded, then the single terminals. On a team's line with no line that way, the team's line itself: the
-/// pick stays. nil between two lines of the list itself: the list's keys.
-func teamArrowStep(up: Bool, selection: RowID?, model: SidebarModel, expanded: (String) -> Bool) -> RowID? {
+/// when unfolded, then the single terminals. On a team's line with no line that way the pick stays, and its screen is
+/// not picked again: that would take the team's window out of its zoom.
+func teamArrowStep(up: Bool, selection: RowID?, model: SidebarModel, expanded: (String) -> Bool) -> TeamArrowStep {
     let lines = [RowID.dashboard] + model.teams.flatMap { [.team($0.name)] + (expanded($0.name) ? $0.rows.map(\.id) : []) }
         + model.agents.flatMap { $0.rows.map(\.id) }
     func isTeam(_ id: RowID) -> Bool { if case .team = id { true } else { false } }
-    guard let selection, let i = lines.firstIndex(of: selection) else { return nil }
+    guard let selection, let i = lines.firstIndex(of: selection) else { return .list }
     let to = up ? i - 1 : i + 1
-    guard lines.indices.contains(to) else { return isTeam(selection) ? selection : nil }
-    return isTeam(selection) || isTeam(lines[to]) ? lines[to] : nil
+    guard lines.indices.contains(to) else { return isTeam(selection) ? .stay : .list }
+    return isTeam(selection) || isTeam(lines[to]) ? .to(lines[to]) : .list
 }
 
 extension Session {

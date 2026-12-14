@@ -16,11 +16,12 @@ struct WindowTab: NSViewRepresentable {
     let title: String
     @Binding var tabs: [String]
 
-    func makeNSView(context: Context) -> Probe { Probe(kind: kind, title: title, tabs: $tabs) }
+    func makeNSView(context: Context) -> Probe { Probe(tabbing: kind.tabbingIdentifier, title: title, tabs: $tabs) }
     func updateNSView(_ nsView: Probe, context: Context) { nsView.title = title }
 
     final class Probe: NSView {
-        private let kind: WindowTabKind
+        /// The windows it joins as tabs: the others with this `tabbingIdentifier`.
+        private let tabbing: String
         private let tabs: Binding<[String]>
         var title: String {
             didSet {
@@ -37,8 +38,8 @@ struct WindowTab: NSViewRepresentable {
         private weak var group: NSWindowTabGroup?
         private var watches: [NSKeyValueObservation] = []
 
-        init(kind: WindowTabKind, title: String, tabs: Binding<[String]>) {
-            self.kind = kind
+        init(tabbing: String, title: String, tabs: Binding<[String]>) {
+            self.tabbing = tabbing
             self.title = title
             self.tabs = tabs
             super.init(frame: .zero)
@@ -54,7 +55,7 @@ struct WindowTab: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             guard let window else { return }
-            window.tabbingIdentifier = kind.tabbingIdentifier
+            window.tabbingIdentifier = tabbing
             window.tabbingMode = .preferred
             window.tab.title = title
             WindowTabSelection.shared.tabs.add(window)

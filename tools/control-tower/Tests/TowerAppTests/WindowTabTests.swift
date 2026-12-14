@@ -96,18 +96,28 @@ import Testing
 /// Each tab of a group keeps the titles of the group's tabs, in the tab bar's order, as tabs join and a title changes.
 @MainActor @Test func aTabKeepsTheTitlesOfItsGroupsTabs() async throws {
     final class Titles { var value: [String] = [] }
+    // a kind of its own: the test steps aside while it waits, and a window another test shows meanwhile is no tab of it
+    let tabbing = "local.control-tower.test-\(UUID().uuidString)"
     func tab(_ title: String) -> (window: NSWindow, probe: WindowTab.Probe, titles: Titles) {
         let w = window(nil), titles = Titles()
-        let probe = WindowTab.Probe(kind: .taskBoard, title: title, tabs: Binding { titles.value } set: { titles.value = $0 })
+        let probe = WindowTab.Probe(tabbing: tabbing, title: title, tabs: Binding { titles.value } set: { titles.value = $0 })
         w.contentView?.addSubview(probe)
         w.orderFront(nil)
         return (w, probe, titles)
     }
     // the probe joins its group and reads the tabs a hop later, on the main queue: the test steps aside for it
+    // it goes on as soon as the condition holds; the limit is only for a run that never gets there
     func eventually(_ what: String, _ done: () -> Bool) async throws {
-        for _ in 0..<200 where !done() { try await Task.sleep(for: .milliseconds(20)) }
+        let end = ContinuousClock.now + .seconds(60)
+        while !done() && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
         #expect(done(), "timed out: \(what)")
     }
+    // another test's task board, on screen all the while
+    let stranger = window(.taskBoard)
+    defer { stranger.close() }
+    stranger.tab.title = "stranger"
+    stranger.orderFront(nil)
+    WindowTabSelection.shared.tabs.add(stranger)
     let first = tab("alpha")
     defer { first.window.close() }
     try await eventually("a window alone has its one tab") { first.titles.value == ["alpha"] }

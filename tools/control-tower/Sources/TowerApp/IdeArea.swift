@@ -375,7 +375,7 @@ struct IdeArea: View {
                 .help("이 작업 트리에서 파일 이름으로 열기 (⌘P), 내용에서 찾기 (⌘⇧F)")
             Button("트리", systemImage: "sidebar.right") { toggleTree() }
                 .help("폴더 트리 보이기/숨기기")
-            // a worker's screen has no head with 터미널 in it: the way back is here
+            // the way back from the editor, beside its own buttons
             if terminal != nil, let screen {
                 Button("터미널", systemImage: "terminal") { state.screens.show(editor: false, on: screen) }
                     .help("터미널을 봅니다 (⌘⇧T)")

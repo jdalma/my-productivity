@@ -109,6 +109,18 @@ public func myTeamEnvironment(_ base: [String: String] = ProcessInfo.processInfo
 /// `maxOutput` stops reading once that many bytes of output are in (a few more may come with the last read): the
 /// output is then closed, the child's next write fails and it ends by itself, with whatever status that gives.
 /// `startKiller` starts the timeout's killer and `signal` sends its signals; tests start it late and record them.
+/// `json` with every letter outside ASCII written as `\uXXXX`: the same JSON, safe as a program's argument.
+/// Foundation's `Process` hands a child its arguments in the file system's form, Hangul taken apart into jamo, and a
+/// program that compares what it got with its own text letter by letter (my-team, a choice with an option's label)
+/// finds them different.
+func asciiJSON(_ json: String) -> String {
+    var out = ""
+    for unit in json.utf16 {
+        if unit < 0x80 { out.unicodeScalars.append(Unicode.Scalar(UInt8(unit))) } else { out += String(format: "\\u%04x", unit) }
+    }
+    return out
+}
+
 /// `base` is the environment `env` and `unset` change: the app's own; tests give theirs instead of setenv, which races
 /// with the other tests' reads of the process environment.
 func runCommand(_ argv: [String], timeout: TimeInterval, base: [String: String] = ProcessInfo.processInfo.environment,

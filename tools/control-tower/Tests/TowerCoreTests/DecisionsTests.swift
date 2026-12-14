@@ -130,6 +130,45 @@ private func waitOfT1(at: String) throws -> TaskBoardStatus {
     #expect(waitInput.contains(#""id":"T1""#), "a wait is answered by its task's id")
 }
 
+/// The choice reaches my-team with the letters the board gave. A program started by the app gets its arguments with
+/// Hangul taken apart into jamo (Foundation's `Process`), and my-team compares the choice with the labels letter by
+/// letter: so the JSON an argument carries has no letter outside ASCII.
+@Test func aHangulChoiceReachesMyTeamLetterForLetter() throws {
+    let s = try board()
+    let d1 = try #require(openDecisions(s).first)
+    for chosen in ["기타", "철회", "바로 고친다", "B", "🙂 둘 다"] {
+        let argv = decisionAnswerArgv(team: "실험실", decision: d1, chosen: chosen, answer: "덧붙인 글: 테스트도 더한다", myTeam: "/bin/echo")
+        #expect(argv[4].unicodeScalars.allSatisfy { $0.isASCII })
+        // /bin/echo stands for my-team: what it prints is what a program gets
+        let got = try runCommand([argv[0], argv[4]], timeout: 10).stdout
+        let input = try #require(try JSONSerialization.jsonObject(with: Data(got.utf8)) as? [String: String])
+        #expect(input["chosen"].map { Array($0.unicodeScalars) } == Array(chosen.unicodeScalars), "\(chosen)")
+        #expect(input["answer"].map { Array($0.unicodeScalars) } == Array("덧붙인 글: 테스트도 더한다".unicodeScalars))
+        #expect(input["team_name"].map { Array($0.unicodeScalars) } == Array("실험실".unicodeScalars))
+    }
+}
+
+@Test func aBoardCommandsTeamNameReachesMyTeamLetterForLetter() throws {
+    var sent: [String] = []
+    _ = runMyTeamApi("board-status", input: ["team_name": "실험실"], bin: "/opt/example/my-team") { argv, _, _ in
+        sent = argv
+        return CommandResult(status: 0, stdout: "{}", stderr: "")
+    }
+    let json = try #require(sent.count > 4 ? sent[4] : nil)
+    #expect(json.unicodeScalars.allSatisfy { $0.isASCII })
+    let input = try #require(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: String])
+    #expect(input["team_name"].map { Array($0.unicodeScalars) } == Array("실험실".unicodeScalars))
+}
+
+/// my-team's refusal of a choice that is none of the options says what the user can do, then my-team's own words.
+@Test func aRefusedChoiceSaysWhatToDo() {
+    let said = "chosen must be one of 지금 한다, 나중에 한다, 기타, 철회"
+    let r = CommandResult(status: 1, stdout: #"{"ok":false,"code":"invalid","message":"\#(said)"}"#, stderr: "")
+    guard case .failed(let why) = decisionAnswerOutcome(r) else { Issue.record("not a failure"); return }
+    #expect(why.hasPrefix("고른 선택지가 작업판의 선택지와 다릅니다"))
+    #expect(why.contains("다시 읽") && why.hasSuffix("(my-team: \(said))"))
+}
+
 @Test func myTeamsAnswerIsRecordedOrSaysWhyNot() {
     let r = { (status: Int32, out: String) in CommandResult(status: status, stdout: out, stderr: "") }
     #expect(decisionAnswerOutcome(r(0, #"{"ok":true,"decision":{"id":"D#1"},"notified":["pm"]}"#)) == .recorded(warning: nil))

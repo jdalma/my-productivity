@@ -136,7 +136,7 @@ public func decisionAnswerArgv(team: String, decision: BoardDecision, chosen: St
     let input = ["team_name": team, "by": "user", "id": decision.taskId ?? decision.id, "chosen": chosen, "answer": answer]
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-    let json = String(decoding: (try? encoder.encode(input)) ?? Data(), as: UTF8.self)
+    let json = asciiJSON(String(decoding: (try? encoder.encode(input)) ?? Data(), as: UTF8.self))
     return [myTeam, "api", "board-answer", "--input", json, "--json"]
 }
 
@@ -161,6 +161,9 @@ func decisionAnswerOutcome(_ r: CommandResult?) -> DecisionAnswerOutcome {
     if a.ok { return .recorded(warning: a.warning) }
     if a.message?.contains("'user' is not in team") == true {
         return .failed("설치된 my-team이 앱에서 보낸 답을 받지 않습니다. my-team을 새로 설치하거나, 답을 pm에게 알려 주세요.")
+    }
+    if let said = a.message, said.hasPrefix("chosen must be one of") {
+        return .failed("고른 선택지가 작업판의 선택지와 다릅니다. 결정이 그사이 고쳐졌을 수 있습니다. 작업판을 다시 읽고(⌘R) 선택지를 다시 골라 보내세요. (my-team: \(said))")
     }
     return .failed(a.message ?? a.code ?? "my-team이 답을 기록하지 않았습니다")
 }

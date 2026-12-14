@@ -61,3 +61,36 @@ func theTimeoutFiresWhileEveryGCDWorkerIsBlocked() async throws {
     let took = died.withLock { $0 }.map { $0.timeIntervalSince(start) } ?? .infinity
     #expect(took < 10, "the child died after \(took) s")
 }
+
+/// A focus plan's command gets a Hangul name letter for letter (a tmux session's, a team's).
+@Test(.timeLimit(.minutes(1))) func aFocusCommandGetsItsArgumentsLetterForLetter() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "tower-focus-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: file) }
+    try await FocusRunner.run([["/bin/sh", "-c", #"printf %s "$1" > "$2""#, "sh", "=한글 세션", file]], dryRun: nil)
+    let got = try String(contentsOfFile: file, encoding: .utf8)
+    #expect(Array(got.unicodeScalars) == Array("=한글 세션".unicodeScalars))
+}
+
+/// A focus command's input and output are /dev/null, as under `Process`: a program that writes a line or reads
+/// its input does not fail on a closed descriptor.
+@Test(.timeLimit(.minutes(1))) func aFocusCommandWritesToAndReadsFromDevNull() async throws {
+    try await FocusRunner.run([["/bin/sh", "-c", "echo out && cat"]], dryRun: nil)
+}
+
+@Test(.timeLimit(.minutes(1))) func aFocusCommandThatCannotStartSaysWhy() async {
+    do {
+        try await FocusRunner.run([["/no/such/program"]], dryRun: nil)
+        Issue.record("started")
+    } catch {
+        #expect(error.localizedDescription.contains("/no/such/program") && !error.localizedDescription.contains("error 1"), "\(error.localizedDescription)")
+    }
+}
+
+/// A focus command's input and output are /dev/null itself, and its errors come back to the runner.
+@Test(.timeLimit(.minutes(1))) func aFocusCommandsInputAndOutputAreDevNull() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "tower-focus-fds-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: file) }
+    let script = #"r=; for n in 0 1 2; do if [ /dev/fd/$n -ef /dev/null ]; then r="$r y"; else r="$r n"; fi; done; printf %s "$r" > "$1""#
+    try await FocusRunner.run([["/bin/sh", "-c", script, "sh", file]], dryRun: nil)
+    #expect(try String(contentsOfFile: file, encoding: .utf8) == " y y n")
+}

@@ -114,3 +114,79 @@ struct EveryGCDWorkerBlocked {
     #expect(r.status == 0)
     #expect(sent.signals.isEmpty)
 }
+
+/// A program started by the app gets its arguments letter for letter. Foundation's `Process` hands them over in
+/// the file system's form, Hangul taken apart into jamo: a team named in Hangul would be another name to my-team
+/// and to tmux.
+@Test func aProgramGetsItsArgumentsLetterForLetter() throws {
+    let args = ["실험실", "--team", "한글 팀", "가\"나'다\\라$HOME`x`", "줄\n바꿈", "", "-n", "🙂 둘 다", "plain", "é", "e\u{301}"]
+    let got = try runCommand(["/usr/bin/printf", "%s\u{1}"] + args, timeout: 10)
+    #expect(got.status == 0, "\(got.stderr)")
+    let parts = got.stdout.split(separator: "\u{1}", omittingEmptySubsequences: false).dropLast().map { Array($0.unicodeScalars) }
+    #expect(parts == args.map { Array($0.unicodeScalars) })
+}
+
+/// A path taken apart into jamo is the same file to the file system: only a program that compares names itself
+/// needs the letters as they were.
+@Test func aPathInJamoIsTheSameFile() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "tower-nfd-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    try Data("x".utf8).write(to: URL(fileURLWithPath: dir + "/한글.json"))
+    let jamo = "한글.json".decomposedStringWithCanonicalMapping
+    #expect(Array(jamo.unicodeScalars) != Array("한글.json".unicodeScalars))
+    #expect(try runCommand(["/bin/cat", dir + "/" + jamo], timeout: 10).stdout == "x")
+}
+
+/// A program with no input reads the end of /dev/null, as under `Process`: not a closed descriptor, which `cat`
+/// and a shell's `read` take for an error.
+@Test func aProgramWithNoInputReadsNothingFromDevNull() throws {
+    let r = try runCommand(["/bin/sh", "-c", "cat && echo ok"], timeout: 10)
+    #expect(r.status == 0 && r.stdout == "ok\n" && r.stderr.isEmpty, "\(r.status) \(r.stderr)")
+}
+
+/// A program leads a process group of its own, as under `Process`: a signal to the app's group is not its.
+@Test func aProgramLeadsItsOwnProcessGroup() throws {
+    let r = try runCommand(["/bin/sh", "-c", "echo $$; ps -o pgid= -p $$"], timeout: 10)
+    let ids = r.stdout.split(whereSeparator: \.isWhitespace)
+    #expect(ids.count == 2 && ids[0] == ids[1], "\(r.stdout)")
+    #expect(ids.first.flatMap { Int32($0) } != getpgrp())
+}
+
+/// What an alert shows when a program cannot be started: its path and why, and the folder when that is what is missing.
+@Test func aProgramThatCannotStartSaysWhy() {
+    #expect(throws: (any Error).self) { try startProgram("/no/such/program", [], env: [:], stdin: nil, stdout: nil, stderr: nil) { _ in } }
+    do {
+        _ = try startProgram("/bin/echo", [], env: [:], cwd: "/no/such/folder", stdin: nil, stdout: nil, stderr: nil) { _ in }
+        Issue.record("started")
+    } catch {
+        #expect(error.localizedDescription.contains("/bin/echo") && error.localizedDescription.contains("폴더 없음: /no/such/folder"), "\(error.localizedDescription)")
+    }
+}
+
+/// A program the app starts has the app's descriptors 0, 1 and 2 only. One it kept of another (a pipe to another
+/// child, a file being written) would hold that pipe open after the app closed its end, and a reader waiting for
+/// the end would wait for good.
+@Test func aProgramGetsNoOtherDescriptorOfTheApps() throws {
+    var ends: [Int32] = [0, 0]
+    #expect(pipe(&ends) == 0)
+    defer { ends.forEach { close($0) } }
+    // open in the parent and not close-on-exec: only the launcher keeps it from the child
+    #expect(fcntl(ends[1], F_SETFD, 0) == 0)
+    let r = try runCommand(["/bin/sh", "-c", "if [ -e /dev/fd/\(ends[1]) ]; then echo open; else echo closed; fi"], timeout: 10)
+    #expect(r.stdout == "closed\n", "descriptor \(ends[1]): \(r.stdout) \(r.stderr)")
+}
+
+/// Input and output a caller does not give are /dev/null itself: not closed, and not the app's own.
+@Test func whatACallerDoesNotGiveIsDevNull() throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "tower-fds-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: file) }
+    let script = #"r=; for n in 0 1 2; do if [ /dev/fd/$n -ef /dev/null ]; then r="$r y"; else r="$r n"; fi; done; printf %s "$r" > "$1""#
+    let done = DispatchSemaphore(value: 0)
+    _ = try startProgram("/bin/sh", ["-c", script, "sh", file], env: [:], stdin: nil, stdout: nil, stderr: nil) { _ in done.signal() }
+    #expect(done.wait(timeout: .now() + 30) == .success)
+    #expect(try String(contentsOfFile: file, encoding: .utf8) == " y y y")
+    // a command with no input: its input alone is /dev/null, its output and errors are the caller's
+    let r = try runCommand(["/bin/sh", "-c", "for n in 0 1 2; do [ /dev/fd/$n -ef /dev/null ] && echo $n; done"], timeout: 10)
+    #expect(r.stdout == "0\n", "\(r.stdout) \(r.stderr)")
+}

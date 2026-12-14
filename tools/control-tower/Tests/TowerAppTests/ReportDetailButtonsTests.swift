@@ -47,17 +47,21 @@ private func landing() throws -> TaskBoardLanding {
     let calls = OSAllocatedUnfairLock(initialState: 0)
     // both runs hold until both are going: one team's run does not keep the other's from starting
     let gate = DispatchSemaphore(value: 0)
+    // How long a run holds and the test waits for both to be going. Under a loaded run the second press waits its
+    // turn on the main actor and both runs wait for threads the other tests hold (IdeStateTests `until`): with 60 s
+    // the first run let go before the second had started, and one run was going, not two. The wait ends as soon as
+    // both go; the limit is only for a run that never gets there.
+    let patience: TimeInterval = 600
     let runs = ReportDetails(run: { _ in
         calls.withLock { $0 += 1 }
-        _ = gate.wait(timeout: .now() + 60)
+        _ = gate.wait(timeout: .now() + patience)
         return .success("긴 글")
     }, base: dir + "/teams", home: dir + "/home")
     let l = try landing()
     async let a: Void = runs.convert(team: "a", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
     async let b: Void = runs.convert(team: "b", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
-    // 60 s: early in the whole run the two runs wait for threads the other tests hold (IdeStateTests `until`)
-    let deadline = Date().addingTimeInterval(60)
-    while calls.withLock({ $0 }) < 2, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+    let deadline = Date().addingTimeInterval(patience)
+    while runs.running.count < 2 || calls.withLock({ $0 }) < 2, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
     #expect(runs.running.count == 2)
     gate.signal()
     gate.signal()

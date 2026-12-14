@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // MARK: - Time, in the string forms `--once` JSON writes and reads
 
@@ -62,8 +63,10 @@ struct CommandResult {
     var stderr: String
 }
 
-struct CommandError: Error, CustomStringConvertible {
+struct CommandError: Error, CustomStringConvertible, LocalizedError {
     var description: String
+    /// What an alert of the app shows for it.
+    var errorDescription: String? { description }
 }
 
 /// `PATH` plus the usual install dirs: a GUI app inherits launchd's PATH, which lacks Homebrew.
@@ -101,16 +104,66 @@ public func myTeamEnvironment(_ base: [String: String] = ProcessInfo.processInfo
     return env
 }
 
-/// `json` with every letter outside ASCII written as `\uXXXX`: the same JSON, safe as a program's argument.
-/// Foundation's `Process` hands a child its arguments in the file system's form, Hangul taken apart into jamo, and a
-/// program that compares what it got with its own text letter by letter (my-team, a choice with an option's label)
-/// finds them different.
+/// `json` with every letter outside ASCII written as `\uXXXX`: the same JSON, whatever starts the program. A
+/// launcher that hands arguments over in the file system's form (Foundation's `Process`) takes Hangul apart into
+/// jamo, and a program that compares what it got with its own text letter by letter (my-team, a choice with an
+/// option's label) finds them different. `runCommand` passes arguments as they are; a runner given in its place may not.
 func asciiJSON(_ json: String) -> String {
     var out = ""
     for unit in json.utf16 {
         if unit < 0x80 { out.unicodeScalars.append(Unicode.Scalar(UInt8(unit))) } else { out += String(format: "\\u%04x", unit) }
     }
     return out
+}
+
+/// Starts `exe` with `args` reaching it letter for letter, and no shell. Foundation's `Process` hands a child its
+/// arguments in the file system's form, Hangul taken apart into jamo: a name in Hangul (a team's, a tmux session's)
+/// is then another name to a program that compares it with its own. `posix_spawn` passes the bytes as they are.
+/// The child reads `stdin`, writes `stdout` and `stderr` (descriptors the caller keeps and closes; nil is /dev/null)
+/// and has no other descriptor of the app's; its signals are the defaults, none blocked, and it leads a process
+/// group of its own, as a child of `Process` does. `exited` is called once, on a thread of its own, with what
+/// `Process.terminationStatus` would give: the exit status, or the number of the signal that ended it.
+/// Returns the pid. Throws when the program cannot be started.
+public func startProgram(_ exe: String, _ args: [String], env: [String: String], cwd: String? = nil,
+                         stdin: Int32?, stdout: Int32?, stderr: Int32?,
+                         exited: @escaping @Sendable (Int32) -> Void) throws -> pid_t {
+    var actions: posix_spawn_file_actions_t?
+    posix_spawn_file_actions_init(&actions)
+    defer { posix_spawn_file_actions_destroy(&actions) }
+    for (from, to) in [(stdin, Int32(0)), (stdout, 1), (stderr, 2)] {
+        let set = from.map { posix_spawn_file_actions_adddup2(&actions, $0, to) }
+            ?? posix_spawn_file_actions_addopen(&actions, to, "/dev/null", to == 0 ? O_RDONLY : O_WRONLY, 0)
+        guard set == 0 else { throw CommandError(description: "\(exe): \(String(cString: strerror(set)))") }
+    }
+    if let cwd { posix_spawn_file_actions_addchdir_np(&actions, cwd) }
+    var attr: posix_spawnattr_t?
+    posix_spawnattr_init(&attr)
+    defer { posix_spawnattr_destroy(&attr) }
+    var none = sigset_t(), all = sigset_t()
+    sigemptyset(&none)
+    sigfillset(&all)
+    posix_spawnattr_setsigmask(&attr, &none)
+    posix_spawnattr_setsigdefault(&attr, &all)
+    posix_spawnattr_setpgroup(&attr, 0)
+    posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
+    var argv = ([exe] + args).map { strdup($0) } + [nil]
+    var envp = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
+    defer { (argv + envp).forEach { free($0) } }
+    var pid: pid_t = 0
+    let failed = posix_spawn(&pid, exe, &actions, &attr, &argv, &envp)
+    guard failed == 0 else {
+        // the folder is the likelier cause of "no such file" when the program is there
+        let at = cwd.flatMap { FileManager.default.fileExists(atPath: $0) ? nil : " (폴더 없음: \($0))" } ?? ""
+        throw CommandError(description: "\(exe): \(String(cString: strerror(failed)))\(at)")
+    }
+    let child = pid
+    Thread {
+        var raw: Int32 = 0
+        while waitpid(child, &raw, 0) == -1 && errno == EINTR {}
+        let signal = raw & 0x7f
+        exited(signal == 0 ? (raw >> 8) & 0xff : signal)
+    }.start()
+    return pid
 }
 
 /// Runs `argv` directly, never through a shell. A non-zero exit is a result, not a
@@ -129,10 +182,7 @@ func runCommand(_ argv: [String], timeout: TimeInterval, base: [String: String] 
                 startKiller: (@escaping @Sendable () -> Void) -> Void = { Thread(block: $0).start() },
                 signal: @escaping @Sendable (pid_t, Int32) -> Void = { _ = kill($0, $1) }) throws -> CommandResult {
     guard let exe = resolveExecutable(argv[0]) else { throw CommandError(description: "\(argv[0]): not found") }
-    let p = Process()
-    p.executableURL = URL(fileURLWithPath: exe)
-    p.arguments = Array(argv.dropFirst())
-    p.environment = childEnvironment(base: base, extra: env).filter { !unset.contains($0.key) }
+    let environment = childEnvironment(base: base, extra: env).filter { !unset.contains($0.key) }
     // stderr goes to a file so a chatty child can never fill a second pipe while we drain stdout
     let errURL = FileManager.default.temporaryDirectory.appending(path: "tower-\(UUID().uuidString).err")
     FileManager.default.createFile(atPath: errURL.path, contents: nil)
@@ -142,26 +192,30 @@ func runCommand(_ argv: [String], timeout: TimeInterval, base: [String: String] 
     // from a file, like stderr: a pipe would need a writer beside the reader of stdout
     let inURL = FileManager.default.temporaryDirectory.appending(path: "tower-\(UUID().uuidString).in")
     defer { try? FileManager.default.removeItem(at: inURL) }
+    var stdin: FileHandle?
     if let input {
         try input.write(to: inURL)
-        p.standardInput = try FileHandle(forReadingFrom: inURL)
-    } else {
-        p.standardInput = FileHandle.nullDevice
+        stdin = try FileHandle(forReadingFrom: inURL)
     }
-    if let cwd { p.currentDirectoryURL = URL(fileURLWithPath: cwd) }
-    p.standardOutput = out
-    p.standardError = errFile
-    // waitUntilExit spins the run loop and adds about 70 ms per child; the handler fires on exit.
+    defer { try? stdin?.close() }
     let exited = DispatchSemaphore(value: 0), ended = DispatchSemaphore(value: 0)
-    p.terminationHandler = { _ in exited.signal(); ended.signal() }
+    let status = OSAllocatedUnfairLock(initialState: Int32(0))
+    let pid: pid_t
     do {
-        try p.run()
+        pid = try startProgram(exe, Array(argv.dropFirst()), env: environment, cwd: cwd, stdin: stdin?.fileDescriptor,
+                               stdout: out.fileHandleForWriting.fileDescriptor, stderr: errFile.fileDescriptor) { code in
+            status.withLock { $0 = code }
+            exited.signal()
+            ended.signal()
+        }
     } catch {
         try? errFile.close()
-        throw CommandError(description: "\(argv[0]): \(error.localizedDescription)")
+        try? out.fileHandleForWriting.close()
+        throw error
     }
     try? errFile.close()
-    let pid = p.processIdentifier
+    // the child has its own copy: with ours open the read below would never see the end
+    try? out.fileHandleForWriting.close()
     // The timeout waits on a thread of its own, not a GCD worker: with every worker blocked in a command (about
     // 64), a killer scheduled on a global queue ran only when one of them returned (T130: 0.5 s became 7 s).
     // The deadline is taken here, not in the thread: a thread that starts late must not lengthen it (R51 L1). A child
@@ -189,7 +243,7 @@ func runCommand(_ argv: [String], timeout: TimeInterval, base: [String: String] 
     }
     exited.wait()
     let err = (try? Data(contentsOf: errURL)) ?? Data()
-    return CommandResult(status: p.terminationStatus,
+    return CommandResult(status: status.withLock { $0 },
                          stdout: String(decoding: data, as: UTF8.self),
                          stderr: String(decoding: err, as: UTF8.self))
 }

@@ -35,13 +35,7 @@ enum FocusRunner {
     }
 
     private static func exec(_ argv: [String], env: [String: String]?, timeout: TimeInterval?) async throws {
-        let p = Process()
-        if let env { p.environment = env }
-        p.executableURL = URL(fileURLWithPath: argv[0])
-        p.arguments = Array(argv.dropFirst())
         let err = Pipe()
-        p.standardError = err
-        p.standardOutput = FileHandle.nullDevice
         // Drain stderr while the child runs: a full pipe (64 KB) would block it from exiting.
         let drained = Task.detached { err.fileHandleForReading.readDataToEndOfFile() }
         let status: Int32
@@ -50,14 +44,19 @@ enum FocusRunner {
         let exited = DispatchSemaphore(value: 0)
         do {
             status = try await withCheckedThrowingContinuation { c in
-                p.terminationHandler = { ended in
-                    state.withLock { $0.ended = true }
-                    exited.signal()
-                    c.resume(returning: ended.terminationStatus)
-                }
-                do { try p.run() } catch { c.resume(throwing: error); return }
+                let pid: pid_t
+                do {
+                    // not Foundation's Process: a Hangul name (a tmux session's, a team's) reaches the program as it is
+                    pid = try startProgram(argv[0], Array(argv.dropFirst()), env: env ?? ProcessInfo.processInfo.environment,
+                                           stdin: nil, stdout: nil, stderr: err.fileHandleForWriting.fileDescriptor) { code in
+                        state.withLock { $0.ended = true }
+                        exited.signal()
+                        c.resume(returning: code)
+                    }
+                } catch { c.resume(throwing: error); return }
+                // the child has its own copy: with ours open the drain would never end
+                try? err.fileHandleForWriting.close()
                 guard let timeout else { return }
-                let pid = p.processIdentifier
                 // On a thread of its own, as runCommand's (T130): a timer on a global queue fired only once a GCD
                 // worker came back, so with all of them blocked a 1 s timeout took 27 s (T223).
                 let deadline = DispatchTime.now() + timeout

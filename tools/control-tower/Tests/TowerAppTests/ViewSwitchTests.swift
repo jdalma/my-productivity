@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import TowerCore
 @testable import TowerApp
@@ -128,4 +129,47 @@ private let worker = session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-tea
     #expect(teamArrowStep(up: false, selection: .team("t"), model: m, expanded: { _ in true }) == .to(first))
     #expect(teamArrowStep(up: false, selection: .team("t"), model: m, expanded: { _ in false }) == .stay, "a folded team shows no worker, and it is the last line: nothing is picked again")
     #expect(teamArrowStep(up: true, selection: .team("t"), model: m, expanded: { _ in true }) == .to(.dashboard))
+}
+
+/// A worker's screen has no head: its line over the terminal has 터미널 and 편집기, then 변경 보기 as a head has
+/// them, whichever of the two shows, and 변경 보기 opens the worker's folder's diff.
+@MainActor @Test func aWorkersScreenLineHasTheDiffButtonBesideTheSwitch() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "tower-bar-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    try "<html></html>".write(toFile: dir + "/index.html", atomically: true, encoding: .utf8)
+    let state = IdeState(page: URL(fileURLWithPath: dir))
+    var opened = 0
+    let bar = WorkerScreenBar(state: state, screen: "pane:%1", openDiff: { opened += 1 }).frame(width: 428, height: 30)
+    let window = NSWindow(contentRect: .init(x: -20000, y: -20000, width: 428, height: 30), styleMask: .borderless, backing: .buffered, defer: false)
+    let host = NSHostingView(rootView: bar)
+    window.contentView = host
+    window.orderBack(nil)
+    // SwiftUI builds its accessibility tree only after an assistive app has asked the app for it (TeamHeaderClickTests)
+    let assistive = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+    func assist(_ on: Bool) { _ = NSApplication.shared.perform(assistive, with: on, with: "AXEnhancedUserInterface") }
+    assist(true)
+    defer { assist(false); window.contentView = nil; window.orderOut(nil) }
+    func get(_ o: NSObject, _ name: String) -> Any? {
+        let s = NSSelectorFromString(name)
+        return o.responds(to: s) ? o.perform(s)?.takeUnretainedValue() : nil
+    }
+    func nodes(_ o: NSObject) -> [NSObject] { [o] + ((get(o, "accessibilityChildren") as? [NSObject]) ?? []).flatMap(nodes) }
+    func buttons() -> [(label: String, node: NSObject)] {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        return nodes(host).filter { get($0, "accessibilityRole") as? String == NSAccessibility.Role.button.rawValue }
+            .map { ((get($0, "accessibilityLabel") as? String) ?? "", $0) }
+    }
+    for editor in [false, true] {
+        state.screens.show(editor: editor, on: "pane:%1")
+        let labels = buttons().map(\.label)
+        #expect(labels == ["터미널", "편집기", "변경 보기 (⌘D)"], "editor shown: \(editor), \(labels)")
+    }
+    let diff = try #require(buttons().first { $0.label == "변경 보기 (⌘D)" }?.node)
+    let press = NSSelectorFromString("accessibilityPerformPress")
+    typealias Press = @convention(c) (NSObject, Selector) -> Bool
+    #expect(diff.responds(to: press) && unsafeBitCast(diff.method(for: press), to: Press.self)(diff, press))
+    #expect(opened == 1)
+    // the three fit the narrowest board window's detail (760 less the sidebar's 300 and the paddings)
+    #expect(NSHostingView(rootView: WorkerScreenBar(state: state, screen: "pane:%1", openDiff: {})).fittingSize.width <= 428)
 }

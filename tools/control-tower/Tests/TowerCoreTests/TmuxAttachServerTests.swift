@@ -35,12 +35,30 @@ private struct Server {
     }
 }
 
-/// The servers' folders, `<root>/tower-attach-<8 letters>`: `tmux.sock`, and `owner` with the pid of the test
-/// process that made the folder.
+/// The servers' folders, `<root>/tower-attach-<8 letters>`: `owner` with the pid of the test process that made the
+/// folder, and the sockets of the servers the test started, `tmux.sock` there or further in.
 private let serverRoot = "/tmp"
 
-/// Takes down what a run that was cut short left: under `root`, each server whose owner is no longer running, and
-/// its folder. A run's clean-up is in a `defer`, which a killed process never gets to. Another run that goes now
+/// A new folder of this test process for its servers.
+private func serverFolder() throws -> String {
+    // a socket path is at most 104 bytes, which the per-user temp folder's long path overruns
+    let dir = serverRoot + "/tower-attach-" + UUID().uuidString.prefix(8)
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    try Data("\(getpid())".utf8).write(to: URL(fileURLWithPath: dir + "/owner"))
+    return dir
+}
+
+/// Ends each server whose socket is `tmux.sock` in `dir` or further in, by that socket.
+private func endServers(in dir: String) {
+    let sockets = [dir + "/tmux.sock"] + (FileManager.default.subpaths(atPath: dir) ?? [])
+        .filter { ($0 as NSString).lastPathComponent == "tmux.sock" && $0 != "tmux.sock" }.map { dir + "/" + $0 }
+    for socket in sockets where FileManager.default.fileExists(atPath: socket) {
+        _ = try? runCommand(Server(socket: socket).tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+    }
+}
+
+/// Takes down what a run that was cut short left: under `root`, each folder whose owner is no longer running, with
+/// every server in it. A run's clean-up is in a `defer`, which a killed process never gets to. Another run that goes now
 /// (another worker's, a review's copy) has its owner running and is left; so is a folder with no `owner`, which an
 /// older version of these tests may be using. Returns the folders it removed.
 @discardableResult
@@ -49,8 +67,8 @@ private func sweepLeftServers(under root: String = serverRoot) -> [String] {
     return names.filter { $0.hasPrefix("tower-attach-") }.map { root + "/" + $0 }.filter { dir in
         guard let owner = (try? String(contentsOfFile: dir + "/owner", encoding: .utf8)).flatMap({ pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),
               owner > 0, kill(owner, 0) != 0, errno == ESRCH else { return false }
-        // only this folder's server, by its socket
-        _ = try? runCommand(Server(socket: dir + "/tmux.sock").tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+        // only this folder's servers, by their sockets
+        endServers(in: dir)
         return (try? FileManager.default.removeItem(atPath: dir)) != nil
     }
 }
@@ -61,10 +79,7 @@ private let leftServersSwept: Void = { sweepLeftServers() }()
 /// A server with session `team`: one window, three panes running `sh`, whose ids are %0 %1 %2.
 private func withServer(_ body: (Server) throws -> Void) throws {
     _ = leftServersSwept
-    // a socket path is at most 104 bytes, which the per-user temp folder's long path overruns
-    let dir = serverRoot + "/tower-attach-" + UUID().uuidString.prefix(8)
-    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
-    try Data("\(getpid())".utf8).write(to: URL(fileURLWithPath: dir + "/owner"))
+    let dir = try serverFolder()
     let server = Server(socket: dir + "/tmux.sock")
     defer {
         _ = try? runCommand(server.tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
@@ -413,11 +428,10 @@ func aHangulSessionNameReachesTmuxLetterForLetter() throws {
 /// servers of a process that still runs and the folders that name no owner.
 @Test(.enabled(if: realTmux != nil))
 func theServersOfARunCutShortAreTakenDownByTheNextRun() throws {
-    let root = "/tmp/tower-sweep-" + UUID().uuidString.prefix(8)
+    // in a folder of this run's own: were the test cut short, the next run takes these servers down too
+    let root = try serverFolder()
     defer {
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? [] {
-            _ = try? runCommand(Server(socket: "\(root)/\(name)/tmux.sock").tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
-        }
+        endServers(in: root)
         try? FileManager.default.removeItem(atPath: root)
     }
     // a process that has ended: its pid is no one's for the moment of the test
@@ -433,12 +447,17 @@ func theServersOfARunCutShortAreTakenDownByTheNextRun() throws {
         return server
     }
     let cut = try leftServer("cutshort", owner: "\(gone)")
+    // a server the cut run had started further in (a test that keeps its servers in its own folder, as this one)
+    let inner = Server(socket: "\(root)/tower-attach-cutshort/in/tmux.sock")
+    try FileManager.default.createDirectory(atPath: "\(root)/tower-attach-cutshort/in", withIntermediateDirectories: true)
+    try inner.run(["-f", "/dev/null", "new-session", "-d", "-s", "team", "sh"])
     let running = try leftServer("running1", owner: "\(getpid())")
     let unnamed = try leftServer("unnamed1", owner: nil)
     let unreadable = try leftServer("unread01", owner: "not a pid")
 
     #expect(sweepLeftServers(under: root) == ["\(root)/tower-attach-cutshort"])
     #expect(cut.sessions().isEmpty && !FileManager.default.fileExists(atPath: "\(root)/tower-attach-cutshort"))
+    #expect(inner.sessions().isEmpty, "the server further in went too")
     for kept in [running, unnamed, unreadable] { #expect(kept.sessions() == ["team"]) }
 }
 
@@ -446,13 +465,13 @@ func theServersOfARunCutShortAreTakenDownByTheNextRun() throws {
 /// its server and goes; one whose app still runs, whose script still runs, or that names no owner stays.
 @Test(.enabled(if: realTmux != nil))
 func whatAKilledTestInstanceLeftIsSweptByTheNextOne() throws {
-    let root = "/tmp/tower-inst-" + UUID().uuidString.prefix(8)
+    // in a folder of this run's own: were the test cut short, the next run takes these servers down too
+    let own = try serverFolder()
     defer {
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? [] {
-            _ = try? runCommand(Server(socket: "\(root)/\(name)/tmux.sock").tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
-        }
-        try? FileManager.default.removeItem(atPath: root)
+        endServers(in: own)
+        try? FileManager.default.removeItem(atPath: own)
     }
+    let root = own + "/t"
     let ended = DispatchSemaphore(value: 0)
     let gone = try startProgram("/usr/bin/true", [], env: [:], stdin: nil, stdout: nil, stderr: nil) { _ in ended.signal() }
     #expect(ended.wait(timeout: .now() + 30) == .success)
@@ -473,12 +492,16 @@ func whatAKilledTestInstanceLeftIsSweptByTheNextOne() throws {
         try left("running", owner: here, app: here),
         try left("unnamed", owner: nil, app: nil),
         try left("unread", owner: "not a pid", app: nil),
+        try left("toolong", owner: "99999999999", app: nil),
+        try left("starting", owner: "\(gone)", app: "starting"),   // killed between starting its app and noting the pid
     ]
     let script = URL(fileURLWithPath: #filePath).appending(path: "../../../scripts/test-instance/sweep.sh").standardizedFileURL.path
     let r = try runCommand(["/bin/bash", script, root, try #require(realTmux)], timeout: 30)
     #expect(r.status == 0, "\(r.stderr)")
+    // a folder it cannot remove does not stop the script that called it
+    #expect(try runCommand(["/bin/bash", script, "/no/such/folder", try #require(realTmux)], timeout: 30).status == 0)
     for gone in [killed, early] { #expect(gone.sessions().isEmpty) }
     let folders = try FileManager.default.contentsOfDirectory(atPath: root).sorted()
-    #expect(folders == ["ct-test.appruns", "ct-test.running", "ct-test.unnamed", "ct-test.unread"])
+    #expect(folders == ["ct-test.appruns", "ct-test.running", "ct-test.starting", "ct-test.toolong", "ct-test.unnamed", "ct-test.unread"])
     for server in kept { #expect(server.sessions() == ["team"]) }
 }

@@ -89,7 +89,7 @@ fi
 echo $$ > "$lock"
 
 # what a run that was killed left: its trap never ran
-bash scripts/test-instance/sweep.sh "${TMPDIR:-/tmp}" "$tmux_bin"
+bash scripts/test-instance/sweep.sh "${TMPDIR:-/tmp}" "$tmux_bin" || true
 
 T=$(mktemp -d "${TMPDIR:-/tmp}/ct-test.XXXXXX")
 T=$(cd "$T" && pwd -P)
@@ -174,6 +174,8 @@ if [ -n "$appearance" ]; then defaults write "$bundle_id" appearance "$appearanc
 echo "test-instance.sh: \$T=$T"
 echo "  actions: $T/actions.log    tmux: $tmux_bin -S $sock ls"
 echo "  clipboard: the app's copy, paste and pane copy use its own pasteboard; selectable text and the search field still copy and paste with the system clipboard"
+# before the app starts: a script killed between the start and the pid below leaves a folder sweep.sh does not take
+echo starting > "$T/app.pid"
 env -u TMUX -u TMUX_PANE -u MY_TEAM_STATE_ROOT -u MY_TEAM_WORKER -u OMC_TEAM_WORKER \
     PATH="$T/bin:$PATH" \
     HOME="$T/home" \

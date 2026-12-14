@@ -79,8 +79,8 @@ private func sweepLeftServers(under root: String = serverRoot,
 private func removeLeft(_ dir: String, remove: (String) throws -> Void) -> Bool {
     let fm = FileManager.default
     for sub in fm.subpaths(atPath: dir) ?? [] {
-        var folder: ObjCBool = false
-        if fm.fileExists(atPath: dir + "/" + sub, isDirectory: &folder), folder.boolValue {
+        // a folder itself, never a link to one: what a link names is not this folder's, and its permissions stay
+        if (try? fm.attributesOfItem(atPath: dir + "/" + sub))?[.type] as? FileAttributeType == .typeDirectory {
             try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/" + sub)
         }
     }
@@ -472,6 +472,12 @@ func theServersOfARunCutShortAreTakenDownByTheNextRun() throws {
     try Data().write(to: URL(fileURLWithPath: "\(root)/tower-attach-cutshort/t/locked/file"))
     try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: "\(root)/tower-attach-cutshort/t/locked")
     defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(root)/tower-attach-cutshort/t/locked") }
+    // and a link out of it: what the link names is not the cut run's, and stays as it is
+    let outside = "\(root)/outside"
+    try FileManager.default.createDirectory(atPath: outside, withIntermediateDirectories: true)
+    try Data().write(to: URL(fileURLWithPath: outside + "/file"))
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: outside)
+    try FileManager.default.createSymbolicLink(atPath: "\(root)/tower-attach-cutshort/link", withDestinationPath: outside)
     // a cut run's folder with a file the sweep fails to remove this time: it keeps its owner, for the next run
     let stuck = try leftServer("stuck001", owner: "\(gone)")
     let fixed = "\(root)/tower-attach-stuck001/fixed"
@@ -488,6 +494,8 @@ func theServersOfARunCutShortAreTakenDownByTheNextRun() throws {
     #expect(sweepLeftServers(under: root, remove: failingOnce) == ["\(root)/tower-attach-cutshort"])
     #expect(cut.sessions().isEmpty && !FileManager.default.fileExists(atPath: "\(root)/tower-attach-cutshort"))
     #expect(inner.sessions().isEmpty, "the server further in went too")
+    #expect(try FileManager.default.attributesOfItem(atPath: outside)[.posixPermissions] as? Int == 0o700)
+    #expect(FileManager.default.fileExists(atPath: outside + "/file"), "the link went, not what it named")
     #expect(stuck.sessions().isEmpty, "its server is down")
     #expect((try? String(contentsOfFile: "\(root)/tower-attach-stuck001/owner", encoding: .utf8)) == "\(gone)", "and it is still a cut run's folder")
     #expect(sweepLeftServers(under: root) == ["\(root)/tower-attach-stuck001"], "the next run takes it")

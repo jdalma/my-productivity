@@ -496,12 +496,19 @@ func whatAKilledTestInstanceLeftIsSweptByTheNextOne() throws {
         try left("starting", owner: "\(gone)", app: "starting"),   // killed between starting its app and noting the pid
     ]
     let script = URL(fileURLWithPath: #filePath).appending(path: "../../../scripts/test-instance/sweep.sh").standardizedFileURL.path
+    // a killed run's folder that cannot be removed (a folder in it that takes no change), the last one the sweep
+    // comes to: it stays, and the script that called the sweep starts all the same
+    let locked = "\(root)/ct-test.zlocked"
+    try FileManager.default.createDirectory(atPath: locked + "/kept", withIntermediateDirectories: true)
+    try Data("\(gone)\n".utf8).write(to: URL(fileURLWithPath: locked + "/owner"))
+    try Data().write(to: URL(fileURLWithPath: locked + "/kept/file"))
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked + "/kept")
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked + "/kept") }
     let r = try runCommand(["/bin/bash", script, root, try #require(realTmux)], timeout: 30)
     #expect(r.status == 0, "\(r.stderr)")
-    // a folder it cannot remove does not stop the script that called it
-    #expect(try runCommand(["/bin/bash", script, "/no/such/folder", try #require(realTmux)], timeout: 30).status == 0)
+    #expect(FileManager.default.fileExists(atPath: locked + "/kept/file"))
     for gone in [killed, early] { #expect(gone.sessions().isEmpty) }
     let folders = try FileManager.default.contentsOfDirectory(atPath: root).sorted()
-    #expect(folders == ["ct-test.appruns", "ct-test.running", "ct-test.starting", "ct-test.toolong", "ct-test.unnamed", "ct-test.unread"])
+    #expect(folders == ["ct-test.appruns", "ct-test.running", "ct-test.starting", "ct-test.toolong", "ct-test.unnamed", "ct-test.unread", "ct-test.zlocked"])
     for server in kept { #expect(server.sessions() == ["team"]) }
 }

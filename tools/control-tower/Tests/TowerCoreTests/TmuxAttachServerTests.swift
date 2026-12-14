@@ -48,11 +48,17 @@ private func serverFolder() throws -> String {
     return dir
 }
 
-/// Ends each server whose socket is `tmux.sock` in `dir` or further in, by that socket.
+/// What is at `path` itself: a link is a link, whatever it names.
+private func kind(of path: String) -> FileAttributeType? {
+    (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType
+}
+
+/// Ends each server whose socket is `tmux.sock` in `dir` or further in, by that socket. A link of that name is no
+/// socket of this folder's: the server it names is someone else's.
 private func endServers(in dir: String) {
     let sockets = [dir + "/tmux.sock"] + (FileManager.default.subpaths(atPath: dir) ?? [])
         .filter { ($0 as NSString).lastPathComponent == "tmux.sock" && $0 != "tmux.sock" }.map { dir + "/" + $0 }
-    for socket in sockets where FileManager.default.fileExists(atPath: socket) {
+    for socket in sockets where kind(of: socket) == .typeSocket {
         _ = try? runCommand(Server(socket: socket).tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
     }
 }
@@ -66,6 +72,8 @@ private func sweepLeftServers(under root: String = serverRoot,
                               remove: (String) throws -> Void = { try FileManager.default.removeItem(atPath: $0) }) -> [String] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
     return names.filter { $0.hasPrefix("tower-attach-") }.map { root + "/" + $0 }.filter { dir in
+        // a folder itself: a link of that name is none of these tests' folders, and what it names is left
+        guard kind(of: dir) == .typeDirectory else { return false }
         guard let owner = (try? String(contentsOfFile: dir + "/owner", encoding: .utf8)).flatMap({ pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),
               owner > 0, kill(owner, 0) != 0, errno == ESRCH else { return false }
         // only this folder's servers, by their sockets
@@ -80,7 +88,7 @@ private func removeLeft(_ dir: String, remove: (String) throws -> Void) -> Bool 
     let fm = FileManager.default
     for sub in fm.subpaths(atPath: dir) ?? [] {
         // a folder itself, never a link to one: what a link names is not this folder's, and its permissions stay
-        if (try? fm.attributesOfItem(atPath: dir + "/" + sub))?[.type] as? FileAttributeType == .typeDirectory {
+        if kind(of: dir + "/" + sub) == .typeDirectory {
             try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/" + sub)
         }
     }
@@ -488,6 +496,15 @@ func theServersOfARunCutShortAreTakenDownByTheNextRun() throws {
         try FileManager.default.removeItem(atPath: path)
     }
     let running = try leftServer("running1", owner: "\(getpid())")
+    // in the cut run's folder, a link named as a socket to a running run's socket: that server is not the cut run's
+    try FileManager.default.createDirectory(atPath: "\(root)/tower-attach-cutshort/l", withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(atPath: "\(root)/tower-attach-cutshort/l/tmux.sock", withDestinationPath: running.socket)
+    // a link named as a cut run's folder, to a folder with a gone owner's name in it: not a folder of these tests
+    let target = "\(root)/target"
+    try FileManager.default.createDirectory(atPath: target, withIntermediateDirectories: true)
+    try Data("\(gone)".utf8).write(to: URL(fileURLWithPath: target + "/owner"))
+    try Data().write(to: URL(fileURLWithPath: target + "/file"))
+    try FileManager.default.createSymbolicLink(atPath: "\(root)/tower-attach-linked01", withDestinationPath: target)
     let unnamed = try leftServer("unnamed1", owner: nil)
     let unreadable = try leftServer("unread01", owner: "not a pid")
 
@@ -496,6 +513,7 @@ func theServersOfARunCutShortAreTakenDownByTheNextRun() throws {
     #expect(inner.sessions().isEmpty, "the server further in went too")
     #expect(try FileManager.default.attributesOfItem(atPath: outside)[.posixPermissions] as? Int == 0o700)
     #expect(FileManager.default.fileExists(atPath: outside + "/file"), "the link went, not what it named")
+    #expect(FileManager.default.fileExists(atPath: target + "/file") && FileManager.default.fileExists(atPath: target + "/owner"))
     #expect(stuck.sessions().isEmpty, "its server is down")
     #expect((try? String(contentsOfFile: "\(root)/tower-attach-stuck001/owner", encoding: .utf8)) == "\(gone)", "and it is still a cut run's folder")
     #expect(sweepLeftServers(under: root) == ["\(root)/tower-attach-stuck001"], "the next run takes it")

@@ -369,3 +369,17 @@ func aTeamsLinePickedAgainUndoesAZoomMadeSince() throws {
         #expect(try zoomed(server).hasPrefix("0 "))
     }
 }
+
+/// A session named in Hangul keeps its letters: tmux gets the name letter for letter from the app, so the session a
+/// terminal made (`my-team start`) and the one the app names are the same.
+@Test(.enabled(if: realTmux != nil))
+func aHangulSessionNameReachesTmuxLetterForLetter() throws {
+    try withServer { server in
+        let name = "한글팀"
+        try server.run(["new-session", "-d", "-s", name, "sh"])
+        let listed = server.sessions().map { Array($0.unicodeScalars) }
+        #expect(listed.contains(Array(name.unicodeScalars)), "\(listed)")
+        // and the app finds the session by that name: `run` expects tmux to end with 0
+        try server.run(["has-session", "-t", "=" + name])
+    }
+}

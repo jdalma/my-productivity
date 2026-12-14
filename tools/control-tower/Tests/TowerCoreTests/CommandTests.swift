@@ -114,3 +114,26 @@ struct EveryGCDWorkerBlocked {
     #expect(r.status == 0)
     #expect(sent.signals.isEmpty)
 }
+
+/// A program started by the app gets its arguments letter for letter. Foundation's `Process` hands them over in
+/// the file system's form, Hangul taken apart into jamo: a team named in Hangul would be another name to my-team
+/// and to tmux.
+@Test func aProgramGetsItsArgumentsLetterForLetter() throws {
+    let args = ["실험실", "--team", "한글 팀", "가\"나'다\\라$HOME`x`", "줄\n바꿈", "", "-n", "🙂 둘 다", "plain", "é", "e\u{301}"]
+    let got = try runCommand(["/usr/bin/printf", "%s\u{1}"] + args, timeout: 10)
+    #expect(got.status == 0, "\(got.stderr)")
+    let parts = got.stdout.split(separator: "\u{1}", omittingEmptySubsequences: false).dropLast().map { Array($0.unicodeScalars) }
+    #expect(parts == args.map { Array($0.unicodeScalars) })
+}
+
+/// A path taken apart into jamo is the same file to the file system: only a program that compares names itself
+/// needs the letters as they were.
+@Test func aPathInJamoIsTheSameFile() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "tower-nfd-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    try Data("x".utf8).write(to: URL(fileURLWithPath: dir + "/한글.json"))
+    let jamo = "한글.json".decomposedStringWithCanonicalMapping
+    #expect(Array(jamo.unicodeScalars) != Array("한글.json".unicodeScalars))
+    #expect(try runCommand(["/bin/cat", dir + "/" + jamo], timeout: 10).stdout == "x")
+}

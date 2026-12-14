@@ -61,3 +61,12 @@ func theTimeoutFiresWhileEveryGCDWorkerIsBlocked() async throws {
     let took = died.withLock { $0 }.map { $0.timeIntervalSince(start) } ?? .infinity
     #expect(took < 10, "the child died after \(took) s")
 }
+
+/// A focus plan's command gets a Hangul name letter for letter (a tmux session's, a team's).
+@Test(.timeLimit(.minutes(1))) func aFocusCommandGetsItsArgumentsLetterForLetter() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "tower-focus-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: file) }
+    try await FocusRunner.run([["/bin/sh", "-c", #"printf %s "$1" > "$2""#, "sh", "=한글 세션", file]], dryRun: nil)
+    let got = try String(contentsOfFile: file, encoding: .utf8)
+    #expect(Array(got.unicodeScalars) == Array("=한글 세션".unicodeScalars))
+}

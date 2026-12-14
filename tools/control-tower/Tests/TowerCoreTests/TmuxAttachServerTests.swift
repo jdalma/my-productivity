@@ -35,11 +35,36 @@ private struct Server {
     }
 }
 
+/// The servers' folders, `<root>/tower-attach-<8 letters>`: `tmux.sock`, and `owner` with the pid of the test
+/// process that made the folder.
+private let serverRoot = "/tmp"
+
+/// Takes down what a run that was cut short left: under `root`, each server whose owner is no longer running, and
+/// its folder. A run's clean-up is in a `defer`, which a killed process never gets to. Another run that goes now
+/// (another worker's, a review's copy) has its owner running and is left; so is a folder with no `owner`, which an
+/// older version of these tests may be using. Returns the folders it removed.
+@discardableResult
+private func sweepLeftServers(under root: String = serverRoot) -> [String] {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
+    return names.filter { $0.hasPrefix("tower-attach-") }.map { root + "/" + $0 }.filter { dir in
+        guard let owner = (try? String(contentsOfFile: dir + "/owner", encoding: .utf8)).flatMap({ pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),
+              owner > 0, kill(owner, 0) != 0, errno == ESRCH else { return false }
+        // only this folder's server, by its socket
+        _ = try? runCommand(Server(socket: dir + "/tmux.sock").tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+        return (try? FileManager.default.removeItem(atPath: dir)) != nil
+    }
+}
+
+/// Once in a test process, before its first server.
+private let leftServersSwept: Void = { sweepLeftServers() }()
+
 /// A server with session `team`: one window, three panes running `sh`, whose ids are %0 %1 %2.
 private func withServer(_ body: (Server) throws -> Void) throws {
+    _ = leftServersSwept
     // a socket path is at most 104 bytes, which the per-user temp folder's long path overruns
-    let dir = "/tmp/tower-attach-" + UUID().uuidString.prefix(8)
+    let dir = serverRoot + "/tower-attach-" + UUID().uuidString.prefix(8)
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    try Data("\(getpid())".utf8).write(to: URL(fileURLWithPath: dir + "/owner"))
     let server = Server(socket: dir + "/tmux.sock")
     defer {
         _ = try? runCommand(server.tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
@@ -382,4 +407,78 @@ func aHangulSessionNameReachesTmuxLetterForLetter() throws {
         // and the app finds the session by that name: `run` expects tmux to end with 0
         try server.run(["has-session", "-t", "=" + name])
     }
+}
+
+/// A run cut short leaves its servers: the next run takes down those whose test process is gone, and leaves the
+/// servers of a process that still runs and the folders that name no owner.
+@Test(.enabled(if: realTmux != nil))
+func theServersOfARunCutShortAreTakenDownByTheNextRun() throws {
+    let root = "/tmp/tower-sweep-" + UUID().uuidString.prefix(8)
+    defer {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? [] {
+            _ = try? runCommand(Server(socket: "\(root)/\(name)/tmux.sock").tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+        }
+        try? FileManager.default.removeItem(atPath: root)
+    }
+    // a process that has ended: its pid is no one's for the moment of the test
+    let ended = DispatchSemaphore(value: 0)
+    let gone = try startProgram("/usr/bin/true", [], env: [:], stdin: nil, stdout: nil, stderr: nil) { _ in ended.signal() }
+    #expect(ended.wait(timeout: .now() + 30) == .success)
+    func leftServer(_ name: String, owner: String?) throws -> Server {
+        let dir = "\(root)/tower-attach-\(name)"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        if let owner { try Data(owner.utf8).write(to: URL(fileURLWithPath: dir + "/owner")) }
+        let server = Server(socket: dir + "/tmux.sock")
+        try server.run(["-f", "/dev/null", "new-session", "-d", "-s", "team", "sh"])
+        return server
+    }
+    let cut = try leftServer("cutshort", owner: "\(gone)")
+    let running = try leftServer("running1", owner: "\(getpid())")
+    let unnamed = try leftServer("unnamed1", owner: nil)
+    let unreadable = try leftServer("unread01", owner: "not a pid")
+
+    #expect(sweepLeftServers(under: root) == ["\(root)/tower-attach-cutshort"])
+    #expect(cut.sessions().isEmpty && !FileManager.default.fileExists(atPath: "\(root)/tower-attach-cutshort"))
+    for kept in [running, unnamed, unreadable] { #expect(kept.sessions() == ["team"]) }
+}
+
+/// test-instance.sh's own sweep, for a script that was killed: a folder whose script and app are both gone loses
+/// its server and goes; one whose app still runs, whose script still runs, or that names no owner stays.
+@Test(.enabled(if: realTmux != nil))
+func whatAKilledTestInstanceLeftIsSweptByTheNextOne() throws {
+    let root = "/tmp/tower-inst-" + UUID().uuidString.prefix(8)
+    defer {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? [] {
+            _ = try? runCommand(Server(socket: "\(root)/\(name)/tmux.sock").tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+        }
+        try? FileManager.default.removeItem(atPath: root)
+    }
+    let ended = DispatchSemaphore(value: 0)
+    let gone = try startProgram("/usr/bin/true", [], env: [:], stdin: nil, stdout: nil, stderr: nil) { _ in ended.signal() }
+    #expect(ended.wait(timeout: .now() + 30) == .success)
+    let here = "\(getpid())"
+    func left(_ name: String, owner: String?, app: String?) throws -> Server {
+        let dir = "\(root)/ct-test.\(name)"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        if let owner { try Data((owner + "\n").utf8).write(to: URL(fileURLWithPath: dir + "/owner")) }
+        if let app { try Data((app + "\n").utf8).write(to: URL(fileURLWithPath: dir + "/app.pid")) }
+        let server = Server(socket: dir + "/tmux.sock")
+        try server.run(["-f", "/dev/null", "new-session", "-d", "-s", "team", "sh"])
+        return server
+    }
+    let killed = try left("killed", owner: "\(gone)", app: "\(gone)")
+    let early = try left("early", owner: "\(gone)", app: nil)   // killed before it started its app
+    let kept = [
+        try left("appruns", owner: "\(gone)", app: here),
+        try left("running", owner: here, app: here),
+        try left("unnamed", owner: nil, app: nil),
+        try left("unread", owner: "not a pid", app: nil),
+    ]
+    let script = URL(fileURLWithPath: #filePath).appending(path: "../../../scripts/test-instance/sweep.sh").standardizedFileURL.path
+    let r = try runCommand(["/bin/bash", script, root, try #require(realTmux)], timeout: 30)
+    #expect(r.status == 0, "\(r.stderr)")
+    for gone in [killed, early] { #expect(gone.sessions().isEmpty) }
+    let folders = try FileManager.default.contentsOfDirectory(atPath: root).sorted()
+    #expect(folders == ["ct-test.appruns", "ct-test.running", "ct-test.unnamed", "ct-test.unread"])
+    for server in kept { #expect(server.sessions() == ["team"]) }
 }

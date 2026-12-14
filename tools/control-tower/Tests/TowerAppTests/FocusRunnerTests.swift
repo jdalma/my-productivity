@@ -70,3 +70,18 @@ func theTimeoutFiresWhileEveryGCDWorkerIsBlocked() async throws {
     let got = try String(contentsOfFile: file, encoding: .utf8)
     #expect(Array(got.unicodeScalars) == Array("=한글 세션".unicodeScalars))
 }
+
+/// A focus command's input and output are /dev/null, as under `Process`: a program that writes a line or reads
+/// its input does not fail on a closed descriptor.
+@Test(.timeLimit(.minutes(1))) func aFocusCommandWritesToAndReadsFromDevNull() async throws {
+    try await FocusRunner.run([["/bin/sh", "-c", "echo out && cat"]], dryRun: nil)
+}
+
+@Test(.timeLimit(.minutes(1))) func aFocusCommandThatCannotStartSaysWhy() async {
+    do {
+        try await FocusRunner.run([["/no/such/program"]], dryRun: nil)
+        Issue.record("started")
+    } catch {
+        #expect(error.localizedDescription.contains("/no/such/program") && !error.localizedDescription.contains("error 1"), "\(error.localizedDescription)")
+    }
+}

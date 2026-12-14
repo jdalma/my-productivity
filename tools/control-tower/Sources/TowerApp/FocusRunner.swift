@@ -47,9 +47,8 @@ enum FocusRunner {
                 let pid: pid_t
                 do {
                     // not Foundation's Process: a Hangul name (a tmux session's, a team's) reaches the program as it is
-                    let null = FileHandle.nullDevice.fileDescriptor
                     pid = try startProgram(argv[0], Array(argv.dropFirst()), env: env ?? ProcessInfo.processInfo.environment,
-                                           stdin: null, stdout: null, stderr: err.fileHandleForWriting.fileDescriptor) { code in
+                                           stdin: nil, stdout: nil, stderr: err.fileHandleForWriting.fileDescriptor) { code in
                         state.withLock { $0.ended = true }
                         exited.signal()
                         c.resume(returning: code)

@@ -63,8 +63,10 @@ struct CommandResult {
     var stderr: String
 }
 
-struct CommandError: Error, CustomStringConvertible {
+struct CommandError: Error, CustomStringConvertible, LocalizedError {
     var description: String
+    /// What an alert of the app shows for it.
+    var errorDescription: String? { description }
 }
 
 /// `PATH` plus the usual install dirs: a GUI app inherits launchd's PATH, which lacks Homebrew.
@@ -102,10 +104,10 @@ public func myTeamEnvironment(_ base: [String: String] = ProcessInfo.processInfo
     return env
 }
 
-/// `json` with every letter outside ASCII written as `\uXXXX`: the same JSON, safe as a program's argument.
-/// Foundation's `Process` hands a child its arguments in the file system's form, Hangul taken apart into jamo, and a
-/// program that compares what it got with its own text letter by letter (my-team, a choice with an option's label)
-/// finds them different.
+/// `json` with every letter outside ASCII written as `\uXXXX`: the same JSON, whatever starts the program. A
+/// launcher that hands arguments over in the file system's form (Foundation's `Process`) takes Hangul apart into
+/// jamo, and a program that compares what it got with its own text letter by letter (my-team, a choice with an
+/// option's label) finds them different. `runCommand` passes arguments as they are; a runner given in its place may not.
 func asciiJSON(_ json: String) -> String {
     var out = ""
     for unit in json.utf16 {
@@ -117,19 +119,22 @@ func asciiJSON(_ json: String) -> String {
 /// Starts `exe` with `args` reaching it letter for letter, and no shell. Foundation's `Process` hands a child its
 /// arguments in the file system's form, Hangul taken apart into jamo: a name in Hangul (a team's, a tmux session's)
 /// is then another name to a program that compares it with its own. `posix_spawn` passes the bytes as they are.
-/// The child reads `stdin`, writes `stdout` and `stderr` (descriptors the caller keeps and closes) and has no other
-/// descriptor of the app's; its signals are the defaults, none blocked. `exited` is called once, on a thread of its
-/// own, with what `Process.terminationStatus` would give: the exit status, or the number of the signal that ended it.
+/// The child reads `stdin`, writes `stdout` and `stderr` (descriptors the caller keeps and closes; nil is /dev/null)
+/// and has no other descriptor of the app's; its signals are the defaults, none blocked, and it leads a process
+/// group of its own, as a child of `Process` does. `exited` is called once, on a thread of its own, with what
+/// `Process.terminationStatus` would give: the exit status, or the number of the signal that ended it.
 /// Returns the pid. Throws when the program cannot be started.
 public func startProgram(_ exe: String, _ args: [String], env: [String: String], cwd: String? = nil,
-                         stdin: Int32, stdout: Int32, stderr: Int32,
+                         stdin: Int32?, stdout: Int32?, stderr: Int32?,
                          exited: @escaping @Sendable (Int32) -> Void) throws -> pid_t {
     var actions: posix_spawn_file_actions_t?
     posix_spawn_file_actions_init(&actions)
     defer { posix_spawn_file_actions_destroy(&actions) }
-    posix_spawn_file_actions_adddup2(&actions, stdin, 0)
-    posix_spawn_file_actions_adddup2(&actions, stdout, 1)
-    posix_spawn_file_actions_adddup2(&actions, stderr, 2)
+    for (from, to) in [(stdin, Int32(0)), (stdout, 1), (stderr, 2)] {
+        let set = from.map { posix_spawn_file_actions_adddup2(&actions, $0, to) }
+            ?? posix_spawn_file_actions_addopen(&actions, to, "/dev/null", to == 0 ? O_RDONLY : O_WRONLY, 0)
+        guard set == 0 else { throw CommandError(description: "\(exe): \(String(cString: strerror(set)))") }
+    }
     if let cwd { posix_spawn_file_actions_addchdir_np(&actions, cwd) }
     var attr: posix_spawnattr_t?
     posix_spawnattr_init(&attr)
@@ -139,13 +144,18 @@ public func startProgram(_ exe: String, _ args: [String], env: [String: String],
     sigfillset(&all)
     posix_spawnattr_setsigmask(&attr, &none)
     posix_spawnattr_setsigdefault(&attr, &all)
-    posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_CLOEXEC_DEFAULT))
+    posix_spawnattr_setpgroup(&attr, 0)
+    posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT))
     var argv = ([exe] + args).map { strdup($0) } + [nil]
     var envp = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
     defer { (argv + envp).forEach { free($0) } }
     var pid: pid_t = 0
     let failed = posix_spawn(&pid, exe, &actions, &attr, &argv, &envp)
-    guard failed == 0 else { throw CommandError(description: "\(exe): \(String(cString: strerror(failed)))") }
+    guard failed == 0 else {
+        // the folder is the likelier cause of "no such file" when the program is there
+        let at = cwd.flatMap { FileManager.default.fileExists(atPath: $0) ? nil : " (폴더 없음: \($0))" } ?? ""
+        throw CommandError(description: "\(exe): \(String(cString: strerror(failed)))\(at)")
+    }
     let child = pid
     Thread {
         var raw: Int32 = 0
@@ -182,19 +192,17 @@ func runCommand(_ argv: [String], timeout: TimeInterval, base: [String: String] 
     // from a file, like stderr: a pipe would need a writer beside the reader of stdout
     let inURL = FileManager.default.temporaryDirectory.appending(path: "tower-\(UUID().uuidString).in")
     defer { try? FileManager.default.removeItem(at: inURL) }
-    let stdin: FileHandle
+    var stdin: FileHandle?
     if let input {
         try input.write(to: inURL)
         stdin = try FileHandle(forReadingFrom: inURL)
-    } else {
-        stdin = FileHandle.nullDevice
     }
-    defer { if input != nil { try? stdin.close() } }
+    defer { try? stdin?.close() }
     let exited = DispatchSemaphore(value: 0), ended = DispatchSemaphore(value: 0)
     let status = OSAllocatedUnfairLock(initialState: Int32(0))
     let pid: pid_t
     do {
-        pid = try startProgram(exe, Array(argv.dropFirst()), env: environment, cwd: cwd, stdin: stdin.fileDescriptor,
+        pid = try startProgram(exe, Array(argv.dropFirst()), env: environment, cwd: cwd, stdin: stdin?.fileDescriptor,
                                stdout: out.fileHandleForWriting.fileDescriptor, stderr: errFile.fileDescriptor) { code in
             status.withLock { $0 = code }
             exited.signal()

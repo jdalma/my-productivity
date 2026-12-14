@@ -137,3 +137,29 @@ struct EveryGCDWorkerBlocked {
     #expect(Array(jamo.unicodeScalars) != Array("한글.json".unicodeScalars))
     #expect(try runCommand(["/bin/cat", dir + "/" + jamo], timeout: 10).stdout == "x")
 }
+
+/// A program with no input reads the end of /dev/null, as under `Process`: not a closed descriptor, which `cat`
+/// and a shell's `read` take for an error.
+@Test func aProgramWithNoInputReadsNothingFromDevNull() throws {
+    let r = try runCommand(["/bin/sh", "-c", "cat && echo ok"], timeout: 10)
+    #expect(r.status == 0 && r.stdout == "ok\n" && r.stderr.isEmpty, "\(r.status) \(r.stderr)")
+}
+
+/// A program leads a process group of its own, as under `Process`: a signal to the app's group is not its.
+@Test func aProgramLeadsItsOwnProcessGroup() throws {
+    let r = try runCommand(["/bin/sh", "-c", "echo $$; ps -o pgid= -p $$"], timeout: 10)
+    let ids = r.stdout.split(whereSeparator: \.isWhitespace)
+    #expect(ids.count == 2 && ids[0] == ids[1], "\(r.stdout)")
+    #expect(ids.first.flatMap { Int32($0) } != getpgrp())
+}
+
+/// What an alert shows when a program cannot be started: its path and why, and the folder when that is what is missing.
+@Test func aProgramThatCannotStartSaysWhy() {
+    #expect(throws: (any Error).self) { try startProgram("/no/such/program", [], env: [:], stdin: nil, stdout: nil, stderr: nil) { _ in } }
+    do {
+        _ = try startProgram("/bin/echo", [], env: [:], cwd: "/no/such/folder", stdin: nil, stdout: nil, stderr: nil) { _ in }
+        Issue.record("started")
+    } catch {
+        #expect(error.localizedDescription.contains("/bin/echo") && error.localizedDescription.contains("폴더 없음: /no/such/folder"), "\(error.localizedDescription)")
+    }
+}

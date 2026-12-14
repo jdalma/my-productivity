@@ -67,6 +67,26 @@ both('several open decisions on one task, and the task goes on', async ({ as, se
     assert.deepEqual(open.map((d) => [d.id, d.task_id, d.tasks]), [['D#1', null, ['T1']], ['D#2', null, ['T1']], ['T1:1', 'T1', ['T1']]]);
 });
 
+both('a chosen whose Hangul came decomposed (NFD) finds the option, and the label is kept as the option has it', async ({ as }) => {
+    const nfd = (text) => text.normalize('NFD');
+    assert.notEqual(nfd('기타'), '기타');
+    const options = [option('그대로 둔다'), option(nfd('바꾼다'))];
+    const asked = (extra) => brief('어느 쪽?', { options, recommendation: { option: '그대로 둔다', reason: '단순하다' }, ...extra });
+    await as('pm').add({ id: 'T1', title: '계획서', assignee: 'core', reviewer: 'rv' });
+    // a decision of its own (D#…)
+    for (const [chosen, kept] of [[nfd('그대로 둔다'), '그대로 둔다'], ['바꾼다', nfd('바꾼다')], [nfd('기타'), '기타'], [nfd('철회'), '철회']]) {
+        const { decision } = await as('core').ask(asked({ tasks: ['T1'] }));
+        assert.equal((await as('pm').answer({ id: decision.id, chosen, answer: '사용자가 골랐다' })).decision.answer.chosen, kept);
+    }
+    // a waiting task
+    for (const [chosen, kept] of [[nfd('그대로 둔다'), '그대로 둔다'], ['바꾼다', nfd('바꾼다')], [nfd('기타'), '기타']]) {
+        await as('pm').wait({ id: 'T1', ...asked() });
+        assert.equal((await as('pm').answer({ id: 'T1', chosen, answer: '사용자가 골랐다' })).decision.chosen, kept);
+    }
+    await as('pm').wait({ id: 'T1', ...asked() });
+    await assert.rejects(as('pm').answer({ id: 'T1', chosen: nfd('다른 것'), answer: '없는 선택지' }), code('invalid'));
+});
+
 both('a decision with no task: asked by a worker, answered by pm, and the asker is told', async ({ as, sent, list }) => {
     await as('core').ask(brief('다음 분기 범위는?'));
     await assert.rejects(as('core').answer({ id: 'D#1', chosen: 'A', answer: '좋다' }), code('forbidden'));

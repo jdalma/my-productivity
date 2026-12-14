@@ -204,9 +204,15 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
     /** The user's choice: one of the options' labels, 기타, or 철회 where it may close the question. */
     function choiceOf(input, options, { withdraw }) {
         const labels = [...options.map((o) => o.label), OTHER_CHOICE, ...(withdraw ? [WITHDRAWN] : [])];
-        const picked = typeof input.chosen === 'string' ? input.chosen.trim() : null;
-        const chosen = labels.includes(picked) ? picked : fail('invalid', `chosen must be one of ${labels.join(', ')}`);
-        return { chosen, answer: answerText(input), answered_by: actor, answered_at: now() };
+        return { chosen: labelOf(input, labels), answer: answerText(input), answered_by: actor, answered_at: now() };
+    }
+    /**
+     * The label `input.chosen` names, as `labels` has it. Both sides are compared in NFC: a program on macOS may
+     * hand over Hangul decomposed into jamo (NFD), which reads the same and is a different string.
+     */
+    function labelOf(input, labels) {
+        const picked = typeof input.chosen === 'string' ? input.chosen.trim().normalize('NFC') : null;
+        return labels.find((l) => l.normalize('NFC') === picked) ?? fail('invalid', `chosen must be one of ${labels.join(', ')}`);
     }
     /** The answer's words; one the user records cannot carry pm's own mark. */
     function answerText(input) {
@@ -425,9 +431,7 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
             if (DECISION_ID.test(input.id ?? '')) return answerDecision(input);
             const task = await getTask(input.id);
             move('answer', task);
-            const labels = [...task.waiting.options.map((o) => o.label), OTHER_CHOICE];
-            const picked = typeof input.chosen === 'string' ? input.chosen.trim() : null;
-            const chosen = labels.includes(picked) ? picked : fail('invalid', `chosen must be one of ${labels.join(', ')}`);
+            const chosen = labelOf(input, [...task.waiting.options.map((o) => o.label), OTHER_CHOICE]);
             const answer = answerText(input);
             const state = task.waiting.resume_state;
             const decision = { question: task.waiting.question, chosen, answer, answered_by: actor, answered_at: now(), brief: briefOf(task.waiting) };

@@ -310,7 +310,7 @@ func parseTaskBoard(_ r: CommandResult) -> TaskBoardRead {
 
 /// `my-team api <command>` with `input`, as it came back, or why it could not be started.
 func runMyTeamApi(_ command: String, input: [String: String], bin: String, run: TaskBoardRunner) -> Result<CommandResult, TaskBoardFailure> {
-    let json = String(decoding: try! JSONSerialization.data(withJSONObject: input, options: .sortedKeys), as: UTF8.self)
+    let json = asciiJSON(String(decoding: try! JSONSerialization.data(withJSONObject: input, options: .sortedKeys), as: UTF8.self))
     do {
         return .success(try run([bin, "api", command, "--input", json, "--json"], taskBoardTimeout, Set(taskBoardUnset)))
     } catch {

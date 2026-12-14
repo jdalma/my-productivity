@@ -101,6 +101,18 @@ public func myTeamEnvironment(_ base: [String: String] = ProcessInfo.processInfo
     return env
 }
 
+/// `json` with every letter outside ASCII written as `\uXXXX`: the same JSON, safe as a program's argument.
+/// Foundation's `Process` hands a child its arguments in the file system's form, Hangul taken apart into jamo, and a
+/// program that compares what it got with its own text letter by letter (my-team, a choice with an option's label)
+/// finds them different.
+func asciiJSON(_ json: String) -> String {
+    var out = ""
+    for unit in json.utf16 {
+        if unit < 0x80 { out.unicodeScalars.append(Unicode.Scalar(UInt8(unit))) } else { out += String(format: "\\u%04x", unit) }
+    }
+    return out
+}
+
 /// Runs `argv` directly, never through a shell. A non-zero exit is a result, not a
 /// throw; the caller decides what to do with the output. Throws only when
 /// the program cannot be found or started.

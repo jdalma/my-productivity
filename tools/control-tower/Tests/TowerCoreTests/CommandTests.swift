@@ -163,3 +163,30 @@ struct EveryGCDWorkerBlocked {
         #expect(error.localizedDescription.contains("/bin/echo") && error.localizedDescription.contains("폴더 없음: /no/such/folder"), "\(error.localizedDescription)")
     }
 }
+
+/// A program the app starts has the app's descriptors 0, 1 and 2 only. One it kept of another (a pipe to another
+/// child, a file being written) would hold that pipe open after the app closed its end, and a reader waiting for
+/// the end would wait for good.
+@Test func aProgramGetsNoOtherDescriptorOfTheApps() throws {
+    var ends: [Int32] = [0, 0]
+    #expect(pipe(&ends) == 0)
+    defer { ends.forEach { close($0) } }
+    // open in the parent and not close-on-exec: only the launcher keeps it from the child
+    #expect(fcntl(ends[1], F_SETFD, 0) == 0)
+    let r = try runCommand(["/bin/sh", "-c", "if [ -e /dev/fd/\(ends[1]) ]; then echo open; else echo closed; fi"], timeout: 10)
+    #expect(r.stdout == "closed\n", "descriptor \(ends[1]): \(r.stdout) \(r.stderr)")
+}
+
+/// Input and output a caller does not give are /dev/null itself: not closed, and not the app's own.
+@Test func whatACallerDoesNotGiveIsDevNull() throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "tower-fds-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: file) }
+    let script = #"r=; for n in 0 1 2; do if [ /dev/fd/$n -ef /dev/null ]; then r="$r y"; else r="$r n"; fi; done; printf %s "$r" > "$1""#
+    let done = DispatchSemaphore(value: 0)
+    _ = try startProgram("/bin/sh", ["-c", script, "sh", file], env: [:], stdin: nil, stdout: nil, stderr: nil) { _ in done.signal() }
+    #expect(done.wait(timeout: .now() + 30) == .success)
+    #expect(try String(contentsOfFile: file, encoding: .utf8) == " y y y")
+    // a command with no input: its input alone is /dev/null, its output and errors are the caller's
+    let r = try runCommand(["/bin/sh", "-c", "for n in 0 1 2; do [ /dev/fd/$n -ef /dev/null ] && echo $n; done"], timeout: 10)
+    #expect(r.stdout == "0\n", "\(r.stdout) \(r.stderr)")
+}

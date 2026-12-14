@@ -85,3 +85,12 @@ func theTimeoutFiresWhileEveryGCDWorkerIsBlocked() async throws {
         #expect(error.localizedDescription.contains("/no/such/program") && !error.localizedDescription.contains("error 1"), "\(error.localizedDescription)")
     }
 }
+
+/// A focus command's input and output are /dev/null itself, and its errors come back to the runner.
+@Test(.timeLimit(.minutes(1))) func aFocusCommandsInputAndOutputAreDevNull() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "tower-focus-fds-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: file) }
+    let script = #"r=; for n in 0 1 2; do if [ /dev/fd/$n -ef /dev/null ]; then r="$r y"; else r="$r n"; fi; done; printf %s "$r" > "$1""#
+    try await FocusRunner.run([["/bin/sh", "-c", script, "sh", file]], dryRun: nil)
+    #expect(try String(contentsOfFile: file, encoding: .utf8) == " y y n")
+}

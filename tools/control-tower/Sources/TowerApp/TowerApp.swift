@@ -273,12 +273,10 @@ struct TowerCommands: Commands {
             // the sidebar's teams and single terminals, skipping a team's workers; in a tabbed window, its tabs
             ForEach(1...9, id: \.self) { n in
                 Button(numberKeyTitle(n, tabs: nav?.tabs, lines: nav?.lines.map(\.title) ?? [])) {
-                    // the tabs as they are now: the titles the menu has may be a moment old
-                    let tabs = windowTabLines(of: NSApp.keyWindow)
-                    if nav?.tabs != nil { if n <= tabs.count { tabs[n - 1].go() } } else { nav?.lines[n - 1].go() }
+                    numberKeyGo(n, nav: nav) { windowTabLines(of: NSApp.keyWindow) }
                 }
                 .keyboardShortcut(Shortcut.line(n))
-                .disabled((nav?.tabs?.count ?? nav?.lines.count ?? 0) < n)
+                .disabled(!numberKeyEnabled(n, nav: nav))
             }
             Divider()
             Button(nav?.escape?.label ?? "닫기") { if appTakes(.escape), !clearSearchForEscape(in: NSApp.keyWindow) { nav?.escape?.run() } }

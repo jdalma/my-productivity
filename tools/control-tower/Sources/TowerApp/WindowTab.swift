@@ -114,6 +114,19 @@ func numberKeyTitle(_ n: Int, tabs: [String]?, lines: [String]) -> String {
     return n <= lines.count ? "\(n). \(lines[n - 1])" : "\(n)번째 팀·터미널"
 }
 
+/// ⌘N in the key window, whose menu values are `nav`: in a tabbed window the N-th of `tabs`, read as they are now
+/// (the titles the menu has may be a moment old); elsewhere the sidebar's N-th line. Nothing past the last one.
+@MainActor func numberKeyGo(_ n: Int, nav: WindowNavigation?, tabs: () -> [(title: String, go: () -> Void)]) {
+    guard let nav, n >= 1 else { return }
+    let lines = nav.tabs != nil ? tabs() : nav.lines
+    if n <= lines.count { lines[n - 1].go() }
+}
+
+/// Whether ⌘N has somewhere to go: the menu's item is off otherwise.
+func numberKeyEnabled(_ n: Int, nav: WindowNavigation?) -> Bool {
+    n <= (nav?.tabs?.count ?? nav?.lines.count ?? 0)
+}
+
 /// The tab each tab group last showed (T148, R2 L1): the tab bar's + makes a blank tab and selects it, and the
 /// blank tab gives the selection back to this one as it closes.
 @MainActor final class WindowTabSelection {

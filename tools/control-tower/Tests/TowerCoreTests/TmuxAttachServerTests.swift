@@ -58,19 +58,35 @@ private func endServers(in dir: String) {
 }
 
 /// Takes down what a run that was cut short left: under `root`, each folder whose owner is no longer running, with
-/// every server in it. A run's clean-up is in a `defer`, which a killed process never gets to. Another run that goes now
+/// every server in it. One it could not remove whole keeps its `owner` and is not among those returned. A run's clean-up is in a `defer`, which a killed process never gets to. Another run that goes now
 /// (another worker's, a review's copy) has its owner running and is left; so is a folder with no `owner`, which an
 /// older version of these tests may be using. Returns the folders it removed.
 @discardableResult
-private func sweepLeftServers(under root: String = serverRoot) -> [String] {
+private func sweepLeftServers(under root: String = serverRoot,
+                              remove: (String) throws -> Void = { try FileManager.default.removeItem(atPath: $0) }) -> [String] {
     let names = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
     return names.filter { $0.hasPrefix("tower-attach-") }.map { root + "/" + $0 }.filter { dir in
         guard let owner = (try? String(contentsOfFile: dir + "/owner", encoding: .utf8)).flatMap({ pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),
               owner > 0, kill(owner, 0) != 0, errno == ESRCH else { return false }
         // only this folder's servers, by their sockets
         endServers(in: dir)
-        return (try? FileManager.default.removeItem(atPath: dir)) != nil
+        return removeLeft(dir, remove: remove)
     }
+}
+
+/// Removes a cut run's folder, `owner` last: a folder that could not be emptied is still a cut run's, and the next
+/// run tries again. A folder in it that a test left taking no change is opened first.
+private func removeLeft(_ dir: String, remove: (String) throws -> Void) -> Bool {
+    let fm = FileManager.default
+    for sub in fm.subpaths(atPath: dir) ?? [] {
+        var folder: ObjCBool = false
+        if fm.fileExists(atPath: dir + "/" + sub, isDirectory: &folder), folder.boolValue {
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/" + sub)
+        }
+    }
+    let rest = ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).filter { $0 != "owner" }
+    let emptied = rest.map { (try? remove(dir + "/" + $0)) != nil }.allSatisfy { $0 }
+    return emptied && (try? remove(dir)) != nil
 }
 
 /// Once in a test process, before its first server.
@@ -451,13 +467,30 @@ func theServersOfARunCutShortAreTakenDownByTheNextRun() throws {
     let inner = Server(socket: "\(root)/tower-attach-cutshort/in/tmux.sock")
     try FileManager.default.createDirectory(atPath: "\(root)/tower-attach-cutshort/in", withIntermediateDirectories: true)
     try inner.run(["-f", "/dev/null", "new-session", "-d", "-s", "team", "sh"])
+    // and a folder in it that takes no change, as the test-instance sweep's test makes: the cut run's folder goes all the same
+    try FileManager.default.createDirectory(atPath: "\(root)/tower-attach-cutshort/t/locked", withIntermediateDirectories: true)
+    try Data().write(to: URL(fileURLWithPath: "\(root)/tower-attach-cutshort/t/locked/file"))
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: "\(root)/tower-attach-cutshort/t/locked")
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(root)/tower-attach-cutshort/t/locked") }
+    // a cut run's folder with a file the sweep fails to remove this time: it keeps its owner, for the next run
+    let stuck = try leftServer("stuck001", owner: "\(gone)")
+    let fixed = "\(root)/tower-attach-stuck001/fixed"
+    try Data().write(to: URL(fileURLWithPath: fixed))
+    struct NotNow: Error {}
+    let failingOnce: (String) throws -> Void = { path in
+        if path == fixed { throw NotNow() }
+        try FileManager.default.removeItem(atPath: path)
+    }
     let running = try leftServer("running1", owner: "\(getpid())")
     let unnamed = try leftServer("unnamed1", owner: nil)
     let unreadable = try leftServer("unread01", owner: "not a pid")
 
-    #expect(sweepLeftServers(under: root) == ["\(root)/tower-attach-cutshort"])
+    #expect(sweepLeftServers(under: root, remove: failingOnce) == ["\(root)/tower-attach-cutshort"])
     #expect(cut.sessions().isEmpty && !FileManager.default.fileExists(atPath: "\(root)/tower-attach-cutshort"))
     #expect(inner.sessions().isEmpty, "the server further in went too")
+    #expect(stuck.sessions().isEmpty, "its server is down")
+    #expect((try? String(contentsOfFile: "\(root)/tower-attach-stuck001/owner", encoding: .utf8)) == "\(gone)", "and it is still a cut run's folder")
+    #expect(sweepLeftServers(under: root) == ["\(root)/tower-attach-stuck001"], "the next run takes it")
     for kept in [running, unnamed, unreadable] { #expect(kept.sessions() == ["team"]) }
 }
 

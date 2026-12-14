@@ -26,7 +26,8 @@ struct WindowTab: NSViewRepresentable {
             didSet {
                 guard title != oldValue else { return }
                 window?.tab.title = title
-                NotificationCenter.default.post(name: Self.tabsChanged, object: nil)
+                // a hop later: the title is set in a view update, and the tabs' windows keep the titles in their state
+                DispatchQueue.main.async { NotificationCenter.default.post(name: Self.tabsChanged, object: nil) }
             }
         }
         /// A tab's title changed: every tab of its group names it.

@@ -101,14 +101,6 @@ public func myTeamEnvironment(_ base: [String: String] = ProcessInfo.processInfo
     return env
 }
 
-/// Runs `argv` directly, never through a shell. A non-zero exit is a result, not a
-/// throw; the caller decides what to do with the output. Throws only when
-/// the program cannot be found or started.
-/// `unset` names variables the child must not inherit.
-/// `input` is what the child reads as its standard input, nothing without it; `cwd` is the folder it runs in.
-/// `maxOutput` stops reading once that many bytes of output are in (a few more may come with the last read): the
-/// output is then closed, the child's next write fails and it ends by itself, with whatever status that gives.
-/// `startKiller` starts the timeout's killer and `signal` sends its signals; tests start it late and record them.
 /// `json` with every letter outside ASCII written as `\uXXXX`: the same JSON, safe as a program's argument.
 /// Foundation's `Process` hands a child its arguments in the file system's form, Hangul taken apart into jamo, and a
 /// program that compares what it got with its own text letter by letter (my-team, a choice with an option's label)
@@ -121,6 +113,14 @@ func asciiJSON(_ json: String) -> String {
     return out
 }
 
+/// Runs `argv` directly, never through a shell. A non-zero exit is a result, not a
+/// throw; the caller decides what to do with the output. Throws only when
+/// the program cannot be found or started.
+/// `unset` names variables the child must not inherit.
+/// `input` is what the child reads as its standard input, nothing without it; `cwd` is the folder it runs in.
+/// `maxOutput` stops reading once that many bytes of output are in (a few more may come with the last read): the
+/// output is then closed, the child's next write fails and it ends by itself, with whatever status that gives.
+/// `startKiller` starts the timeout's killer and `signal` sends its signals; tests start it late and record them.
 /// `base` is the environment `env` and `unset` change: the app's own; tests give theirs instead of setenv, which races
 /// with the other tests' reads of the process environment.
 func runCommand(_ argv: [String], timeout: TimeInterval, base: [String: String] = ProcessInfo.processInfo.environment,

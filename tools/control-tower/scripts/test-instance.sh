@@ -42,6 +42,8 @@
 # - tmux: every command here names the test server by its socket ($T/tmux.sock, -S). TMUX_TMPDIR is never used to
 #   pick a server: with a missing directory tmux goes to the default server, and a kill-server there ends the user's.
 # - The app sees the same server through TOWER_TMUX_SOCKET and writes its actions to $T/actions.log (TOWER_DRY_RUN).
+# - A script that was killed (SIGKILL) cleans nothing up: the next start removes its $T and its tmux server once its
+#   app is gone too (scripts/test-instance/sweep.sh, by $T/owner and $T/app.pid).
 # - Clipboard: the app's copy, paste and pane copy use its own pasteboard (T97); selectable text and the search field
 #   still use the system clipboard, so a test does not copy or paste there.
 set -euo pipefail
@@ -86,8 +88,13 @@ if ! python3 -c 'import fcntl; fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)' 2>
 fi
 echo $$ > "$lock"
 
+# what a run that was killed left: its trap never ran
+bash scripts/test-instance/sweep.sh "${TMPDIR:-/tmp}" "$tmux_bin" || true
+
 T=$(mktemp -d "${TMPDIR:-/tmp}/ct-test.XXXXXX")
 T=$(cd "$T" && pwd -P)
+# for sweep.sh of a later run: whose folder this is
+echo $$ > "$T/owner"
 sock="$T/tmux.sock"
 app_pid=""
 
@@ -167,6 +174,8 @@ if [ -n "$appearance" ]; then defaults write "$bundle_id" appearance "$appearanc
 echo "test-instance.sh: \$T=$T"
 echo "  actions: $T/actions.log    tmux: $tmux_bin -S $sock ls"
 echo "  clipboard: the app's copy, paste and pane copy use its own pasteboard; selectable text and the search field still copy and paste with the system clipboard"
+# before the app starts: a script killed between the start and the pid below leaves a folder sweep.sh does not take
+echo starting > "$T/app.pid"
 env -u TMUX -u TMUX_PANE -u MY_TEAM_STATE_ROOT -u MY_TEAM_WORKER -u OMC_TEAM_WORKER \
     PATH="$T/bin:$PATH" \
     HOME="$T/home" \
@@ -177,6 +186,8 @@ env -u TMUX -u TMUX_PANE -u MY_TEAM_STATE_ROOT -u MY_TEAM_WORKER -u OMC_TEAM_WOR
     TOWER_DRY_RUN="$T/actions.log" \
     "$exe" > "$T/app.log" 2>&1 9>&- &
 app_pid=$!
+# the app outlives a killed script: sweep.sh leaves the folder while it runs
+echo "$app_pid" > "$T/app.pid"
 echo "  app pid $app_pid ($bundle_id); Ctrl-C to stop"
 wait "$app_pid" || true
 exit 0

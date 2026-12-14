@@ -35,11 +35,75 @@ private struct Server {
     }
 }
 
+/// The servers' folders, `<root>/tower-attach-<8 letters>`: `owner` with the pid of the test process that made the
+/// folder, and the sockets of the servers the test started, `tmux.sock` there or further in.
+private let serverRoot = "/tmp"
+
+/// A new folder of this test process for its servers.
+private func serverFolder() throws -> String {
+    // a socket path is at most 104 bytes, which the per-user temp folder's long path overruns
+    let dir = serverRoot + "/tower-attach-" + UUID().uuidString.prefix(8)
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    try Data("\(getpid())".utf8).write(to: URL(fileURLWithPath: dir + "/owner"))
+    return dir
+}
+
+/// What is at `path` itself: a link is a link, whatever it names.
+private func kind(of path: String) -> FileAttributeType? {
+    (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType
+}
+
+/// Ends each server whose socket is `tmux.sock` in `dir` or further in, by that socket. A link of that name is no
+/// socket of this folder's: the server it names is someone else's.
+private func endServers(in dir: String) {
+    let sockets = [dir + "/tmux.sock"] + (FileManager.default.subpaths(atPath: dir) ?? [])
+        .filter { ($0 as NSString).lastPathComponent == "tmux.sock" && $0 != "tmux.sock" }.map { dir + "/" + $0 }
+    for socket in sockets where kind(of: socket) == .typeSocket {
+        _ = try? runCommand(Server(socket: socket).tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+    }
+}
+
+/// Takes down what a run that was cut short left: under `root`, each folder whose owner is no longer running, with
+/// every server in it. One it could not remove whole keeps its `owner` and is not among those returned. A run's clean-up is in a `defer`, which a killed process never gets to. Another run that goes now
+/// (another worker's, a review's copy) has its owner running and is left; so is a folder with no `owner`, which an
+/// older version of these tests may be using. Returns the folders it removed.
+@discardableResult
+private func sweepLeftServers(under root: String = serverRoot,
+                              remove: (String) throws -> Void = { try FileManager.default.removeItem(atPath: $0) }) -> [String] {
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []
+    return names.filter { $0.hasPrefix("tower-attach-") }.map { root + "/" + $0 }.filter { dir in
+        // a folder itself: a link of that name is none of these tests' folders, and what it names is left
+        guard kind(of: dir) == .typeDirectory else { return false }
+        guard let owner = (try? String(contentsOfFile: dir + "/owner", encoding: .utf8)).flatMap({ pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),
+              owner > 0, kill(owner, 0) != 0, errno == ESRCH else { return false }
+        // only this folder's servers, by their sockets
+        endServers(in: dir)
+        return removeLeft(dir, remove: remove)
+    }
+}
+
+/// Removes a cut run's folder, `owner` last: a folder that could not be emptied is still a cut run's, and the next
+/// run tries again. A folder in it that a test left taking no change is opened first.
+private func removeLeft(_ dir: String, remove: (String) throws -> Void) -> Bool {
+    let fm = FileManager.default
+    for sub in fm.subpaths(atPath: dir) ?? [] {
+        // a folder itself, never a link to one: what a link names is not this folder's, and its permissions stay
+        if kind(of: dir + "/" + sub) == .typeDirectory {
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/" + sub)
+        }
+    }
+    let rest = ((try? fm.contentsOfDirectory(atPath: dir)) ?? []).filter { $0 != "owner" }
+    let emptied = rest.map { (try? remove(dir + "/" + $0)) != nil }.allSatisfy { $0 }
+    return emptied && (try? remove(dir)) != nil
+}
+
+/// Once in a test process, before its first server.
+private let leftServersSwept: Void = { sweepLeftServers() }()
+
 /// A server with session `team`: one window, three panes running `sh`, whose ids are %0 %1 %2.
 private func withServer(_ body: (Server) throws -> Void) throws {
-    // a socket path is at most 104 bytes, which the per-user temp folder's long path overruns
-    let dir = "/tmp/tower-attach-" + UUID().uuidString.prefix(8)
-    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    _ = leftServersSwept
+    let dir = try serverFolder()
     let server = Server(socket: dir + "/tmux.sock")
     defer {
         _ = try? runCommand(server.tmux + ["kill-server"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
@@ -382,4 +446,128 @@ func aHangulSessionNameReachesTmuxLetterForLetter() throws {
         // and the app finds the session by that name: `run` expects tmux to end with 0
         try server.run(["has-session", "-t", "=" + name])
     }
+}
+
+/// A run cut short leaves its servers: the next run takes down those whose test process is gone, and leaves the
+/// servers of a process that still runs and the folders that name no owner.
+@Test(.enabled(if: realTmux != nil))
+func theServersOfARunCutShortAreTakenDownByTheNextRun() throws {
+    // in a folder of this run's own: were the test cut short, the next run takes these servers down too
+    let root = try serverFolder()
+    defer {
+        endServers(in: root)
+        try? FileManager.default.removeItem(atPath: root)
+    }
+    // a process that has ended: its pid is no one's for the moment of the test
+    let ended = DispatchSemaphore(value: 0)
+    let gone = try startProgram("/usr/bin/true", [], env: [:], stdin: nil, stdout: nil, stderr: nil) { _ in ended.signal() }
+    #expect(ended.wait(timeout: .now() + 30) == .success)
+    func leftServer(_ name: String, owner: String?) throws -> Server {
+        let dir = "\(root)/tower-attach-\(name)"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        if let owner { try Data(owner.utf8).write(to: URL(fileURLWithPath: dir + "/owner")) }
+        let server = Server(socket: dir + "/tmux.sock")
+        try server.run(["-f", "/dev/null", "new-session", "-d", "-s", "team", "sh"])
+        return server
+    }
+    let cut = try leftServer("cutshort", owner: "\(gone)")
+    // a server the cut run had started further in (a test that keeps its servers in its own folder, as this one)
+    let inner = Server(socket: "\(root)/tower-attach-cutshort/in/tmux.sock")
+    try FileManager.default.createDirectory(atPath: "\(root)/tower-attach-cutshort/in", withIntermediateDirectories: true)
+    try inner.run(["-f", "/dev/null", "new-session", "-d", "-s", "team", "sh"])
+    // and a folder in it that takes no change, as the test-instance sweep's test makes: the cut run's folder goes all the same
+    try FileManager.default.createDirectory(atPath: "\(root)/tower-attach-cutshort/t/locked", withIntermediateDirectories: true)
+    try Data().write(to: URL(fileURLWithPath: "\(root)/tower-attach-cutshort/t/locked/file"))
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: "\(root)/tower-attach-cutshort/t/locked")
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(root)/tower-attach-cutshort/t/locked") }
+    // and a link out of it: what the link names is not the cut run's, and stays as it is
+    let outside = "\(root)/outside"
+    try FileManager.default.createDirectory(atPath: outside, withIntermediateDirectories: true)
+    try Data().write(to: URL(fileURLWithPath: outside + "/file"))
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: outside)
+    try FileManager.default.createSymbolicLink(atPath: "\(root)/tower-attach-cutshort/link", withDestinationPath: outside)
+    // a cut run's folder with a file the sweep fails to remove this time: it keeps its owner, for the next run
+    let stuck = try leftServer("stuck001", owner: "\(gone)")
+    let fixed = "\(root)/tower-attach-stuck001/fixed"
+    try Data().write(to: URL(fileURLWithPath: fixed))
+    struct NotNow: Error {}
+    let failingOnce: (String) throws -> Void = { path in
+        if path == fixed { throw NotNow() }
+        try FileManager.default.removeItem(atPath: path)
+    }
+    let running = try leftServer("running1", owner: "\(getpid())")
+    // in the cut run's folder, a link named as a socket to a running run's socket: that server is not the cut run's
+    try FileManager.default.createDirectory(atPath: "\(root)/tower-attach-cutshort/l", withIntermediateDirectories: true)
+    try FileManager.default.createSymbolicLink(atPath: "\(root)/tower-attach-cutshort/l/tmux.sock", withDestinationPath: running.socket)
+    // a link named as a cut run's folder, to a folder with a gone owner's name in it: not a folder of these tests
+    let target = "\(root)/target"
+    try FileManager.default.createDirectory(atPath: target, withIntermediateDirectories: true)
+    try Data("\(gone)".utf8).write(to: URL(fileURLWithPath: target + "/owner"))
+    try Data().write(to: URL(fileURLWithPath: target + "/file"))
+    try FileManager.default.createSymbolicLink(atPath: "\(root)/tower-attach-linked01", withDestinationPath: target)
+    let unnamed = try leftServer("unnamed1", owner: nil)
+    let unreadable = try leftServer("unread01", owner: "not a pid")
+
+    #expect(sweepLeftServers(under: root, remove: failingOnce) == ["\(root)/tower-attach-cutshort"])
+    #expect(cut.sessions().isEmpty && !FileManager.default.fileExists(atPath: "\(root)/tower-attach-cutshort"))
+    #expect(inner.sessions().isEmpty, "the server further in went too")
+    #expect(try FileManager.default.attributesOfItem(atPath: outside)[.posixPermissions] as? Int == 0o700)
+    #expect(FileManager.default.fileExists(atPath: outside + "/file"), "the link went, not what it named")
+    #expect(FileManager.default.fileExists(atPath: target + "/file") && FileManager.default.fileExists(atPath: target + "/owner"))
+    #expect(stuck.sessions().isEmpty, "its server is down")
+    #expect((try? String(contentsOfFile: "\(root)/tower-attach-stuck001/owner", encoding: .utf8)) == "\(gone)", "and it is still a cut run's folder")
+    #expect(sweepLeftServers(under: root) == ["\(root)/tower-attach-stuck001"], "the next run takes it")
+    for kept in [running, unnamed, unreadable] { #expect(kept.sessions() == ["team"]) }
+}
+
+/// test-instance.sh's own sweep, for a script that was killed: a folder whose script and app are both gone loses
+/// its server and goes; one whose app still runs, whose script still runs, or that names no owner stays.
+@Test(.enabled(if: realTmux != nil))
+func whatAKilledTestInstanceLeftIsSweptByTheNextOne() throws {
+    // in a folder of this run's own: were the test cut short, the next run takes these servers down too
+    let own = try serverFolder()
+    defer {
+        endServers(in: own)
+        try? FileManager.default.removeItem(atPath: own)
+    }
+    let root = own + "/t"
+    let ended = DispatchSemaphore(value: 0)
+    let gone = try startProgram("/usr/bin/true", [], env: [:], stdin: nil, stdout: nil, stderr: nil) { _ in ended.signal() }
+    #expect(ended.wait(timeout: .now() + 30) == .success)
+    let here = "\(getpid())"
+    func left(_ name: String, owner: String?, app: String?) throws -> Server {
+        let dir = "\(root)/ct-test.\(name)"
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        if let owner { try Data((owner + "\n").utf8).write(to: URL(fileURLWithPath: dir + "/owner")) }
+        if let app { try Data((app + "\n").utf8).write(to: URL(fileURLWithPath: dir + "/app.pid")) }
+        let server = Server(socket: dir + "/tmux.sock")
+        try server.run(["-f", "/dev/null", "new-session", "-d", "-s", "team", "sh"])
+        return server
+    }
+    let killed = try left("killed", owner: "\(gone)", app: "\(gone)")
+    let early = try left("early", owner: "\(gone)", app: nil)   // killed before it started its app
+    let kept = [
+        try left("appruns", owner: "\(gone)", app: here),
+        try left("running", owner: here, app: here),
+        try left("unnamed", owner: nil, app: nil),
+        try left("unread", owner: "not a pid", app: nil),
+        try left("toolong", owner: "99999999999", app: nil),
+        try left("starting", owner: "\(gone)", app: "starting"),   // killed between starting its app and noting the pid
+    ]
+    let script = URL(fileURLWithPath: #filePath).appending(path: "../../../scripts/test-instance/sweep.sh").standardizedFileURL.path
+    // a killed run's folder that cannot be removed (a folder in it that takes no change), the last one the sweep
+    // comes to: it stays, and the script that called the sweep starts all the same
+    let locked = "\(root)/ct-test.zlocked"
+    try FileManager.default.createDirectory(atPath: locked + "/kept", withIntermediateDirectories: true)
+    try Data("\(gone)\n".utf8).write(to: URL(fileURLWithPath: locked + "/owner"))
+    try Data().write(to: URL(fileURLWithPath: locked + "/kept/file"))
+    try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked + "/kept")
+    defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked + "/kept") }
+    let r = try runCommand(["/bin/bash", script, root, try #require(realTmux)], timeout: 30)
+    #expect(r.status == 0, "\(r.stderr)")
+    #expect(FileManager.default.fileExists(atPath: locked + "/kept/file"))
+    for gone in [killed, early] { #expect(gone.sessions().isEmpty) }
+    let folders = try FileManager.default.contentsOfDirectory(atPath: root).sorted()
+    #expect(folders == ["ct-test.appruns", "ct-test.running", "ct-test.starting", "ct-test.toolong", "ct-test.unnamed", "ct-test.unread", "ct-test.zlocked"])
+    for server in kept { #expect(server.sessions() == ["team"]) }
 }

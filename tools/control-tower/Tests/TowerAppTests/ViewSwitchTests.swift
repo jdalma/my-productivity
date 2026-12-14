@@ -131,8 +131,8 @@ private let worker = session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-tea
     #expect(teamArrowStep(up: true, selection: .team("t"), model: m, expanded: { _ in true }) == .to(.dashboard))
 }
 
-/// A worker's screen has no head: its line over the terminal has 변경 보기 beside 터미널 and 편집기, whichever of the
-/// two shows, and 변경 보기 opens the worker's folder's diff.
+/// A worker's screen has no head: its line over the terminal has 터미널 and 편집기, then 변경 보기 as a head has
+/// them, whichever of the two shows, and 변경 보기 opens the worker's folder's diff.
 @MainActor @Test func aWorkersScreenLineHasTheDiffButtonBesideTheSwitch() throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: "tower-bar-\(UUID().uuidString)").path
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -163,7 +163,7 @@ private let worker = session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-tea
     for editor in [false, true] {
         state.screens.show(editor: editor, on: "pane:%1")
         let labels = buttons().map(\.label)
-        #expect(labels == ["변경 보기 (⌘D)", "터미널", "편집기"], "editor shown: \(editor), \(labels)")
+        #expect(labels == ["터미널", "편집기", "변경 보기 (⌘D)"], "editor shown: \(editor), \(labels)")
     }
     let diff = try #require(buttons().first { $0.label == "변경 보기 (⌘D)" }?.node)
     let press = NSSelectorFromString("accessibilityPerformPress")

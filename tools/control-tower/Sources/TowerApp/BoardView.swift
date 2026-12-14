@@ -880,8 +880,8 @@ private struct DetailView: View {
         .padding(16)
     }
 
-    /// A team's worker in tmux: its own terminal, its pane zoomed in the team's window, under a line with only 변경
-    /// 보기, 터미널 and 편집기 (the window's title names the worker), and the folder tree on the right. Any other live
+    /// A team's worker in tmux: its own terminal, its pane zoomed in the team's window, under a line with only 터미널,
+    /// 편집기 and 변경 보기 (the window's title names the worker), and the folder tree on the right. Any other live
     /// session: its head and the rest.
     @ViewBuilder private func live(_ row: LiveRow) -> some View {
         if let worker = workerScreen(of: row, in: board) {
@@ -1115,8 +1115,6 @@ private struct BoardWindowBehavior: View {
     }
 }
 
-/// Lets the board window take its own Space in full screen (green button, ⌃⌘F). Left to AppKit's own
-/// choice, the board window of this menu bar app (LSUIElement) did not go full screen.
 /// 변경 보기: a workspace's diff, read in its own window, never on a selection (T72). The screens' heads and a
 /// worker's line have the same button.
 struct OpenDiffButton: View {
@@ -1128,7 +1126,8 @@ struct OpenDiffButton: View {
     }
 }
 
-/// The line over a worker's screen, which has no head: 변경 보기, then 터미널 and 편집기, the same whichever of the two shows.
+/// The line over a worker's screen, which has no head: 터미널 and 편집기, then 변경 보기, in a head's order, the same
+/// whichever of the two shows.
 struct WorkerScreenBar: View {
     let state: IdeState
     let screen: String
@@ -1137,12 +1136,14 @@ struct WorkerScreenBar: View {
     var body: some View {
         HStack(spacing: 8) {
             Spacer(minLength: 0)
-            OpenDiffButton(open: openDiff)
             TerminalEditorSwitch(state: state, screen: screen)
+            OpenDiffButton(open: openDiff)
         }
     }
 }
 
+/// Lets the board window take its own Space in full screen (green button, ⌃⌘F). Left to AppKit's own
+/// choice, the board window of this menu bar app (LSUIElement) did not go full screen.
 struct FullScreenCapable: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { makeProbe() }
     func updateNSView(_ nsView: NSView, context: Context) {}

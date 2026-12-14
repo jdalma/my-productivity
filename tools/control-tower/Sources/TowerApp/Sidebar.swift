@@ -876,6 +876,14 @@ func terminalTakesKeyboard(_ screen: Screen, board: Board, liveRows: [LiveRow], 
     viewSwitch(for: screen, board: board, liveRows: liveRows).map { !screens.showsEditor($0.screen) } ?? true
 }
 
+/// A team's worker in tmux has a screen of its own: its pane's terminal (`target`) and the key its 터미널 and 편집기
+/// act on. nil for any other live row.
+func workerScreen(of row: LiveRow, in board: Board) -> (target: AttachTarget, screen: String)? {
+    guard let team = row.teamName.flatMap({ n in board.teams.first { $0.name == n } }),
+          let target = attachTarget(worker: row.session, team: team), let pane = target.pane else { return nil }
+    return (target, ViewSwitch.pane(pane))
+}
+
 /// nil on a screen without a terminal: the dashboard, history, a session or a team not in tmux.
 func viewSwitch(for screen: Screen, board: Board, liveRows: [LiveRow]) -> ViewSwitch? {
     switch screen.row {

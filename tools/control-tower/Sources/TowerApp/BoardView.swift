@@ -880,14 +880,20 @@ private struct DetailView: View {
         .padding(16)
     }
 
-    /// A team's worker in tmux: its own terminal alone, its pane zoomed in the team's window, with no head (the
-    /// window's title names it) and the folder tree on the right. Any other live session: its head and the rest.
+    /// A team's worker in tmux: its own terminal, its pane zoomed in the team's window, under a line with only 터미널
+    /// and 편집기 (the window's title names the worker), and the folder tree on the right. Any other live session: its
+    /// head and the rest.
     @ViewBuilder private func live(_ row: LiveRow) -> some View {
-        if let team = row.teamName.flatMap({ n in board.teams.first { $0.name == n } }),
-           let target = attachTarget(worker: row.session, team: team), let pane = target.pane {
-            IdeArea(root: row.session.cwd, worker: row.worker?.workerName, at: board.at, state: ide, screen: ViewSwitch.pane(pane),
-                    terminal: AnyView(TerminalArea(target: target, picked: openPane, repick: repick, keyboard: keyboard)))
-                .padding(16)
+        if let worker = workerScreen(of: row, in: board) {
+            VStack(spacing: 8) {
+                HStack {
+                    Spacer(minLength: 0)
+                    TerminalEditorSwitch(state: ide, screen: worker.screen)
+                }
+                IdeArea(root: row.session.cwd, worker: row.worker?.workerName, at: board.at, state: ide, screen: worker.screen,
+                        terminal: AnyView(TerminalArea(target: worker.target, picked: openPane, repick: repick, keyboard: keyboard)))
+            }
+            .padding(16)
         } else {
             sessionDetail(row)
         }

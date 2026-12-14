@@ -208,6 +208,14 @@ func paneNumber(of event: NSEvent) -> Int? {
     return Int(u) - NSF1FunctionKey
 }
 
+/// The byte ⌘← or ⌘→ sends to a terminal: Ctrl-A, the start of the input line, or Ctrl-E, its end. A shell's line
+/// editor (emacs keys, the default) and the input boxes of claude and codex take both; Home and End are bound in
+/// fewer of them. `code`: the key's virtual key code. nil for any other key.
+func lineEndKey(mods: NSEvent.ModifierFlags, code: UInt16) -> UInt8? {
+    guard mods == .command else { return nil }
+    return code == 123 ? 0x01 : code == 124 ? 0x05 : nil
+}
+
 /// SwiftTerm's local-process terminal, with the board's keys and the composing-text fix.
 final class AttachTerminalView: LocalProcessTerminalView {
     weak var link: AttachLink?
@@ -286,7 +294,7 @@ final class AttachTerminalView: LocalProcessTerminalView {
         keyWindow = []
     }
 
-    // Esc, ⌘V and ⌘C for a focused terminal, taken before AppKit offers them to anything else. Esc: the 이동 menu's
+    // Esc, ⌘←, ⌘→, ⌘V and ⌘C for a focused terminal, taken before AppKit offers them to anything else. Esc: the 이동 menu's
     // Esc must not take it from tmux. ⌘K is not taken: the board's search gets it, and the keyboard leaves the terminal.
     // F1 to F12 are taken wherever the keyboard is in the window but in an editor (`terminalTakesPaneKeys`): picking a
     // team is enough to move between its workers.
@@ -331,6 +339,7 @@ final class AttachTerminalView: LocalProcessTerminalView {
         }
         guard window.firstResponder === self else { return false }
         if mods.isEmpty, code == 53 { send(data: [0x1b][...]); return true }
+        if let byte = lineEndKey(mods: mods, code: code) { send(data: [byte][...]); return true }
         if mods == .command, key == "v" { paste(self); return true }
         if mods == .command, key == "c", selectionActive { copy(self); return true }
         return false

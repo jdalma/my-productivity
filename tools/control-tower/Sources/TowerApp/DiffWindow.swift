@@ -14,6 +14,7 @@ struct DiffWindow: View {
     let tower: Tower
     @State private var changes = ChangesState()
     @State private var clickMonitor: Any?
+    @State private var tabs: [String] = []
     @AppStorage(FontScale.storageKey) private var storedScale = FontScale.standard.value
 
     var body: some View {
@@ -31,12 +32,13 @@ struct DiffWindow: View {
         .environment(\.boardFontScale, FontScale(stored: storedScale).value)
         .background { FontScaleAlias(stored: $storedScale) }
         .background(NotRestorable())
-        .background(WindowTab(kind: .diff, title: diffTabTitle(workspace: target.workspace, board: tower.board)))
+        .background(WindowTab(kind: .diff, title: diffTabTitle(workspace: target.workspace, board: tower.board), tabs: $tabs))
         .background(TestWindowPlacement())
         .focusedSceneValue(\.windowNavigation, WindowNavigation(
             escape: ("diff로", { if changes.candidates != nil { changes.candidates = nil } else { changes.history.toDiff() } }),
             back: WindowNavigation.step(changes.history.canGoBack) { changes.history.back() },
-            forward: WindowNavigation.step(changes.history.canGoForward) { changes.history.forward() }))
+            forward: WindowNavigation.step(changes.history.canGoForward) { changes.history.forward() },
+            tabs: tabs))
         .onAppear {
             clickMonitor = CommandClick.install()
             tower.windows.diffs.insert(target)

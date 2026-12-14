@@ -36,6 +36,21 @@ private func rows(_ b: Board) -> [LiveRow] {
     #expect(viewSwitch(for: Screen(row.id), board: b, liveRows: rows(b)) == .screen("pane:%1"))
 }
 
+/// The worker's screen shows 터미널 and 편집기 over its terminal: they act on the screen ⇧⌘T and ⇧⌘E act on. A
+/// worker outside tmux and a session of no team have no worker's screen.
+@Test func aWorkersScreenHasTheSwitchOfItsOwnPane() throws {
+    let solo = session("pane:solo:%8", tmux: TmuxRef(session: "solo", window: "@2", pane: "%8"))
+    let b = board(worker: session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-team-t", window: "@0", pane: "%1")), loose: [solo])
+    let row = try #require(rows(b).first { $0.teamName == "t" })
+    let screen = try #require(workerScreen(of: row, in: b))
+    #expect(screen.target.pane == "%1" && screen.target.zoom == true)
+    #expect(ViewSwitch.screen(screen.screen) == viewSwitch(for: Screen(row.id), board: b, liveRows: rows(b)))
+    let soloRow = try #require(rows(b).first { $0.session.handle == solo.handle })
+    #expect(workerScreen(of: soloRow, in: b) == nil)
+    let out = board(worker: session("pid:1", tmux: nil))
+    #expect(workerScreen(of: try #require(rows(out).first), in: out) == nil)
+}
+
 @Test func aScreenWithoutATerminalHasNothingToSwitch() throws {
     let b = board(worker: session("pid:1", tmux: nil), loose: [session("pid:2", tmux: nil)])
     for row in rows(b) { #expect(viewSwitch(for: Screen(row.id), board: b, liveRows: rows(b)) == nil) }

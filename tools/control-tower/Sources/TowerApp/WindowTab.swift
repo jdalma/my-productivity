@@ -10,26 +10,43 @@ enum WindowTabKind: String {
 }
 
 /// Puts its window in the tab group of `kind`, whatever the system's tab preference says, under the tab title `title`.
-/// A window of one tab keeps its own title.
+/// A window of one tab keeps its own title. `tabs` is kept at the titles of the group's tabs, in order.
 struct WindowTab: NSViewRepresentable {
     let kind: WindowTabKind
     let title: String
+    @Binding var tabs: [String]
 
-    func makeNSView(context: Context) -> Probe { Probe(kind: kind, title: title) }
+    func makeNSView(context: Context) -> Probe { Probe(kind: kind, title: title, tabs: $tabs) }
     func updateNSView(_ nsView: Probe, context: Context) { nsView.title = title }
 
     final class Probe: NSView {
         private let kind: WindowTabKind
-        var title: String { didSet { window?.tab.title = title } }
+        private let tabs: Binding<[String]>
+        var title: String {
+            didSet {
+                guard title != oldValue else { return }
+                window?.tab.title = title
+                NotificationCenter.default.post(name: Self.tabsChanged, object: nil)
+            }
+        }
+        /// A tab's title changed: every tab of its group names it.
+        private static let tabsChanged = Notification.Name("local.control-tower.windowTabsChanged")
         /// The tab group this window is in, watched for the tab it shows; it changes when the window joins another
         /// group or is dragged out of one.
         private weak var group: NSWindowTabGroup?
         private var watches: [NSKeyValueObservation] = []
 
-        init(kind: WindowTabKind, title: String) {
+        init(kind: WindowTabKind, title: String, tabs: Binding<[String]>) {
             self.kind = kind
             self.title = title
+            self.tabs = tabs
             super.init(frame: .zero)
+            NotificationCenter.default.addObserver(self, selector: #selector(readTabs), name: Self.tabsChanged, object: nil)
+        }
+
+        @objc private func readTabs() {
+            let now = windowTabLines(of: window).map(\.title)
+            if tabs.wrappedValue != now { tabs.wrappedValue = now }
         }
 
         @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not in a nib") }
@@ -59,9 +76,13 @@ struct WindowTab: NSViewRepresentable {
                     MainActor.assumeIsolated { WindowTabSelection.shared.selected(self?.group) }
                 },
                 now.observe(\.windows, options: [.new]) { [weak self] _, _ in
-                    MainActor.assumeIsolated { self?.follow() }
+                    MainActor.assumeIsolated {
+                        self?.follow()
+                        self?.readTabs()
+                    }
                 },
             ]
+            readTabs()
         }
     }
 }
@@ -75,6 +96,21 @@ struct WindowTab: NSViewRepresentable {
           let host = windows.first(where: { $0 !== window && $0.isVisible && $0.tabbingIdentifier == id }) else { return }
     host.addTabbedWindow(window, ordered: NSWindow.OrderingMode.above)
     window.makeKeyAndOrderFront(nil)
+}
+
+/// The tabs ⌘1 to ⌘9 go to in `window`: its tab group's windows that are a `WindowTab`, in the tab bar's order, by
+/// their tab titles. None for a window that is not one (the board window).
+@MainActor func windowTabLines(of window: NSWindow?) -> [(title: String, go: () -> Void)] {
+    guard let window, WindowTabSelection.shared.tabs.contains(window) else { return [] }
+    let tabs = (window.tabGroup?.windows ?? [window]).filter { WindowTabSelection.shared.tabs.contains($0) }
+    return tabs.map { tab in (title: tab.tab.title, go: { tab.tabGroup?.selectedWindow = tab; tab.makeKeyAndOrderFront(nil) }) }
+}
+
+/// The 이동 menu's name for ⌘N: the N-th tab's title in a tabbed window (`tabs`: its tabs' titles), else the
+/// sidebar's N-th line's.
+func numberKeyTitle(_ n: Int, tabs: [String]?, lines: [String]) -> String {
+    if let tabs { return n <= tabs.count ? "\(n). \(tabs[n - 1])" : "\(n)번째 탭" }
+    return n <= lines.count ? "\(n). \(lines[n - 1])" : "\(n)번째 팀·터미널"
 }
 
 /// The tab each tab group last showed (T148, R2 L1): the tab bar's + makes a blank tab and selects it, and the

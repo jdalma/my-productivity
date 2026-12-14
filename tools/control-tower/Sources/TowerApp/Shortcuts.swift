@@ -29,7 +29,7 @@ enum Shortcut: CaseIterable {
         case .terminalFontSmaller: "터미널 글자 작게"
         case .terminalFontReset: "터미널 글자 기본 크기"
         case .terminalSettings: "터미널 설정"
-        case .lines: "사이드바의 N번째 팀·단일 터미널"
+        case .lines: "사이드바의 N번째 팀·단일 터미널 (작업판·변경 창에서는 그 창의 N번째 탭)"
         case .escape: "닫기 (창마다 다름)"
         case .back: "뒤로"
         case .forward: "앞으로"
@@ -101,7 +101,7 @@ enum Shortcut: CaseIterable {
         }
     }
 
-    /// The N-th of the sidebar's teams and single terminals, 1 to 9.
+    /// The N-th of the sidebar's teams and single terminals, 1 to 9; in a tabbed window, its N-th tab.
     static func line(_ n: Int) -> KeyboardShortcut {
         KeyboardShortcut(KeyEquivalent(Character("\(n)")))
     }

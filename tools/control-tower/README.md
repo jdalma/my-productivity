@@ -202,6 +202,8 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   keeps its title unread.
   Task boards open as tabs of one window, titled by team, whatever the system's tab preference; opening a team
   already there selects its tab. Other windows, diff windows too, never join them. The tab bar's + opens nothing.
+  With a task board or a diff window in front, ⌘1 to ⌘9 go to that window's Nth tab (이동 names them); with the board
+  window in front they go to the sidebar's Nth team or single terminal.
   A decision's line shows its number (`D#6`) where a task line shows its id, then the question; its tooltip and
   VoiceOver begin with `D#6, ` and the question. A decision's detail has its brief, the answer, and its tasks; a task's detail has its decisions. A waiting decision
   is your turn too: it is in the menu bar count and the dropdown, and a new one sends a notification that opens it.

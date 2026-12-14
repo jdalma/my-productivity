@@ -37,13 +37,15 @@ struct TaskBoardWindow: View {
     @Environment(\.openWindow) private var openWindow
     @AppStorage(FontScale.storageKey) private var storedScale = FontScale.standard.value
     @State private var searchFocus = 0
+    @State private var tabs: [String] = []
 
     var body: some View {
         let picked = tower.taskPicks.task(of: target.team)
         let navigation = WindowNavigation(
             escape: picked == nil ? nil : ("작업 상세 닫기", { tower.taskPicks.pick(nil, on: target.team) }),
             search: { searchFocus += 1 },
-            reload: { tower.reloadTaskBoards() })
+            reload: { tower.reloadTaskBoards() },
+            tabs: tabs)
         Group {
             if let board = tower.board {
                 TaskBoardView(team: target.team, state: tower.taskBoards[target.team],
@@ -78,7 +80,7 @@ struct TaskBoardWindow: View {
         .environment(\.boardFontScale, FontScale(stored: storedScale).value)
         .background { FontScaleAlias(stored: $storedScale) }
         .background(NotRestorable())
-        .background(WindowTab(kind: .taskBoard, title: target.team))
+        .background(WindowTab(kind: .taskBoard, title: target.team, tabs: $tabs))
         .background(TestWindowPlacement())
         .focusedSceneValue(\.windowNavigation, navigation)
         .onAppear {

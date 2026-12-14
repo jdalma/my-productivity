@@ -53,3 +53,15 @@ func theTerminalDrawsInD2CodingAtTheSizeItIsGiven() {
     #expect(window.makeFirstResponder(editor))
     #expect(!f(4, in: window) && zoomed == [2])
 }
+
+/// ⌘← and ⌘→ in a terminal: the start and the end of the input line, as Ctrl-A and Ctrl-E, which a shell's line
+/// editor and the input boxes of claude and codex all take. With another modifier the key is not the terminal's
+/// (⌥⌘←, ⌥⌘→ move a task board's panel).
+@Test func commandLeftAndRightAreTheLinesStartAndEnd() {
+    #expect(lineEndKey(mods: .command, code: 123) == 0x01)
+    #expect(lineEndKey(mods: .command, code: 124) == 0x05)
+    #expect(lineEndKey(mods: [.command, .option], code: 123) == nil)
+    #expect(lineEndKey(mods: [.command, .shift], code: 124) == nil)
+    #expect(lineEndKey(mods: [], code: 123) == nil, "a plain arrow is the terminal's own")
+    #expect(lineEndKey(mods: .command, code: 126) == nil, "⌘↑")
+}

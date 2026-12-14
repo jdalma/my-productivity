@@ -33,6 +33,8 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
 - Menu bar: an icon, plus N while N sessions are waiting for you. Collects every 5 s.
 - Dropdown: the waiting sessions; click one to jump to it. Open Board (⌘B), Settings (⌘,), Quit (⌘Q).
 - Board window: one column per live my-team team, then Claude Code and Codex sessions outside any team.
+  In a screen's terminal (a team's, a worker's, a single session's), ⌘← and ⌘→ go to the start and the end of the
+  input line: the terminal sends Ctrl-A and Ctrl-E, which a shell and the input boxes of claude and codex take.
   Diff windows, one per folder, open as tabs of one window of their own, titled by team and the workers in the
   folder (`shop · pm, core`), or by the folder's name for a session outside a team. Opening a folder already there
   selects its tab; the tab bar's + opens nothing. Neither the board window nor a task board joins them.

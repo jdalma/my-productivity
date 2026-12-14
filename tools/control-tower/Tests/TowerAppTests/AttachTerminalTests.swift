@@ -65,3 +65,38 @@ func theTerminalDrawsInD2CodingAtTheSizeItIsGiven() {
     #expect(lineEndKey(mods: [], code: 123) == nil, "a plain arrow is the terminal's own")
     #expect(lineEndKey(mods: .command, code: 126) == nil, "⌘↑")
 }
+
+/// ⌘← and ⌘→ pressed with the keyboard in the terminal: the terminal takes the key and its program reads Ctrl-A or
+/// Ctrl-E. With the keyboard elsewhere in the window the key is not the terminal's, and the program reads nothing.
+@MainActor @Test func theTerminalTakesCommandLeftAndRightAndItsProgramReadsTheLinesStartAndEnd() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "tower-keys-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let terminal = AttachTerminalView(frame: NSRect(x: 100, y: 0, width: 300, height: 300))
+    let sidebar = NSTableView(frame: NSRect(x: 0, y: 0, width: 100, height: 300))
+    for view in [terminal, sidebar] { window.contentView?.addSubview(view) }
+    // every byte as it comes, with no line editing of the tty's own; `ready` once that is set
+    terminal.startProcess(executable: "/bin/sh", args: ["-c", "stty raw -echo; : > ready; exec cat > read"], currentDirectory: dir)
+    defer { terminal.terminate() }
+    func read() -> [UInt8] { FileManager.default.contents(atPath: dir + "/read").map(Array.init) ?? [] }
+    func wait(_ what: String, _ done: () -> Bool) {
+        let end = Date().addingTimeInterval(10)
+        while !done() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        #expect(done(), "timed out: \(what)")
+    }
+    func press(_ code: UInt16, _ mods: NSEvent.ModifierFlags = .command) -> Bool {
+        terminal.takesKey(in: window, pane: nil, mods: mods, code: code, key: nil)
+    }
+    wait("the program reads raw") { FileManager.default.fileExists(atPath: dir + "/ready") && FileManager.default.fileExists(atPath: dir + "/read") }
+
+    #expect(window.makeFirstResponder(sidebar))
+    #expect(!press(123) && !press(124), "the sidebar has the keyboard")
+    #expect(window.makeFirstResponder(terminal))
+    #expect(!press(123, [.command, .option]), "⌥⌘← is the task board's")
+    #expect(press(123))
+    wait("Ctrl-A is read") { read() == [0x01] }
+    #expect(press(124))
+    wait("Ctrl-E is read, and nothing from the keys that were not the terminal's") { read() == [0x01, 0x05] }
+}

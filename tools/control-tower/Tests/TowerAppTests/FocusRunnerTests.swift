@@ -5,7 +5,7 @@ import Testing
 import TowerTestSupport
 
 /// A child that writes more stderr than a pipe buffer (64 KB) must not stall the runner.
-@Test(.timeLimit(.minutes(testPatienceMinutes))) func largeStderrDoesNotHang() async {
+@Test(.timeLimit(.minutes(1))) func largeStderrDoesNotHang() async {
     do {
         try await FocusRunner.run([["perl", "-e", "print STDERR 'x' x 200000; exit 1"]])
         Issue.record("expected failure")
@@ -17,7 +17,7 @@ import TowerTestSupport
 }
 
 /// A program that cannot launch throws instead of leaving the stderr drain waiting.
-@Test(.timeLimit(.minutes(testPatienceMinutes))) func unlaunchableProgramThrows() async {
+@Test(.timeLimit(.minutes(1))) func unlaunchableProgramThrows() async {
     await #expect(throws: (any Error).self) {
         try await FocusRunner.run([["no-such-program-control-tower"]])
     }
@@ -63,7 +63,7 @@ func theTimeoutFiresWhileEveryGCDWorkerIsBlocked() async throws {
 }
 
 /// A focus plan's command gets a Hangul name letter for letter (a tmux session's, a team's).
-@Test(.timeLimit(.minutes(testPatienceMinutes))) func aFocusCommandGetsItsArgumentsLetterForLetter() async throws {
+@Test(.timeLimit(.minutes(1))) func aFocusCommandGetsItsArgumentsLetterForLetter() async throws {
     let file = FileManager.default.temporaryDirectory.appending(path: "tower-focus-\(UUID().uuidString)").path
     defer { try? FileManager.default.removeItem(atPath: file) }
     try await FocusRunner.run([["/bin/sh", "-c", #"printf %s "$1" > "$2""#, "sh", "=한글 세션", file]], dryRun: nil)
@@ -73,11 +73,11 @@ func theTimeoutFiresWhileEveryGCDWorkerIsBlocked() async throws {
 
 /// A focus command's input and output are /dev/null, as under `Process`: a program that writes a line or reads
 /// its input does not fail on a closed descriptor.
-@Test(.timeLimit(.minutes(testPatienceMinutes))) func aFocusCommandWritesToAndReadsFromDevNull() async throws {
+@Test(.timeLimit(.minutes(1))) func aFocusCommandWritesToAndReadsFromDevNull() async throws {
     try await FocusRunner.run([["/bin/sh", "-c", "echo out && cat"]], dryRun: nil)
 }
 
-@Test(.timeLimit(.minutes(testPatienceMinutes))) func aFocusCommandThatCannotStartSaysWhy() async {
+@Test(.timeLimit(.minutes(1))) func aFocusCommandThatCannotStartSaysWhy() async {
     do {
         try await FocusRunner.run([["/no/such/program"]], dryRun: nil)
         Issue.record("started")
@@ -87,7 +87,7 @@ func theTimeoutFiresWhileEveryGCDWorkerIsBlocked() async throws {
 }
 
 /// A focus command's input and output are /dev/null itself, and its errors come back to the runner.
-@Test(.timeLimit(.minutes(testPatienceMinutes))) func aFocusCommandsInputAndOutputAreDevNull() async throws {
+@Test(.timeLimit(.minutes(1))) func aFocusCommandsInputAndOutputAreDevNull() async throws {
     let file = FileManager.default.temporaryDirectory.appending(path: "tower-focus-fds-\(UUID().uuidString)").path
     defer { try? FileManager.default.removeItem(atPath: file) }
     let script = #"r=; for n in 0 1 2; do if [ /dev/fd/$n -ef /dev/null ]; then r="$r y"; else r="$r n"; fi; done; printf %s "$r" > "$1""#

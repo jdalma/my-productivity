@@ -11,6 +11,9 @@ permissions:
 jobs:
   test:
     runs-on: macos-latest
+    # A control-tower test waits at most 5 minutes for a condition and runs at most 15 (testPatience and
+    # testPatienceMinutes in tools/control-tower/Tests/TowerTestSupport/Patience.swift), and the tests start about
+    # 5 minutes into the job: one that hangs fails by its name before this cuts the job. Change the two together.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4

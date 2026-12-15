@@ -58,9 +58,15 @@ private func fixtureDir() throws -> String {
     try (panes.joined(separator: "\n") + "\n").write(toFile: "\(t)/panes.tsv", atomically: true, encoding: .utf8)
     // a hang guard, not a speed bound: under a loaded run the fixture's git calls took past 30 s (T130)
     let r = try runCommand(["python3", "\(testInstanceScripts)/fixture.py", t, "\(t)/panes.tsv"], timeout: 300)
-    #expect(r.status == 0, "\(r.stderr)")
+    guard r.status == 0 else { throw FixtureFailed(stderr: r.stderr) }
     return t
 }
+
+private struct FixtureFailed: Error { var stderr: String }
+
+/// One fixture for the tests that only read it: writing it runs git and python, seconds each time. A test that reads
+/// actions.log, which every fake my-team call appends to, writes its own with `fixtureDir()`.
+private let sharedFixture = Result { try fixtureDir() }
 
 private func fakeMyTeam(_ t: String, _ input: [String: String]) throws -> CommandResult {
     let json = String(decoding: try JSONSerialization.data(withJSONObject: input, options: .sortedKeys), as: UTF8.self)
@@ -68,7 +74,7 @@ private func fakeMyTeam(_ t: String, _ input: [String: String]) throws -> Comman
 }
 
 @Test func theFakeMyTeamAnswersTheBoardWithEveryPanelAndEachTasksFamily() throws {
-    let t = try fixtureDir()
+    let t = try sharedFixture.get()
     guard case .ok(let s) = parseTaskBoard(try fakeMyTeam(t, ["team_name": "example-team"])) else {
         Issue.record("the board did not parse"); return
     }
@@ -96,7 +102,7 @@ private func fakeMyTeam(_ t: String, _ input: [String: String]) throws -> Comman
 /// R41 L1: an answer in the fixture has the shape `board-answer` gives it: the option chosen is one of the brief's
 /// labels (or 기타), and the brief kept with it is the one that asked that question, without the state to go back to.
 @Test func theFixtureAnswerIsOneOfItsOwnBriefsOptions() throws {
-    let t = try fixtureDir()
+    let t = try sharedFixture.get()
     guard case .success(let five) = parseTaskFamily(try fakeMyTeam(t, ["team_name": "example-team", "task": "T5"])) else {
         Issue.record("T5's family did not parse"); return
     }
@@ -110,7 +116,7 @@ private func fakeMyTeam(_ t: String, _ input: [String: String]) throws -> Comman
 /// T128: T5 is in progress with a ticket of four to-do items, progress on two, and commits in beta's folder since its
 /// start commit; the list carries its progress summary.
 @Test func theFixtureTaskInProgressHasItsTicketProgressAndCommits() throws {
-    let t = try fixtureDir()
+    let t = try sharedFixture.get()
     guard case .ok(let s) = parseTaskBoard(try fakeMyTeam(t, ["team_name": "example-team"])),
           case .success(let five) = parseTaskFamily(try fakeMyTeam(t, ["team_name": "example-team", "task": "T5"])) else {
         Issue.record("did not parse"); return
@@ -137,7 +143,7 @@ private func fakeMyTeam(_ t: String, _ input: [String: String]) throws -> Comman
 
 /// History: an ended session and a worker of an ended team, neither running (T98 fixture).
 @Test func theFixtureHistoryHasAnEndedSessionAndAnEndedTeamsWorker() throws {
-    let t = try fixtureDir()
+    let t = try sharedFixture.get()
     let roots = HistoryRoots(claudeProjects: "\(t)/home/.claude/projects", codexHome: "\(t)/home/.codex")
     let history = collectHistory(board: Board(at: "", teams: [], loose: []), roots: roots, cache: HistoryCache())
     #expect(history.contains { $0.title == "example: ended session" && $0.member == nil })
@@ -147,7 +153,7 @@ private func fakeMyTeam(_ t: String, _ input: [String: String]) throws -> Comman
 /// Two workers' folders are git repositories with different changes, so the diff window has something to switch
 /// between (T109).
 @Test func theFixtureHasTwoWorkspacesWithDifferentChanges() throws {
-    let t = try fixtureDir()
+    let t = try sharedFixture.get()
     guard case .diff(let alpha) = workspaceDiff(at: "\(t)/work/alpha", pinnedBase: nil),
           case .diff(let beta) = workspaceDiff(at: "\(t)/work/beta", pinnedBase: nil) else {
         Issue.record("work/alpha and work/beta are git repositories"); return
@@ -163,7 +169,7 @@ private func fakeMyTeam(_ t: String, _ input: [String: String]) throws -> Comman
 
 /// The second team's workers are panes of one tmux window, and it keeps no task board (T109).
 @Test func theFixtureHasATeamWhoseWorkersShareOneWindow() throws {
-    let t = try fixtureDir()
+    let t = try sharedFixture.get()
     func manifest(_ team: String) throws -> [String: Any] {
         let data = try Data(contentsOf: URL(fileURLWithPath: "\(t)/my-team/sessions/\(team)/manifest.json"))
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -191,7 +197,7 @@ private func fakeMyTeam(_ t: String, _ input: [String: String]) throws -> Comman
 /// review, one whose progress record is later than its last event, and a cancelled one that stopped before anyone
 /// took it. What a history says agrees with the rest of the board (R18 L3 to L5).
 @Test func theFixtureTasksCarryTheirHistory() throws {
-    let t = try fixtureDir()
+    let t = try sharedFixture.get()
     let answer = try fakeMyTeam(t, ["team_name": "example-team"])
     guard case .ok(let s) = parseTaskBoard(answer) else { Issue.record("did not parse"); return }
     #expect(s.tasks.allSatisfy { $0.history?.lastEvent != nil && $0.history?.stateSince != nil })

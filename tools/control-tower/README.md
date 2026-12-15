@@ -320,6 +320,10 @@ The second run is the tests that block every GCD worker for up to 20 s (`blockEv
 timeout fires on a thread of its own (T130, T223). `swift test` skips them, since beside them any test waiting on
 work off the main actor waited those 20 s as well. CI runs both.
 
+`CT_DASHBOARD_SHOTS=<folder> swift test --filter Dashboard` draws the dashboard in every combination of brightness,
+width and scale, and the bar hover in every size, and writes each as a PNG in that folder to look at. A plain
+`swift test` draws only the named cases and the hover in its narrow 2.0 window, the combinations a test checks.
+
 ## E2E with a test instance
 
 A second Control Tower, with its own home, my-team state, tmux server, task board and settings, can be driven

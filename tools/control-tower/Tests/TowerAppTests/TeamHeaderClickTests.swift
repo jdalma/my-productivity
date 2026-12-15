@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 import TowerCore
 @testable import TowerApp
+import TowerTestSupport
 
 /// T184: a click on the team line's task board button opens the board and leaves the fold alone; a click on its
 /// chevron folds or unfolds; a click anywhere else picks the team's screen. Each click does one of the three.
@@ -70,7 +71,6 @@ import TowerCore
     func assist(_ on: Bool) { _ = NSApplication.shared.perform(assistive, with: on, with: "AXEnhancedUserInterface") }
     assist(true)
     defer { assist(false); window.contentView = nil; window.orderOut(nil) }
-    RunLoop.main.run(until: Date().addingTimeInterval(0.3))
 
     func get(_ o: NSObject, _ name: String) -> Any? {
         let s = NSSelectorFromString(name)
@@ -79,8 +79,14 @@ import TowerCore
     func nodes(_ o: NSObject) -> [NSObject] {
         [o] + ((get(o, "accessibilityChildren") as? [NSObject]) ?? []).flatMap(nodes)
     }
-    let all = nodes(host)
-    let actions = all.flatMap { (get($0, "accessibilityCustomActions") as? [NSAccessibilityCustomAction]) ?? [] }
+    // the tree comes when the run loop gets to it: the three actions are waited for, however long that takes
+    var all: [NSObject] = [], actions: [NSAccessibilityCustomAction] = []
+    let end = Date().addingTimeInterval(testPatience)
+    repeat {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        all = nodes(host)
+        actions = all.flatMap { (get($0, "accessibilityCustomActions") as? [NSAccessibilityCustomAction]) ?? [] }
+    } while actions.count < 3 && Date() < end
     #expect(actions.map(\.name).sorted() == ["작업판 열기", "팀 화면 열기", "펴기"])
     #expect(!all.contains { get($0, "accessibilityRole") as? String == NSAccessibility.Role.button.rawValue })
 
@@ -109,12 +115,14 @@ import TowerCore
         window.contentView = host
         window.orderBack(nil)
         defer { window.contentView = nil; window.orderOut(nil) }
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         func get(_ o: NSObject, _ name: String) -> Any? {
             let s = NSSelectorFromString(name)
             return o.responds(to: s) ? o.perform(s)?.takeUnretainedValue() : nil
         }
         func nodes(_ o: NSObject) -> [NSObject] { [o] + ((get(o, "accessibilityChildren") as? [NSObject]) ?? []).flatMap(nodes) }
+        // the tree comes when the run loop gets to it: more than the hosting view alone is waited for
+        let end = Date().addingTimeInterval(testPatience)
+        repeat { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) } while nodes(host).count < 2 && Date() < end
         let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
         return (try #require(rep.tiffRepresentation), nodes(host).compactMap { get($0, "accessibilityLabel") as? String })

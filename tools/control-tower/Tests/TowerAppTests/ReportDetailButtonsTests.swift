@@ -14,7 +14,7 @@ private func landing() throws -> TaskBoardLanding {
     return try decoder.decode(TaskBoardLanding.self, from: Data(json.utf8))
 }
 
-@MainActor @Test(.timeLimit(.minutes(15))) func aSecondPressWhileARunGoesRunsNothing() async throws {
+@MainActor @Test(.timeLimit(.minutes(testPatienceMinutes))) func aSecondPressWhileARunGoesRunsNothing() async throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: "tower-detail-\(UUID().uuidString)").path
     let format = dir + "/home/.claude/skills/into/formats/design-doc.md"
     try FileManager.default.createDirectory(atPath: (format as NSString).deletingLastPathComponent, withIntermediateDirectories: true)

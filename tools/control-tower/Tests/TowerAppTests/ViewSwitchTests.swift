@@ -173,3 +173,50 @@ private let worker = session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-tea
     // the three fit the narrowest board window's detail (760 less the sidebar's 300 and the paddings)
     #expect(NSHostingView(rootView: WorkerScreenBar(state: state, screen: "pane:%1", openDiff: {})).fittingSize.width <= 428)
 }
+
+/// The editor's own line of buttons has no 터미널: the way back is the switch over the screen, and ⇧⌘T. Every screen
+/// that shows an editor over a terminal (a team's, a worker's, a single session's in tmux) has that switch.
+@MainActor @Test func theEditorsBarHasNoTerminalButton() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "tower-idebar-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: dir + "/work", withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    try "<html></html>".write(toFile: dir + "/index.html", atomically: true, encoding: .utf8)
+    let state = IdeState(page: URL(fileURLWithPath: dir))
+    state.screens.show(editor: true, on: "pane:%1")
+    let area = IdeArea(root: dir + "/work", at: "", state: state, screen: "pane:%1", terminal: AnyView(Text("terminal")))
+        .frame(width: 700, height: 300)
+    let window = NSWindow(contentRect: .init(x: -20000, y: -20000, width: 700, height: 300), styleMask: .borderless, backing: .buffered, defer: false)
+    let host = NSHostingView(rootView: area)
+    window.contentView = host
+    window.orderBack(nil)
+    let assistive = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+    func assist(_ on: Bool) { _ = NSApplication.shared.perform(assistive, with: on, with: "AXEnhancedUserInterface") }
+    assist(true)
+    defer { assist(false); window.contentView = nil; window.orderOut(nil) }
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    func get(_ o: NSObject, _ name: String) -> Any? {
+        let s = NSSelectorFromString(name)
+        return o.responds(to: s) ? o.perform(s)?.takeUnretainedValue() : nil
+    }
+    func nodes(_ o: NSObject) -> [NSObject] { [o] + ((get(o, "accessibilityChildren") as? [NSObject]) ?? []).flatMap(nodes) }
+    let labels = nodes(host).filter { get($0, "accessibilityRole") as? String == NSAccessibility.Role.button.rawValue }
+        .compactMap { get($0, "accessibilityLabel") as? String }
+    #expect(labels.contains("저장") && labels.contains("검색"), "the editor's bar is there: \(labels)")
+    #expect(!labels.contains("터미널"), "\(labels)")
+}
+
+/// ⇧⌘T and the switch's 터미널 go back from the editor on each screen that has both: the same screen key shows the
+/// editor and then the terminal again.
+@Test func theTerminalComesBackOnEveryScreenWithAnEditorOverIt() throws {
+    let solo = session("pane:solo:%8", tmux: TmuxRef(session: "solo", window: "@2", pane: "%8"))
+    let b = board(worker: session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-team-t", window: "@0", pane: "%1")), loose: [solo])
+    let worker = try #require(rows(b).first { $0.teamName == "t" }), single = try #require(rows(b).first { $0.session.handle == solo.handle })
+    var screens = IdeScreens()
+    for screen in [Screen(.team("t")), Screen(worker.id), Screen(single.id)] {
+        let key = try #require(viewSwitch(for: screen, board: b, liveRows: rows(b))).screen
+        screens.show(editor: true, on: key)
+        #expect(screens.showsEditor(key) && !terminalTakesKeyboard(screen, board: b, liveRows: rows(b), screens: screens))
+        screens.show(editor: false, on: key)
+        #expect(!screens.showsEditor(key) && terminalTakesKeyboard(screen, board: b, liveRows: rows(b), screens: screens))
+    }
+}

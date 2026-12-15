@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 import TowerCore
 @testable import TowerApp
+import TowerTestSupport
 
 // 터미널 and 편집기 (the head's buttons, the 보기 menu): what they act on, screen by screen.
 
@@ -155,10 +156,15 @@ private let worker = session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-tea
         return o.responds(to: s) ? o.perform(s)?.takeUnretainedValue() : nil
     }
     func nodes(_ o: NSObject) -> [NSObject] { [o] + ((get(o, "accessibilityChildren") as? [NSObject]) ?? []).flatMap(nodes) }
+    // the tree comes when the run loop gets to it: the three buttons are waited for, however long that takes
     func buttons() -> [(label: String, node: NSObject)] {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
-        return nodes(host).filter { get($0, "accessibilityRole") as? String == NSAccessibility.Role.button.rawValue }
-            .map { ((get($0, "accessibilityLabel") as? String) ?? "", $0) }
+        let end = Date().addingTimeInterval(testPatience)
+        while true {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            let found = nodes(host).filter { get($0, "accessibilityRole") as? String == NSAccessibility.Role.button.rawValue }
+                .map { ((get($0, "accessibilityLabel") as? String) ?? "", $0 as NSObject) }
+            if found.count >= 3 || Date() > end { return found }
+        }
     }
     for editor in [false, true] {
         state.screens.show(editor: editor, on: "pane:%1")
@@ -193,14 +199,19 @@ private let worker = session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-tea
     func assist(_ on: Bool) { _ = NSApplication.shared.perform(assistive, with: on, with: "AXEnhancedUserInterface") }
     assist(true)
     defer { assist(false); window.contentView = nil; window.orderOut(nil) }
-    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
     func get(_ o: NSObject, _ name: String) -> Any? {
         let s = NSSelectorFromString(name)
         return o.responds(to: s) ? o.perform(s)?.takeUnretainedValue() : nil
     }
     func nodes(_ o: NSObject) -> [NSObject] { [o] + ((get(o, "accessibilityChildren") as? [NSObject]) ?? []).flatMap(nodes) }
-    let labels = nodes(host).filter { get($0, "accessibilityRole") as? String == NSAccessibility.Role.button.rawValue }
-        .compactMap { get($0, "accessibilityLabel") as? String }
+    // the tree comes when the run loop gets to it: the bar's 저장 is waited for, however long that takes
+    var labels: [String] = []
+    let end = Date().addingTimeInterval(testPatience)
+    repeat {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        labels = nodes(host).filter { get($0, "accessibilityRole") as? String == NSAccessibility.Role.button.rawValue }
+            .compactMap { get($0, "accessibilityLabel") as? String }
+    } while !labels.contains("저장") && Date() < end
     #expect(labels.contains("저장") && labels.contains("검색"), "the editor's bar is there: \(labels)")
     #expect(!labels.contains("터미널"), "\(labels)")
 }

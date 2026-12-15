@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 @testable import TowerCore
 @testable import TowerApp
+import TowerTestSupport
 
 /// TextKit finds the character under a point the way the monospaced line draws it; past the end is nil.
 @MainActor @Test func aPointMapsToTheCharacterUnderIt() {
@@ -139,7 +140,8 @@ import Testing
     s.accept(Loaded(workspace: dir, result: .diff(WorkspaceDiff(toplevel: dir, base: .none, committed: nil,
                                                                  uncommitted: DiffSection(files: [], untracked: []))), candidates: []))
     func settle(_ done: () -> Bool) async {
-        for _ in 0..<200 where !done() { try? await Task.sleep(for: .milliseconds(10)) }
+        let end = Date().addingTimeInterval(testPatience)
+        while !done(), Date() < end { try? await Task.sleep(for: .milliseconds(10)) }
     }
     let line3 = CodeLocation(path: "Main.kt", line: 3)
     s.commandClick(line3, name: ["User"])  // from the diff

@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import TowerApp
+import TowerTestSupport
 
 @MainActor @Test func theTerminalsChildRunsOutsideTmuxAsXterm() {
     let env = AttachSession.environment(["TMUX": "/x,1,0", "TMUX_PANE": "%1", "TERM": "dumb", "HOME": "/h"])
@@ -68,7 +69,7 @@ func theTerminalDrawsInD2CodingAtTheSizeItIsGiven() {
 
 /// ⌘← and ⌘→ pressed with the keyboard in the terminal: the terminal takes the key and its program reads Ctrl-A or
 /// Ctrl-E. With the keyboard elsewhere in the window the key is not the terminal's, and the program reads nothing.
-@MainActor @Test func theTerminalTakesCommandLeftAndRightAndItsProgramReadsTheLinesStartAndEnd() throws {
+@MainActor @Test func theTerminalTakesCommandLeftAndRightAndItsProgramReadsTheLinesStartAndEnd() async throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: "tower-keys-\(UUID().uuidString)").path
     try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: dir) }
@@ -81,22 +82,23 @@ func theTerminalDrawsInD2CodingAtTheSizeItIsGiven() {
     terminal.startProcess(executable: "/bin/sh", args: ["-c", "stty raw -echo; : > ready; exec cat > read"], currentDirectory: dir)
     defer { terminal.terminate() }
     func read() -> [UInt8] { FileManager.default.contents(atPath: dir + "/read").map(Array.init) ?? [] }
-    func wait(_ what: String, _ done: () -> Bool) {
-        let end = Date().addingTimeInterval(10)
-        while !done() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    // stepping aside while it waits: the other tests' turns on the main actor go on
+    func wait(_ what: String, _ done: () -> Bool) async throws {
+        let end = Date().addingTimeInterval(testPatience)
+        while !done() && Date() < end { try await Task.sleep(for: .milliseconds(20)) }
         #expect(done(), "timed out: \(what)")
     }
     func press(_ code: UInt16, _ mods: NSEvent.ModifierFlags = .command) -> Bool {
         terminal.takesKey(in: window, pane: nil, mods: mods, code: code, key: nil)
     }
-    wait("the program reads raw") { FileManager.default.fileExists(atPath: dir + "/ready") && FileManager.default.fileExists(atPath: dir + "/read") }
+    try await wait("the program reads raw") { FileManager.default.fileExists(atPath: dir + "/ready") && FileManager.default.fileExists(atPath: dir + "/read") }
 
     #expect(window.makeFirstResponder(sidebar))
     #expect(!press(123) && !press(124), "the sidebar has the keyboard")
     #expect(window.makeFirstResponder(terminal))
     #expect(!press(123, [.command, .option]), "⌥⌘← is the task board's")
     #expect(press(123))
-    wait("Ctrl-A is read") { read() == [0x01] }
+    try await wait("Ctrl-A is read") { read() == [0x01] }
     #expect(press(124))
-    wait("Ctrl-E is read, and nothing from the keys that were not the terminal's") { read() == [0x01, 0x05] }
+    try await wait("Ctrl-E is read, and nothing from the keys that were not the terminal's") { read() == [0x01, 0x05] }
 }

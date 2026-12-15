@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import Testing
 @testable import TowerCore
+import TowerTestSupport
 
 // The attach command against a real tmux server of its own, named by a socket in a temp folder: the user's server
 // and teams are never touched. A pty stands in for the terminal view; it is made with openpty and handed to the
@@ -160,8 +161,8 @@ private final class Pty {
     }
 }
 
-private func eventually(_ what: String, timeout: TimeInterval = 8, _ done: () throws -> Bool) rethrows {
-    let end = Date().addingTimeInterval(timeout)
+private func eventually(_ what: String, _ done: () throws -> Bool) rethrows {
+    let end = Date().addingTimeInterval(testPatience)
     while Date() < end {
         if try done() { return }
         Thread.sleep(forTimeInterval: 0.05)
@@ -461,7 +462,7 @@ func theServersOfARunCutShortAreTakenDownByTheNextRun() throws {
     // a process that has ended: its pid is no one's for the moment of the test
     let ended = DispatchSemaphore(value: 0)
     let gone = try startProgram("/usr/bin/true", [], env: [:], stdin: nil, stdout: nil, stderr: nil) { _ in ended.signal() }
-    #expect(ended.wait(timeout: .now() + 30) == .success)
+    #expect(ended.wait(timeout: .now() + testPatience) == .success)
     func leftServer(_ name: String, owner: String?) throws -> Server {
         let dir = "\(root)/tower-attach-\(name)"
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -533,7 +534,7 @@ func whatAKilledTestInstanceLeftIsSweptByTheNextOne() throws {
     let root = own + "/t"
     let ended = DispatchSemaphore(value: 0)
     let gone = try startProgram("/usr/bin/true", [], env: [:], stdin: nil, stdout: nil, stderr: nil) { _ in ended.signal() }
-    #expect(ended.wait(timeout: .now() + 30) == .success)
+    #expect(ended.wait(timeout: .now() + testPatience) == .success)
     let here = "\(getpid())"
     func left(_ name: String, owner: String?, app: String?) throws -> Server {
         let dir = "\(root)/ct-test.\(name)"

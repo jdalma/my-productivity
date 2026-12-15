@@ -2,13 +2,14 @@ import Foundation
 import Testing
 @testable import TowerApp
 @testable import TowerCore
+import TowerTestSupport
 
 // The language server processes (G4 I11): started per key, their stdout framed and handed over in order, stopped with
 // their editor or the app, and reported when they end by themselves. `cat` stands in for a server: it echoes the
 // framed messages it is sent.
 
-@MainActor private func until(_ seconds: Double = 10, _ done: () -> Bool) async -> Bool {
-    let end = Date().addingTimeInterval(seconds)
+@MainActor private func until(_ done: () -> Bool) async -> Bool {
+    let end = Date().addingTimeInterval(testPatience)
     while !done() {
         if Date() > end { return false }
         try? await Task.sleep(for: .milliseconds(20))
@@ -148,21 +149,21 @@ func sourceKitLSPAnswersCompletionDefinitionAndDiagnosticsThroughTheHost() async
     defer { host.stopAll() }
 
     _ = host.send(k, rpc(1, "initialize", ["processId": NSNull(), "rootUri": URL(fileURLWithPath: real).absoluteString, "capabilities": [:]]))
-    #expect(await until(60) { answers[1] != nil })
+    #expect(await until { answers[1] != nil })
     _ = host.send(k, rpc(nil, "initialized", [:]))
     _ = host.send(k, rpc(nil, "textDocument/didOpen", ["textDocument": ["uri": mainURI, "languageId": "swift", "version": 1, "text": main]]))
-    #expect(await until(90) { !diagnostics.isEmpty }, "a diagnostic for line 3")
+    #expect(await until { !diagnostics.isEmpty }, "a diagnostic for line 3")
     #expect(diagnostics.contains { (($0["range"] as? [String: Any])?["start"] as? [String: Any])?["line"] as? Int == 2 })
 
     // after "greeter." on line 2 (0-based line 1, character 14)
     _ = host.send(k, rpc(2, "textDocument/completion", ["textDocument": ["uri": mainURI], "position": ["line": 1, "character": 14]]))
-    #expect(await until(60) { answers[2] != nil })
+    #expect(await until { answers[2] != nil })
     let items = ((answers[2] as? [String: Any])?["items"] as? [[String: Any]]) ?? (answers[2] as? [[String: Any]]) ?? []
     #expect(items.contains { ($0["label"] as? String)?.hasPrefix("greet") == true })
 
     // Greeter on line 1 → Greeter.swift
     _ = host.send(k, rpc(3, "textDocument/definition", ["textDocument": ["uri": mainURI], "position": ["line": 0, "character": 16]]))
-    #expect(await until(60) { answers[3] != nil })
+    #expect(await until { answers[3] != nil })
     let target = (answers[3] as? [[String: Any]])?.first ?? (answers[3] as? [String: Any]) ?? [:]
     #expect(((target["uri"] ?? target["targetUri"]) as? String)?.hasSuffix("/Greeter.swift") == true)
 }

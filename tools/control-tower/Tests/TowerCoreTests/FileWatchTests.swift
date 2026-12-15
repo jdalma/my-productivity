@@ -2,6 +2,7 @@ import CoreServices
 import Foundation
 import Testing
 @testable import TowerCore
+import TowerTestSupport
 
 // MARK: - batching and judging, without FSEvents
 
@@ -105,9 +106,9 @@ private final class Batches: @unchecked Sendable {
     var changed: Set<String> { lock.withLock { all.reduce(into: []) { $0.formUnion($1.changed) } } }
     var deleted: Set<String> { lock.withLock { all.reduce(into: []) { $0.formUnion($1.deleted) } } }
 
-    /// Waits up to `seconds` for `done`.
-    func wait(_ seconds: Double = 5, until done: () -> Bool) async -> Bool {
-        let end = Date().addingTimeInterval(seconds)
+    /// Waits for `done`, up to `testPatience`.
+    func wait(until done: () -> Bool) async -> Bool {
+        let end = Date().addingTimeInterval(testPatience)
         while Date() < end {
             if done() { return true }
             try? await Task.sleep(for: .milliseconds(20))

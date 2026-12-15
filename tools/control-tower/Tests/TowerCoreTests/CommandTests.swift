@@ -184,7 +184,7 @@ struct EveryGCDWorkerBlocked {
     let script = #"r=; for n in 0 1 2; do if [ /dev/fd/$n -ef /dev/null ]; then r="$r y"; else r="$r n"; fi; done; printf %s "$r" > "$1""#
     let done = DispatchSemaphore(value: 0)
     _ = try startProgram("/bin/sh", ["-c", script, "sh", file], env: [:], stdin: nil, stdout: nil, stderr: nil) { _ in done.signal() }
-    #expect(done.wait(timeout: .now() + 30) == .success)
+    #expect(done.wait(timeout: .now() + testPatience) == .success)
     #expect(try String(contentsOfFile: file, encoding: .utf8) == " y y y")
     // a command with no input: its input alone is /dev/null, its output and errors are the caller's
     let r = try runCommand(["/bin/sh", "-c", "for n in 0 1 2; do [ /dev/fd/$n -ef /dev/null ] && echo $n; done"], timeout: 10)

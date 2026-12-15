@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import TowerApp
 @testable import TowerCore
+import TowerTestSupport
 
 // The board's editor and its language servers (G4 I11 with I5, plan K12: a root no longer shown has no server):
 // another worktree, the window closing and the page's process ending each stop the editor's servers. `cat` stands in
@@ -94,7 +95,7 @@ import Testing
 }
 
 @MainActor private func until(_ done: () -> Bool) async throws {
-    let deadline = Date().addingTimeInterval(5)
+    let deadline = Date().addingTimeInterval(testPatience)
     while !done(), Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
     #expect(done())
 }

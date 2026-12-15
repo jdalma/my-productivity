@@ -2,6 +2,7 @@ import Foundation
 import Testing
 import TowerCore
 @testable import TowerApp
+import TowerTestSupport
 
 // A task board text's file:line places as links (G4 I12): over the characters written, code spans included, and
 // only where the place resolves.
@@ -44,8 +45,8 @@ import TowerCore
 
     let lists = FileLists()
     #expect(lists.filesIfRead(dir) == nil)  // not read yet: no wait here
-    // 60 s: early in the whole run the read waits for threads the other tests hold (IdeStateTests `until`)
-    let deadline = Date().addingTimeInterval(60)
+    // early in the whole run the read waits for threads the other tests hold (IdeStateTests `until`)
+    let deadline = Date().addingTimeInterval(testPatience)
     while lists.foldersRead == 0, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
     #expect(lists.foldersRead == 1)
     #expect(lists.filesIfRead(dir) == ["shapes.swift"])

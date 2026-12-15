@@ -4,6 +4,7 @@ import SwiftUI
 import Testing
 import TowerCore
 @testable import TowerApp
+import TowerTestSupport
 
 // The task board in the sidebar and its wording (T70). The data and its groups are TowerCore's TaskBoardTests.
 
@@ -363,7 +364,7 @@ private struct NavigationReader: View {
         defer { w.contentView = nil }
         func fields(_ v: NSView) -> [NSTextField] { (v as? NSTextField).map { [$0] } ?? v.subviews.flatMap(fields) }
         // laid out and published when the run loop gets to it: later under a loaded run (T130)
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(testPatience)
         while fields(w.contentView!).isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
         let field = try #require(fields(w.contentView!).first)
         #expect(w.makeFirstResponder(field))

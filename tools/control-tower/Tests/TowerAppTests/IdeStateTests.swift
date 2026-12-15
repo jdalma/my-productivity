@@ -3,6 +3,7 @@ import SwiftUI
 import Testing
 import TowerCore
 @testable import TowerApp
+import TowerTestSupport
 
 // The board's IDE area marks the files a worker wrote lately (G4 I14 W3, T35): not the app's own saves.
 // A task board link in the board window's editor (G4 I12, D#17): opened read-only at its line once the window shows
@@ -22,11 +23,11 @@ private func page() throws -> URL {
     return URL(fileURLWithPath: dir)
 }
 
-/// Polls until `done`, for up to 60 s: early in the whole run over a thousand tests share the main actor and the
-/// threads, and work that takes a second alone took 20 s there. The bound only matters when the test fails.
+/// Polls until `done`, for up to `testPatience`: early in the whole run over a thousand tests share the main actor
+/// and the threads, and work that takes a second alone took 20 s there. The bound only matters when the test fails.
 @MainActor
 private func until(_ done: () -> Bool) async throws {
-    let deadline = Date().addingTimeInterval(60)
+    let deadline = Date().addingTimeInterval(testPatience)
     while !done(), Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
 }
 

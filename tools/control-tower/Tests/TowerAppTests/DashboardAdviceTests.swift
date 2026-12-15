@@ -4,6 +4,7 @@ import SwiftUI
 import Testing
 import TowerCore
 @testable import TowerApp
+import TowerTestSupport
 
 // The dashboard's analysis and advice (T201). The run is always a stand-in: no test starts `claude`.
 
@@ -189,7 +190,7 @@ private final class Gate: Sendable {
 /// Lets the main run loop turn until `done`, and says whether it came. The deadline only ends a wait whose answer is
 /// wrong: a right answer never depends on it, however long other tests hold the main actor.
 @MainActor private func until(_ done: () -> Bool) async -> Bool {
-    let end = Date().addingTimeInterval(60)
+    let end = Date().addingTimeInterval(testPatience)
     while !done(), Date() < end { try? await Task.sleep(for: .milliseconds(5)) }
     return done()
 }

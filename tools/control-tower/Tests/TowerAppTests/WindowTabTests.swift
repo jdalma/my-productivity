@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import TowerApp
+import TowerTestSupport
 
 // The task board and diff windows join the open window of their kind as a tab, whichever window is main, without
 // leaving it to AppKit's own tabbing.
@@ -106,9 +107,8 @@ import Testing
         return (w, probe, titles)
     }
     // the probe joins its group and reads the tabs a hop later, on the main queue: the test steps aside for it
-    // it goes on as soon as the condition holds; the limit is only for a run that never gets there
     func eventually(_ what: String, _ done: () -> Bool) async throws {
-        let end = ContinuousClock.now + .seconds(60)
+        let end = ContinuousClock.now + .seconds(testPatience)
         while !done() && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
         #expect(done(), "timed out: \(what)")
     }

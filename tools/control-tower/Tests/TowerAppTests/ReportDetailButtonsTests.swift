@@ -3,6 +3,7 @@ import os
 import Testing
 @testable import TowerApp
 @testable import TowerCore
+import TowerTestSupport
 
 // The detail's conversion runs (T66): a second press while one goes runs nothing, and a failure is kept to show.
 
@@ -13,7 +14,7 @@ private func landing() throws -> TaskBoardLanding {
     return try decoder.decode(TaskBoardLanding.self, from: Data(json.utf8))
 }
 
-@MainActor @Test(.timeLimit(.minutes(3))) func aSecondPressWhileARunGoesRunsNothing() async throws {
+@MainActor @Test(.timeLimit(.minutes(testPatienceMinutes))) func aSecondPressWhileARunGoesRunsNothing() async throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: "tower-detail-\(UUID().uuidString)").path
     let format = dir + "/home/.claude/skills/into/formats/design-doc.md"
     try FileManager.default.createDirectory(atPath: (format as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
@@ -23,12 +24,12 @@ private func landing() throws -> TaskBoardLanding {
     let gate = DispatchSemaphore(value: 0)
     let runs = ReportDetails(run: { _ in
         calls.withLock { $0 += 1 }
-        _ = gate.wait(timeout: .now() + 60)  // a second run that should not have started fails the test, not hangs it
+        _ = gate.wait(timeout: .now() + testPatience)  // a second run that should not have started fails the test, not hangs it
         return .failure(UsageAdviceFailure(reason: "limit"))
     }, base: dir + "/teams", home: dir + "/home")
     let l = try landing()
     async let first: Void = runs.convert(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
-    let deadline = Date().addingTimeInterval(60)
+    let deadline = Date().addingTimeInterval(testPatience)
     while runs.running.isEmpty, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }  // the first run holds the key
     #expect(!runs.running.isEmpty)
     await runs.convert(team: "t", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
@@ -47,20 +48,18 @@ private func landing() throws -> TaskBoardLanding {
     let calls = OSAllocatedUnfairLock(initialState: 0)
     // both runs hold until both are going: one team's run does not keep the other's from starting
     let gate = DispatchSemaphore(value: 0)
-    // How long a run holds and the test waits for both to be going. Under a loaded run the second press waits its
+    // Both the run's hold and the test's wait last `testPatience`. Under a loaded run the second press waits its
     // turn on the main actor and both runs wait for threads the other tests hold (IdeStateTests `until`): with 60 s
-    // the first run let go before the second had started, and one run was going, not two. The wait ends as soon as
-    // both go; the limit is only for a run that never gets there.
-    let patience: TimeInterval = 600
+    // the first run let go before the second had started, and one run was going, not two.
     let runs = ReportDetails(run: { _ in
         calls.withLock { $0 += 1 }
-        _ = gate.wait(timeout: .now() + patience)
+        _ = gate.wait(timeout: .now() + testPatience)
         return .success("긴 글")
     }, base: dir + "/teams", home: dir + "/home")
     let l = try landing()
     async let a: Void = runs.convert(team: "a", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
     async let b: Void = runs.convert(team: "b", landing: l, ticketPath: nil, reviewReport: nil, level: .full)
-    let deadline = Date().addingTimeInterval(patience)
+    let deadline = Date().addingTimeInterval(testPatience)
     while runs.running.count < 2 || calls.withLock({ $0 }) < 2, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
     #expect(runs.running.count == 2)
     gate.signal()

@@ -1,6 +1,7 @@
 import AppKit
 import Testing
 @testable import TowerApp
+import TowerTestSupport
 
 /// Windows here are never shown: only their collection behavior is read.
 @MainActor private func window(_ behavior: NSWindow.CollectionBehavior = []) -> NSWindow {
@@ -94,9 +95,8 @@ private let fullScreenBits: NSWindow.CollectionBehavior = [.fullScreenPrimary, .
     // the user leaves full screen and keeps the window: next time it opens as a window
     reopened.shown = true
     post(NSWindow.didExitFullScreenNotification, reopened)
-    // The check runs `settle` later, on the main actor: under a loaded run its turn came more than 10 s later, and
-    // the wish was still there. The wait ends as soon as the check has run; the limit is only for one that never does.
-    let deadline = Date().addingTimeInterval(600)
+    // the check runs `settle` later, on the main actor: under a loaded run its turn came more than 10 s later
+    let deadline = Date().addingTimeInterval(testPatience)
     while defaults.bool(forKey: FullScreenCapable.fullScreenKey), Date() < deadline {
         try await Task.sleep(for: .milliseconds(20))
     }

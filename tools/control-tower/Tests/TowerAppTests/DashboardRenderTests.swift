@@ -282,15 +282,20 @@ private struct ShotCase {
     var file: String { "\(name)-\(dark ? "dark" : "light")-w\(Int(width))-s\(String(format: "%.1f", scale)).png" }
 }
 
+/// With CT_DASHBOARD_SHOTS every combination of brightness, width and scale is drawn and written for a person to look
+/// at; a plain run draws the named cases only, which hold each brightness, width (400, 840, 1560) and scale (0.8, 1.0,
+/// 2.0) at least once.
+private let shotsDir = ProcessInfo.processInfo.environment["CT_DASHBOARD_SHOTS"].map { URL(fileURLWithPath: $0) }
+
 private let cases: [ShotCase] = {
     var all: [ShotCase] = []
-    for dark in [false, true] {
+    for dark in [false, true] where shotsDir != nil {
         for width in [400.0, 840, 1560] {
             for scale in [0.8, 1.0, 2.0] { all.append(ShotCase(name: "normal", report: DashboardSamples.week, width: width, scale: scale, dark: dark)) }
         }
     }
     return all + [
-        ShotCase(name: "today", report: DashboardSamples.todayReport, width: 840, scale: 1, dark: true),
+        ShotCase(name: "today", report: DashboardSamples.todayReport, width: 400, scale: 0.8, dark: true),
         ShotCase(name: "month", report: DashboardSamples.month, width: 1560, scale: 2, dark: false),
         ShotCase(name: "none", report: DashboardSamples.none, width: 840, scale: 1, dark: true),
         ShotCase(name: "reading", report: DashboardSamples.reading, width: 840, scale: 1, dark: false),
@@ -302,7 +307,7 @@ private let cases: [ShotCase] = {
 }()
 
 @MainActor @Test func everyDashboardCaseDrawsSomething() async throws {
-    let dir = ProcessInfo.processInfo.environment["CT_DASHBOARD_SHOTS"].map { URL(fileURLWithPath: $0) }
+    let dir = shotsDir
     if let dir { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
     for c in cases {
         let shot = Shot(c.report, month: c.month, width: c.width, height: c.width < 600 ? 3400 : c.scale >= 2 ? 2800 : 1800, scale: c.scale, dark: c.dark)
@@ -335,13 +340,14 @@ private func changedBox(_ before: NSBitmapImageRep, _ after: NSBitmapImageRep) -
 }
 
 /// A bar's text under the pointer is drawn whole: the highest bar and both end bars of each period, at 2.0 and in a
-/// narrow window too (T200). With CT_DASHBOARD_SHOTS each is written as hover-….png.
+/// narrow window too (T200). A plain run draws the size that is both; with CT_DASHBOARD_SHOTS every size is drawn and
+/// each is written as hover-….png.
 @MainActor @Test func aHoveredBarsTextIsDrawnWhole() async throws {
-    let dir = ProcessInfo.processInfo.environment["CT_DASHBOARD_SHOTS"].map { URL(fileURLWithPath: $0) }
+    let dir = shotsDir
     if let dir { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
     let reports = [("today", DashboardSamples.todayReport), ("week", DashboardSamples.week), ("month", DashboardSamples.month)]
     for (name, report) in reports {
-        for (width, scale) in [(840.0, 1.0), (840, 2), (400, 1), (400, 2)] {
+        for (width, scale) in dir == nil ? [(400.0, 2.0)] : [(840.0, 1.0), (840, 2), (400, 1), (400, 2)] {
             let shot = Shot(report, month: nil, width: width, height: 700, scale: scale, dark: false)
             defer { shot.close() }
             try await shot.settle()

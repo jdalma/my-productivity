@@ -152,12 +152,17 @@ private func repo(_ files: [String: String], tracked: Set<String>) throws -> Str
 
     let started = Date()
     let r = try #require(searchText("same words", in: dir, limit: 20))
+    let limited = Date().timeIntervalSince(started)
     #expect(r.hits.count == 20 && r.more)
     #expect(r.hits.allSatisfy { $0.text == String(line.dropLast()) })
-    #expect(Date().timeIntervalSince(started) < 5, "git ended at the closed output, not at the last file")
 
+    let again = Date()
     let all = try #require(searchText("same words", in: dir, limit: 300_000))
+    let whole = Date().timeIntervalSince(again)
     #expect(all.hits.count == 200_000 && !all.more)
+    // against the whole search on the same machine, not a clock bound a slow runner misses: a quarter of it when git
+    // ends at the closed output, about 0.7 of it when the output is read to the last file
+    #expect(limited < whole / 2, "git ended at the closed output, not at the last file: \(limited) s against \(whole) s")
 }
 
 // MARK: - Quick open

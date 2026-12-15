@@ -283,7 +283,8 @@ private struct ShotCase {
 }
 
 /// With CT_DASHBOARD_SHOTS every combination of brightness, width and scale is drawn and written for a person to look
-/// at; a plain run draws the named cases only, which hold each of those at least once.
+/// at; a plain run draws the named cases only, which hold each brightness, width (400, 840, 1560) and scale (0.8, 1.0,
+/// 2.0) at least once.
 private let shotsDir = ProcessInfo.processInfo.environment["CT_DASHBOARD_SHOTS"].map { URL(fileURLWithPath: $0) }
 
 private let cases: [ShotCase] = {
@@ -294,7 +295,7 @@ private let cases: [ShotCase] = {
         }
     }
     return all + [
-        ShotCase(name: "today", report: DashboardSamples.todayReport, width: 840, scale: 1, dark: true),
+        ShotCase(name: "today", report: DashboardSamples.todayReport, width: 400, scale: 0.8, dark: true),
         ShotCase(name: "month", report: DashboardSamples.month, width: 1560, scale: 2, dark: false),
         ShotCase(name: "none", report: DashboardSamples.none, width: 840, scale: 1, dark: true),
         ShotCase(name: "reading", report: DashboardSamples.reading, width: 840, scale: 1, dark: false),

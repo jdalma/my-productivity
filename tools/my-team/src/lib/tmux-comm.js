@@ -390,8 +390,8 @@ async function paneOwnedBy(paneId, owner) {
  * Send a short tmux trigger to a worker pane, only while the pane is still `owner`'s
  * ({session, worker}, see paneOwnedBy). Message MUST be < 200 chars. Never throws. Returns {sent}; when the
  * ownership check refused it, also `refused` (the reason). An unanswered prompt or a busy pane is
- * `sent: false` without `refused`: the recipient's next poll picks the message up. `recipient` ({role, long_lived}
- * from the manifest) lets a role-worker idle past the prompt cache wake in a new conversation instead (fresh-wake.js);
+ * `sent: false` without `refused`: the recipient's next poll picks the message up. `recipient` (wakeTarget of its
+ * manifest entry) lets a role-worker idle past the prompt cache wake in a new conversation instead (fresh-wake.js);
  * then the result also carries `wake`.
  */
 export async function sendTmuxTrigger(paneId, triggerType, payload, owner, recipient = null) {
@@ -468,7 +468,7 @@ function newMessageId() {
  * the recipient team's tmux session (manifest session_name): the trigger is
  * typed only while toPaneId is still the recipient's pane there. The returned
  * message carries `trigger` ({sent, refused?, wake?}); a caller that logs the send logs
- * a refusal after it, with logRefusedTrigger, and a wake with logWake. `recipient` ({role, long_lived} of the
+ * a refusal after it, with logRefusedTrigger, and a wake with logWake. `recipient` (wakeTarget of the
  * recipient's manifest entry) goes to sendTmuxTrigger.
  */
 export async function queueDirectMessage(

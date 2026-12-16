@@ -5,11 +5,11 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { IDLE_LIMIT_MS, decideWake, paneInputSinceLand, readPaneSession, readTranscript, wakeRecipient } from '../../src/lib/fresh-wake.js';
+import { IDLE_LIMIT_MS, decideWake, lockPane, paneInputSinceLand, readPaneSession, readTranscript, wakeRecipient, wakeTarget } from '../../src/lib/fresh-wake.js';
 
 function withDir(fn) {
     const dir = mkdtempSync(join(tmpdir(), 'my-team-fresh-wake-'));
@@ -52,6 +52,14 @@ test('readPaneSession is null for a missing directory, broken JSON or a missing 
     });
 });
 
+test('readPaneSession ignores the file of a process that is gone', () => {
+    withDir((dir) => {
+        writeFileSync(join(dir, '1.json'), sessionFile({ pid: 2 ** 22 + 7, sessionId: 'dead', updatedAt: 9 }));
+        writeFileSync(join(dir, '2.json'), sessionFile({ pid: process.pid, sessionId: 'live', updatedAt: 1 }));
+        assert.equal(readPaneSession('%12', dir).sessionId, 'live');
+    });
+});
+
 test('readTranscript reads the file under the cwd folder, else under any folder, else null', () => {
     withDir((dir) => {
         const session = { sessionId: 's-1', cwd: '/w/my.repo' };
@@ -77,6 +85,12 @@ test('paneInputSinceLand: a person typing after the last board-land counts, typi
     assert.equal(paneInputSinceLand([BOOT, land, user('finding 2건 처리해')].join('\n')), true);
 });
 
+test('paneInputSinceLand: a tool call that only names board-land is not a land', () => {
+    const grep = line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'grep -rn board-land src' } }] } });
+    const read = line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/x/docs/board-land.md' } }] } });
+    assert.equal(paneInputSinceLand([BOOT, user('T13 먼저, T12는 보류'), grep, result, read, result].join('\n')), true);
+});
+
 test('paneInputSinceLand: with no board-land, any typing in the conversation counts', () => {
     assert.equal(paneInputSinceLand([BOOT, tool, result, user('T120 시작해')].join('\n')), true);
 });
@@ -100,7 +114,8 @@ test('paneInputSinceLand: the first line, triggers, harness lines, sidechains an
 test('decideWake: only a role-worker that is not long_lived and idle past the limit is a candidate', () => {
     const now = 10 * IDLE_LIMIT_MS;
     const idle = (ms) => ({ sessionId: 's', cwd: '/w', status: 'idle', statusUpdatedAt: now - ms });
-    const worker = { role: 'worker', long_lived: false };
+    const worker = { role: 'worker', long_lived: false, resume: 'R' };
+    assert.deepEqual(decideWake({ role: 'worker', long_lived: false, resume: null }, idle(2 * IDLE_LIMIT_MS), now), { result: 'trigger' });
     assert.deepEqual(decideWake(null, idle(2 * IDLE_LIMIT_MS), now), { result: 'trigger' });
     assert.deepEqual(decideWake({ role: 'orchestrator', long_lived: false }, idle(2 * IDLE_LIMIT_MS), now), { result: 'trigger' });
     assert.deepEqual(decideWake({ role: null, long_lived: false }, idle(2 * IDLE_LIMIT_MS), now), { result: 'trigger' });
@@ -113,14 +128,21 @@ test('decideWake: only a role-worker that is not long_lived and idle past the li
 
 // ── wakeRecipient: what is typed into the pane, with the pane, files and clock faked ──
 
-function fake({ sessions, transcript = [BOOT, land].join('\n'), sendOk = true }) {
+function fake({ sessions, transcript = [BOOT, land].join('\n'), sendOk = () => true, locked = false }) {
     const typed = [];
     let i = 0;
+    const lock = { held: false, released: false };
     return {
         typed,
+        lock,
         deps: {
             paneId: '%12',
-            send: async (text) => { typed.push(text); return sendOk; },
+            send: async (text) => { typed.push(text); return sendOk(text); },
+            lock: () => {
+                if (locked) return null;
+                lock.held = true;
+                return () => { lock.released = true; };
+            },
             // each read returns the next session in the list, then keeps the last
             readSession: () => sessions[Math.min(i++, sessions.length - 1)],
             readTranscript: () => transcript,
@@ -131,19 +153,21 @@ function fake({ sessions, transcript = [BOOT, land].join('\n'), sendOk = true })
     };
 }
 
-const WORKER = { role: 'worker', long_lived: false };
+const RESUME = 'Team is live again in a new conversation. Follow /x/AGENTS.md …';
+const WORKER = { role: 'worker', long_lived: false, resume: RESUME };
 const idleSince = (ms, id = 's-old') => ({ sessionId: id, cwd: '/w', status: 'idle', statusUpdatedAt: 10 * IDLE_LIMIT_MS - ms });
 
-test('wakeRecipient: idle past the limit with no typing since the land → /clear, then the resume skill once the session id changes', async () => {
+test('wakeRecipient: idle past the limit with no typing since the land → /clear, then the resume line once the session id changes', async () => {
     const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS), idleSince(2 * IDLE_LIMIT_MS), idleSince(2 * IDLE_LIMIT_MS), idleSince(0, 's-new')] });
     const r = await wakeRecipient('new-message:pm', WORKER, f.deps);
-    assert.deepEqual(f.typed, ['/clear', '/workflow:my-team-resume']);
+    assert.deepEqual(f.typed, ['/clear', RESUME]);
     assert.deepEqual(r, { sent: true, wake: { result: 'fresh' } });
+    assert.deepEqual(f.lock, { held: true, released: true });
 });
 
 test('wakeRecipient: a recipient that is not a candidate gets the plain trigger and no wake', async () => {
     const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS)] });
-    assert.deepEqual(await wakeRecipient('new-message:pm', { role: 'worker', long_lived: true }, f.deps), { sent: true });
+    assert.deepEqual(await wakeRecipient('new-message:pm', { ...WORKER, long_lived: true }, f.deps), { sent: true });
     assert.deepEqual(f.typed, ['new-message:pm']);
 });
 
@@ -177,9 +201,58 @@ test('wakeRecipient: the worker turned busy before /clear → plain trigger, no 
     assert.deepEqual(f.typed, ['new-message:pm']);
 });
 
-test('wakeRecipient: the session id never changes after /clear → plain trigger, failed', async () => {
-    const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS)] });
+test('wakeRecipient: once /clear was typed, every way out types the resume line, never the trigger', async () => {
+    const unchanged = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS)] });
+    const r1 = await wakeRecipient('new-message:pm', WORKER, unchanged.deps);
+    assert.deepEqual(unchanged.typed, ['/clear', RESUME]);
+    assert.deepEqual(r1, { sent: true, wake: { result: 'failed', reason: 'its session id did not change within 1s of /clear' } });
+
+    const clearNotTyped = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS)], sendOk: (text) => text !== '/clear' });
+    const r2 = await wakeRecipient('new-message:pm', WORKER, clearNotTyped.deps);
+    assert.deepEqual(clearNotTyped.typed, ['/clear', RESUME]);
+    assert.deepEqual(r2.wake, { result: 'failed', reason: '/clear was not typed' });
+
+    const lateButCleared = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS), idleSince(2 * IDLE_LIMIT_MS), idleSince(0, 's-new')], sendOk: (text) => text !== '/clear' });
+    assert.deepEqual((await wakeRecipient('new-message:pm', WORKER, lateButCleared.deps)).wake, { result: 'fresh' });
+    assert.deepEqual(lateButCleared.typed, ['/clear', RESUME]);
+});
+
+test('wakeRecipient: the resume line not typed → failed, so the timeline does not say it woke', async () => {
+    const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS), idleSince(2 * IDLE_LIMIT_MS), idleSince(0, 's-new')], sendOk: (text) => text !== RESUME });
     const r = await wakeRecipient('new-message:pm', WORKER, f.deps);
-    assert.deepEqual(f.typed, ['/clear', 'new-message:pm']);
-    assert.equal(r.wake.result, 'failed');
+    assert.deepEqual(r, { sent: false, wake: { result: 'failed', reason: 'the resume line was not typed' } });
+    assert.equal(f.lock.released, true);
+});
+
+test('wakeRecipient: another sender is waking the pane → nothing typed, the message waits for that wake', async () => {
+    const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS)], locked: true });
+    const r = await wakeRecipient('new-message:pm', WORKER, f.deps);
+    assert.deepEqual(f.typed, []);
+    assert.deepEqual(r, { sent: false, wake: { result: 'skipped', reason: 'another message is waking it now' } });
+});
+
+test('lockPane: one holder per pane, released on release, and a lock older than a minute is taken over', () => {
+    withDir((dir) => {
+        const release = lockPane('%12', dir);
+        assert.equal(typeof release, 'function');
+        assert.equal(lockPane('%12', dir), null, 'a second sender does not get the pane');
+        assert.equal(typeof lockPane('%13', dir), 'function', 'another pane is free');
+        release();
+        assert.equal(existsSync(join(dir, '%12')), false);
+        const again = lockPane('%12', dir);
+        const old = (Date.now() - 2 * 60_000) / 1000;
+        utimesSync(join(dir, '%12'), old, old);
+        assert.equal(typeof lockPane('%12', dir), 'function', 'a crashed sender\'s lock does not block the pane forever');
+        again();
+    });
+});
+
+test('wakeTarget: role, long_lived and the restart line of the entry; no resume line without an overlay', () => {
+    const t = wakeTarget({ name: 'dev', role: 'worker', overlay_path: '/s/workers/dev/AGENTS.md' }, { store: 'sqlite' });
+    assert.equal(t.role, 'worker');
+    assert.equal(t.long_lived, false);
+    assert.match(t.resume, /^Team is live again in a new conversation\. Follow \/s\/workers\/dev\/AGENTS\.md.*board-status.*mailbox-list/);
+    assert.doesNotMatch(wakeTarget({ role: 'worker', overlay_path: '/a' }, undefined).resume, /board-status/);
+    assert.equal(wakeTarget({ role: 'worker' }, null).resume, null);
+    assert.equal(wakeTarget(undefined, null), null);
 });

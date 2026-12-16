@@ -12,6 +12,7 @@ import { dirname, join } from 'node:path';
 
 import { loadManifest, manifestPathForTeam, rosterOf } from '../commands/_manifest.js';
 import { appendEvent } from '../lib/events.js';
+import { wakeTarget } from '../lib/fresh-wake.js';
 import { getDocsDir } from '../lib/state-root.js';
 import { listPanes, liveness } from '../lib/team-liveness.js';
 import { validateTeamName } from '../lib/team-name.js';
@@ -82,7 +83,7 @@ export function boardFor({ store, roster, manifest, actor }) {
                 const pane = entry?.pane_id;
                 try {
                     const sent = await queueDirectMessage(manifest.team_name, actor, name, 'board', `${ref} ${action}`, pane, dirname(root),
-                        null, null, manifest.session_name, {}, entry ? { role: entry.role ?? null, long_lived: entry.long_lived === true } : null);
+                        null, null, manifest.session_name, {}, wakeTarget(entry, manifest.board));
                     if (sent.trigger?.refused) {
                         warnings.push(`notice to ${name} not typed into its pane (${sent.trigger.refused}); it waits in the mailbox`);
                         await logRefusedTrigger(root, { team: manifest.team_name, from: actor, to: name, pane, reason: sent.trigger.refused });

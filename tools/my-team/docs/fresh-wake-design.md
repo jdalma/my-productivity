@@ -55,7 +55,8 @@ board에 남지 않는 맥락은 사용자가 작업 워커 pane에 직접 입�
 | 장치 위치 | `queueDirectMessage`의 trigger 단계 | board와 직접 메시지를 함께 덮는다 |
 | 쉰 시간 판단 | `~/.claude/sessions/<pid>.json`의 `tmux`, `status`, `statusUpdatedAt` | harness가 기록해 정확하다. 워커 `status.json`은 모델이 갱신을 빼먹는다 |
 | 판단 불가 시 | 기존 trigger + events 기록 | 장치가 오작동해도 메시지는 처리된다 |
-| 새 context 만드는 법 | 같은 pane에 `/clear` → `/workflow:my-team-resume` | 워커 이름, worktree, board 담당자, mailbox가 그대로이고 PM 개입이 없다 |
+| 새 context 만드는 법 | 같은 pane에 `/clear` → 재개 줄. 재개 줄은 팀 재기동이 새 conversation의 워커에게 주는 줄(`src/lib/startup-notice.js`의 `recoverNotice`)이다: AGENTS.md를 따르고, board가 있으면 `board-status`, 그다음 `mailbox-list` | 워커 이름, worktree, board 담당자, mailbox가 그대로이고 PM 개입이 없다. `/my-team-resume` 스킬은 board를 읽지 않아 쓰지 않는다 |
+| 동시에 깨우기 | pane별 잠금(임시 디렉토리의 `mkdir`). 잠금을 못 잡은 보낸 쪽은 아무것도 입력하지 않는다. 1분 넘은 잠금은 넘겨받는다 | 두 보낸 쪽이 모두 `/clear`를 치는 것을 막는다. 잠금을 잡은 쪽의 재개 줄이 `mailbox-list`를 돌려 나중 메시지도 처리한다 |
 | `/clear` 완료 확인 | sessions 파일의 `sessionId`가 바뀌었는지 | 2026-12-16 Claude Code 2.1.348에서 `/clear` 뒤 `sessionId`가 바뀌는 것을 확인했다. 화면 파싱보다 확실하다 |
 | pane 입력 보호 | 마지막 `board-land` 이후 사람이 pane에 입력한 메시지가 transcript에 있으면 fresh-wake하지 않는다. land 기록이 없으면 conversation 전체를 본다 | board에 없는 맥락을 지우지 않는다 |
 | pane 입력 기록 규칙 | 작업 워커는 pane에서 받은 task 관련 지시와 결정을 `board-note`(id: task)로 남긴 뒤 행동한다 | 제외 조건이 놓치는 경우와, 다음 land 뒤의 이어받기를 board로 모은다 |
@@ -73,13 +74,14 @@ queueDirectMessage
      busy, 또는 idle 1시간 미만 → 기존 trigger
      transcript에 마지막 board-land 이후 pane 입력 있음 (또는 transcript 못 읽음) → 기존 trigger + fresh-wake(skipped)
      그 외 → fresh-wake
+        pane 잠금을 못 잡음 → 아무것도 입력하지 않음 + fresh-wake(skipped)
         입력 직전 세션 재조회: busy가 됐으면 기존 trigger
-        /clear 입력 → sessionId가 바뀔 때까지 대기
-          바뀌지 않음 → 기존 trigger + fresh-wake(failed)
-          바뀜 → /workflow:my-team-resume 입력 + fresh-wake(fresh)
+        /clear 입력 → sessionId가 바뀔 때까지 최대 10초 대기 → 재개 줄 입력 (어느 경우든)
+          바뀜, 재개 줄 입력됨 → fresh-wake(fresh)
+          안 바뀜, /clear 입력 실패, 재개 줄 입력 실패 → fresh-wake(failed)
 ```
 
-새로 깬 워커는 `/my-team-resume` 절차대로 AGENTS.md를 다시 읽고 `mailbox-list`로 밀린 메시지를 처리한다. 진행 중인 task는 board의 task, landing 보고서, finding, note를 읽어 이어간다.
+새로 깬 워커는 재개 줄대로 AGENTS.md를 다시 읽고, board에서 자기 task를 찾고, `mailbox-list`로 밀린 메시지를 처리한다. 진행 중인 task는 board의 task, landing 보고서, finding, note를 읽어 이어간다.
 
 ### pane 입력 판정
 
@@ -94,7 +96,7 @@ transcript는 sessions 파일의 `cwd`와 `sessionId`로 찾는다: `~/.claude/p
 - `Another Claude session`
 - conversation의 첫 user 줄 (bootstrap)
 
-`board-land`는 assistant의 tool_use 입력에 `board-land`가 들어 있는 줄로 판정한다.
+land는 assistant의 `Bash` tool_use 중 명령에 `api board-land`가 들어 있는 줄로 판정한다. `board-land`라는 말만 나오는 grep, 문서 읽기는 land가 아니다. 거절된 land 호출도 land로 센다.
 
 ## 구성 요소
 
@@ -102,7 +104,7 @@ transcript는 sessions 파일의 `cwd`와 `sessionId`로 찾는다: `~/.claude/p
 |---|---|---|
 | config | 워커별 `long_lived` (boolean, 기본 false). boolean이 아니면 parser 오류. manifest의 워커 항목에 싣는다. `add-worker`는 `--long-lived`로 받는다 | `src/config/parser.js`, `src/commands/start.js`, `src/commands/add-worker.js`, `src/cli.js` |
 | 세션 조회, transcript 판정, 분기 판단 | `readPaneSession`, `paneInputSinceLand`, `decideWake` | 새 모듈 `src/lib/fresh-wake.js` |
-| fresh-wake 실행 | `/clear` 입력, `sessionId` 변경 대기, `/workflow:my-team-resume` 입력. 입력은 기존 `sendToWorker` | 같은 모듈의 `wakeRecipient` |
+| fresh-wake 실행 | pane 잠금, `/clear` 입력, `sessionId` 변경 대기, 재개 줄 입력. 입력은 기존 `sendToWorker`. 수신자 정보와 재개 줄은 `wakeTarget(manifest 항목, board)`이 만든다 | 같은 모듈의 `wakeRecipient`, `wakeTarget`, `lockPane` |
 | trigger 연결 | `queueDirectMessage`가 수신자 정보(`role`, `long_lived`)를 받아 `wakeRecipient`를 부른다. 결과는 반환값의 `trigger.wake`에 싣는다 | `src/lib/tmux-comm.js`, `src/commands/api/send-message.js`, `src/board/compose.js` |
 | events | `fresh-wake` 한 종류. `to`, `pane`, `result`(`fresh`/`failed`/`skipped`), `reason`(선택) | `src/lib/events.js`, `docs/events-format.md` |
 | 보고서 형식 | 커밋 보고서와 문서 보고서에 "이어받을 사람에게" 칸: 버린 방법, 숨은 제약, pane에서 받은 지시, 다음 단계 | `src/formats/report.md`, `src/formats/document.md` |
@@ -113,7 +115,8 @@ transcript는 sessions 파일의 `cwd`와 `sessionId`로 찾는다: `~/.claude/p
 
 - sessions 파일이 없거나(Codex 워커 등) 깨졌거나 필드가 없으면 기존 trigger를 보내고 `fresh-wake`(skipped, 사유)를 남긴다.
 - transcript를 찾지 못하거나 읽지 못하면 pane 입력이 있는 것으로 보고 fresh-wake하지 않는다.
-- `/clear` 뒤 10초 안에 `sessionId`가 바뀌지 않으면 `/workflow:my-team-resume`을 입력하지 않는다. 기존 trigger를 보내고 `fresh-wake`(failed)를 남긴다. 옛 context로 깨어나도 메시지는 처리된다.
+- `/clear`를 입력한 뒤에는 pane이 my-team을 모르는 새 conversation일 수 있어 trigger가 뜻이 없다. 그래서 `/clear` 입력이 실패했다고 나와도, 10초 안에 `sessionId`가 바뀌지 않아도 재개 줄을 입력한다. 재개 줄은 옛 conversation에서도 동작한다. 이런 경우와 재개 줄 입력이 실패한 경우는 `fresh-wake`(failed)로 남긴다.
+- sessions 파일 중 pid가 살아 있지 않은 것은 무시한다. tmux가 pane id를 다시 쓰면 죽은 세션의 파일이 같은 pane을 가리킬 수 있다.
 - pane 소유 검사(`paneOwnedBy`)가 거부하면 지금처럼 trigger를 보내지 않는다. 메시지는 mailbox에서 다음 poll을 기다린다.
 - 조회와 입력 사이에 워커가 busy가 되면 `/clear`를 보내지 않는다.
 
@@ -124,7 +127,8 @@ transcript는 sessions 파일의 `cwd`와 `sessionId`로 찾는다: `~/.claude/p
 - 세션 조회: fixture 디렉토리로 pane 매칭, 다른 pane 무시, 없음, 깨진 JSON, 필드 누락 → `null`
 - pane 입력 판정: fixture transcript로 land 뒤 입력 있음, land 뒤 trigger만 있음, land 없이 입력 있음, 첫 줄 bootstrap만 있음, 파일 없음
 - 분기 판단 표: orchestrator, role 없음, `long_lived`, 세션 `null`, busy, idle 59분, idle 61분, pane 입력 있음
-- fresh-wake 실행: 입력 함수와 세션 조회를 주입해 `/clear` → `sessionId` 변경 → `/workflow:my-team-resume` 순서, `sessionId`가 안 바뀔 때와 직전 busy일 때의 fallback
+- fresh-wake 실행: 입력 함수, 세션 조회, 잠금을 주입해 `/clear` → `sessionId` 변경 → 재개 줄 순서, `/clear` 뒤 모든 경로가 재개 줄을 입력하는지, 재개 줄 입력 실패, 잠금을 못 잡은 경우, 직전 busy
+- 잠금: 같은 pane 두 번째 요청 거절, 다른 pane 허용, 해제, 1분 넘은 잠금 넘겨받기
 - config: `long_lived` 기본값 false, boolean이 아닌 값은 오류, manifest에 실림, `add-worker --long-lived`
 - events: `fresh-wake` 줄의 필수 키와 선택 키
 - 보고서 형식과 bootstrap 문구: `doc-format` 출력에 새 칸, 작업 워커 overlay에 board-note 문장. overlay 크기 상한 테스트의 상한을 새 문장 크기만큼 올린다
@@ -140,4 +144,3 @@ transcript는 sessions 파일의 `cwd`와 `sessionId`로 찾는다: `~/.claude/p
 
 - `~/.claude/sessions/<pid>.json`의 `tmux`, `status`, `statusUpdatedAt`, `sessionId`, `cwd`와 transcript jsonl의 줄 형식은 공개 문서가 없는 Claude Code 내부 형식이다. 2026-12-16 Claude Code 2.1.348에서 확인했다. 형식이 바뀌면 판단 불가로 떨어져 기존 동작으로 돌아간다.
 - `statusUpdatedAt`은 마지막 상태 변경 시각이다. idle 상태에서는 idle이 된 시각, 곧 마지막 응답이 끝난 시각으로 본다. 실측에서 워커 `status.json` 기록과 4초 차이였다.
-- `/my-team-resume` 스킬은 플러그인 이름을 붙인 `/workflow:my-team-resume`으로 호출한다.

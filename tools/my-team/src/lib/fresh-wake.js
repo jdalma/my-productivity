@@ -1,14 +1,16 @@
 /**
  * Fresh wake (docs/fresh-wake-design.md): a role-worker idle for longer than the prompt cache lives is woken in a new
- * conversation (/clear, then /workflow:my-team-resume) instead of rewriting its whole old context into the cache.
- * Its work goes on from the board. What tells how long it idled is the session file Claude Code keeps per process,
- * and what tells whether the user typed to it is its transcript: both are Claude Code's undocumented files, so a
- * read that fails falls back to the plain trigger.
+ * conversation (/clear, then the line a team restart gives a worker in a new conversation: its protocol, the board,
+ * its mailbox) instead of rewriting its whole old context into the cache. Its work goes on from the board. What tells
+ * how long it idled is the session file Claude Code keeps per process, and what tells whether the user typed to it is
+ * its transcript: both are Claude Code's undocumented files, so a read that fails falls back to the plain trigger.
  */
 
-import { existsSync, readdirSync, readFileSync } from 'fs';
-import { homedir } from 'os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'fs';
+import { homedir, tmpdir } from 'os';
 import { join } from 'path';
+
+import { recoverNotice } from './startup-notice.js';
 
 /** The prompt cache's longest lifetime: idle longer and the next call rewrites the whole context into the cache. */
 export const IDLE_LIMIT_MS = 60 * 60 * 1000;
@@ -23,7 +25,7 @@ export function readPaneSession(paneId, sessionsDir = join(CLAUDE_DIR, 'sessions
     } catch {
         return null;
     }
-    // a process that died without cleaning up leaves its file: the latest update is the live one
+    // a process that died without cleaning up leaves its file, and tmux may have given its pane id to a new pane
     let found = null;
     for (const name of names) {
         let o;
@@ -32,13 +34,23 @@ export function readPaneSession(paneId, sessionsDir = join(CLAUDE_DIR, 'sessions
         } catch {
             continue;
         }
-        if (typeof o?.tmux !== 'string' || !o.tmux.endsWith(`.${paneId}`)) continue;
+        if (typeof o?.tmux !== 'string' || !o.tmux.endsWith(`.${paneId}`) || !processAlive(o.pid)) continue;
         if (!found || (o.updatedAt ?? 0) > (found.updatedAt ?? 0)) found = o;
     }
     if (!found) return null;
     const { sessionId, cwd, status, statusUpdatedAt } = found;
     if (typeof sessionId !== 'string' || typeof cwd !== 'string' || typeof status !== 'string' || !Number.isFinite(statusUpdatedAt)) return null;
     return { sessionId, cwd, status, statusUpdatedAt };
+}
+
+function processAlive(pid) {
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch (err) {
+        return err.code === 'EPERM';
+    }
 }
 
 /** The session's transcript text, or null. The folder name is Claude Code's: every UTF-16 unit not [A-Za-z0-9] becomes '-'. */
@@ -82,7 +94,8 @@ export function paneInputSinceLand(jsonl) {
         if (o.isSidechain) continue;
         if (o.type === 'assistant') {
             const content = Array.isArray(o.message?.content) ? o.message.content : [];
-            if (content.some((b) => b?.type === 'tool_use' && JSON.stringify(b.input ?? '').includes('board-land'))) typed = false;
+            // the API call itself: a grep, a doc read or a commit message that names board-land is not a land
+            if (content.some((b) => b?.type === 'tool_use' && b.name === 'Bash' && /\bapi board-land\b/.test(b.input?.command ?? ''))) typed = false;
             continue;
         }
         if (o.type !== 'user' || o.isMeta) continue;
@@ -103,23 +116,57 @@ export function paneInputSinceLand(jsonl) {
  * whose idle time cannot be told) or 'idle' (a candidate idle past the limit; the transcript decides the rest).
  */
 export function decideWake(recipient, session, now) {
-    if (recipient?.role !== 'worker' || recipient.long_lived) return { result: 'trigger' };
+    if (recipient?.role !== 'worker' || recipient.long_lived || !recipient.resume) return { result: 'trigger' };
     if (!session) return { result: 'skipped', reason: 'no Claude Code session file names the pane' };
     if (session.status !== 'idle' || now - session.statusUpdatedAt < IDLE_LIMIT_MS) return { result: 'trigger' };
     return { result: 'idle' };
 }
 
-const RESUME = '/workflow:my-team-resume';
+/**
+ * What wakeRecipient needs of a manifest worker entry: its role, long_lived, and `resume`, the line that starts a new
+ * conversation's work (protocol, then the board when the team has one, then the mailbox). Null for no entry.
+ */
+export function wakeTarget(entry, board) {
+    if (!entry) return null;
+    return {
+        role: entry.role ?? null,
+        long_lived: entry.long_lived === true,
+        resume: entry.overlay_path ? recoverNotice(entry.overlay_path, { board: Boolean(board) }) : null,
+    };
+}
 
 /**
- * Wake `recipient` ({role, long_lived} from the manifest, or null) for a message: type `trigger` as before, or, for a
- * role-worker idle past IDLE_LIMIT_MS that nobody typed to since its last board-land, start a new conversation in its
- * pane and have it resume from its protocol, mailbox and board. `send(text)` types a line into the pane and resolves
- * to whether it did. Returns {sent} and, when the recipient was a candidate, `wake` {result, reason}.
+ * One fresh wake at a time per pane: two senders that both saw it idle would both type /clear, the second one
+ * possibly into the first one's new conversation. A lock left by a crashed sender is taken over after a minute.
+ */
+export function lockPane(paneId, dir = join(tmpdir(), 'my-team-fresh-wake')) {
+    const path = join(dir, paneId);
+    mkdirSync(dir, { recursive: true });
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            mkdirSync(path);
+            return () => rmSync(path, { recursive: true, force: true });
+        } catch {
+            try {
+                if (Date.now() - statSync(path).mtimeMs < 60_000) return null;
+                rmSync(path, { recursive: true, force: true });
+            } catch {
+                return null;
+            }
+        }
+    }
+    return null;
+}
+
+/**
+ * Wake `recipient` (wakeTarget's {role, long_lived, resume}, or null) for a message: type `trigger` as before, or, for
+ * a role-worker idle past IDLE_LIMIT_MS that nobody typed to since its last board-land, start a new conversation in
+ * its pane and type its `resume` line. `send(text)` types a line into the pane and resolves to whether it did. Returns
+ * {sent} and, when the recipient was a candidate, `wake` {result, reason}.
  */
 export async function wakeRecipient(trigger, recipient, deps) {
     const {
-        send, paneId, readSession = readPaneSession, readTranscript: read = readTranscript,
+        send, paneId, readSession = readPaneSession, readTranscript: read = readTranscript, lock = lockPane,
         now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), clearWaitMs = 10_000,
     } = deps;
     const plain = async (wake) => ({ sent: await send(trigger), ...(wake ? { wake } : {}) });
@@ -133,15 +180,29 @@ export async function wakeRecipient(trigger, recipient, deps) {
     if (transcript === null) return plain({ result: 'skipped', reason: 'its transcript could not be read' });
     if (paneInputSinceLand(transcript)) return plain({ result: 'skipped', reason: 'the user typed in its pane after its last board-land' });
 
-    // it may have started a turn since the first read: /clear would cut that turn off
-    const again = readSession(paneId);
-    if (again?.sessionId !== session.sessionId || again.status !== 'idle') return plain();
+    // the sender holding the lock is waking it: its resume line runs mailbox-list, which takes this message too,
+    // so typing anything here would only land in the middle of that wake
+    const release = lock(paneId);
+    if (!release) return { sent: false, wake: { result: 'skipped', reason: 'another message is waking it now' } };
+    try {
+        // it may have started a turn since the first read: /clear would cut that turn off
+        const again = readSession(paneId);
+        if (again?.sessionId !== session.sessionId || again.status !== 'idle') return plain();
 
-    if (!await send('/clear')) return plain({ result: 'failed', reason: '/clear was not typed' });
-    for (let waited = 0; waited < clearWaitMs; waited += 250) {
-        await sleep(250);
-        const after = readSession(paneId);
-        if (after && after.sessionId !== session.sessionId) return { sent: await send(RESUME), wake: { result: 'fresh' } };
+        // From here the pane may be in a new conversation that knows nothing of my-team, where the trigger means
+        // nothing: every way out types the resume line, which also works in the old conversation.
+        const cleared = await send('/clear');
+        let changed = false;
+        for (let waited = 0; waited < clearWaitMs && !changed; waited += 250) {
+            await sleep(250);
+            const after = readSession(paneId);
+            changed = Boolean(after && after.sessionId !== session.sessionId);
+        }
+        const sent = await send(recipient.resume);
+        if (!sent) return { sent, wake: { result: 'failed', reason: 'the resume line was not typed' } };
+        if (changed) return { sent, wake: { result: 'fresh' } };
+        return { sent, wake: { result: 'failed', reason: cleared ? `its session id did not change within ${clearWaitMs / 1000}s of /clear` : '/clear was not typed' } };
+    } finally {
+        release();
     }
-    return plain({ result: 'failed', reason: `its session id did not change within ${clearWaitMs / 1000}s of /clear` });
 }

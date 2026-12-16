@@ -74,7 +74,7 @@ my-team start --config my-team.json
 
 작업판 팀(config `board`)에서는 일을 작업판으로 주고받는다. 그래서 Team Role의 위임·보고 줄과 Rules의
 add-worker Spawn protocol이 메시지 대신 작업판을 가리키는 문장으로 바뀐다: 티켓은 작업 하나로 올리고, 완료는
-`board-land`로 기록하고, 진행은 `board-progress`로 남긴다. 메시지는 결정이나 논의가 필요할 때와, 지침이 pm에게 알리거나 요청하라고 한 때에 보낸다. Rules의 Closeout과 Succession도 작업판을
+`board-land`로 기록하고, 진행은 `board-progress`로 남긴다. 사용자가 pane에서 task에 대해 준 지시와 결정은 행동하기 전에 `board-note`로 남긴다. 1시간 넘게 쉰 뒤 메시지를 받으면 board만 아는 새 대화로 깨어날 수 있기 때문이다. 메시지는 결정이나 논의가 필요할 때와, 지침이 pm에게 알리거나 요청하라고 한 때에 보낸다. Rules의 Closeout과 Succession도 작업판을
 거친다: closeout은 `board-land` 뒤에 하고, 교대할 때는 남은 작업을 pm이 후임에게 `board-assign`한다.
 
 ### 규칙 (`## Rules`)

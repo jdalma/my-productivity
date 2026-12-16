@@ -173,6 +173,7 @@ test('T203: a worker corrects an open decision it asked, and pm any, with board-
 test('T127: a worker leaves progress by the ticket\'s item numbers; pm writes numbered items and reads progress', () => {
     const dev = overlay('dev', 'worker', { board: { store: 'sqlite' } });
     assert.match(dev, /board-progress[^\n]*item[^\n]*note[^\n]*done/);
+    assert.match(dev, /types in this pane about a task goes on the board[^\n]*board-note[^\n]*new conversation that knows only the board/);
     assert.match(dev, /finish one of the ticket's numbered items[^\n]*30 minutes[^\n]*stuck/);
     assert.match(dev, /sentences a person can follow, not only a commit hash or a path/);
     assert.doesNotMatch(dev, /numbered list in its What section/);

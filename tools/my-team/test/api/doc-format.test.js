@@ -28,6 +28,7 @@ test('each kind prints its format: sections in order, the 간단히 ones before 
         assert.match(r.json.format.slice(brief), new RegExp(`^\\| 간단히 \\| ${section} \\|`), kind);
     }
     assert.notEqual(run({ kind: 'report' }).json.format, run({ kind: 'document' }).json.format);
+    for (const kind of ['report', 'document']) assert.match(run({ kind }).json.format, /\| \| 이어받을 사람에게 \|/, kind);
 });
 
 test('a format names no person, team or home folder, and cites nothing by id alone', () => {

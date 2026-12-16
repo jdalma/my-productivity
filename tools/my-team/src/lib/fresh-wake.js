@@ -7,7 +7,7 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'fs';
-import { homedir, tmpdir } from 'os';
+import { homedir } from 'os';
 import { join } from 'path';
 
 import { recoverNotice } from './startup-notice.js';
@@ -137,18 +137,27 @@ export function wakeTarget(entry, board) {
 
 /**
  * One fresh wake at a time per pane: two senders that both saw it idle would both type /clear, the second one
- * possibly into the first one's new conversation. A lock left by a crashed sender is taken over after a minute.
+ * possibly into the first one's new conversation. The lock lives under HOME, not the temp dir: senders are different
+ * processes (a worker's shell, a board command) whose TMPDIR may differ. A lock left by a crashed sender is taken
+ * over after five minutes, longer than a live wake takes (a permission modal wait, the /clear wait and two sends).
+ * A lock that cannot be made for another reason than being held does not stop the wake.
  */
-export function lockPane(paneId, dir = join(tmpdir(), 'my-team-fresh-wake')) {
+export function lockPane(paneId, dir = join(homedir(), '.my-team', 'locks', 'fresh-wake')) {
     const path = join(dir, paneId);
-    mkdirSync(dir, { recursive: true });
+    const release = () => rmSync(path, { recursive: true, force: true });
+    try {
+        mkdirSync(dir, { recursive: true });
+    } catch {
+        return () => {};
+    }
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
             mkdirSync(path);
-            return () => rmSync(path, { recursive: true, force: true });
-        } catch {
+            return release;
+        } catch (err) {
+            if (err.code !== 'EEXIST') return () => {};
             try {
-                if (Date.now() - statSync(path).mtimeMs < 60_000) return null;
+                if (Date.now() - statSync(path).mtimeMs < 5 * 60_000) return null;
                 rmSync(path, { recursive: true, force: true });
             } catch {
                 return null;

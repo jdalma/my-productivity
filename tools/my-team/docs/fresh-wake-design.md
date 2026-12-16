@@ -56,7 +56,7 @@ board에 남지 않는 맥락은 사용자가 작업 워커 pane에 직접 입�
 | 쉰 시간 판단 | `~/.claude/sessions/<pid>.json`의 `tmux`, `status`, `statusUpdatedAt` | harness가 기록해 정확하다. 워커 `status.json`은 모델이 갱신을 빼먹는다 |
 | 판단 불가 시 | 기존 trigger + events 기록 | 장치가 오작동해도 메시지는 처리된다 |
 | 새 context 만드는 법 | 같은 pane에 `/clear` → 재개 줄. 재개 줄은 팀 재기동이 새 conversation의 워커에게 주는 줄(`src/lib/startup-notice.js`의 `recoverNotice`)이다: AGENTS.md를 따르고, board가 있으면 `board-status`, 그다음 `mailbox-list` | 워커 이름, worktree, board 담당자, mailbox가 그대로이고 PM 개입이 없다. `/my-team-resume` 스킬은 board를 읽지 않아 쓰지 않는다 |
-| 동시에 깨우기 | pane별 잠금(임시 디렉토리의 `mkdir`). 잠금을 못 잡은 보낸 쪽은 아무것도 입력하지 않는다. 1분 넘은 잠금은 넘겨받는다 | 두 보낸 쪽이 모두 `/clear`를 치는 것을 막는다. 잠금을 잡은 쪽의 재개 줄이 `mailbox-list`를 돌려 나중 메시지도 처리한다 |
+| 동시에 깨우기 | pane별 잠금(`~/.my-team/locks/fresh-wake/<pane id>`를 `mkdir`). 잠금을 못 잡은 보낸 쪽은 아무것도 입력하지 않는다. 5분 넘은 잠금은 넘겨받는다. 이미 잡혀 있는 것 말고 다른 이유로 잠금을 못 만들면 잠금 없이 진행한다. 보낸 쪽마다 TMPDIR이 다를 수 있어 임시 디렉토리에 두지 않는다 | 두 보낸 쪽이 모두 `/clear`를 치는 것을 막는다. 잠금을 잡은 쪽의 재개 줄이 `mailbox-list`를 돌려 나중 메시지도 처리한다 |
 | `/clear` 완료 확인 | sessions 파일의 `sessionId`가 바뀌었는지 | 2026-12-16 Claude Code 2.1.348에서 `/clear` 뒤 `sessionId`가 바뀌는 것을 확인했다. 화면 파싱보다 확실하다 |
 | pane 입력 보호 | 마지막 `board-land` 이후 사람이 pane에 입력한 메시지가 transcript에 있으면 fresh-wake하지 않는다. land 기록이 없으면 conversation 전체를 본다 | board에 없는 맥락을 지우지 않는다 |
 | pane 입력 기록 규칙 | 작업 워커는 pane에서 받은 task 관련 지시와 결정을 `board-note`(id: task)로 남긴 뒤 행동한다 | 제외 조건이 놓치는 경우와, 다음 land 뒤의 이어받기를 board로 모은다 |

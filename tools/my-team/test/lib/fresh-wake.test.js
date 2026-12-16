@@ -231,7 +231,7 @@ test('wakeRecipient: another sender is waking the pane → nothing typed, the me
     assert.deepEqual(r, { sent: false, wake: { result: 'skipped', reason: 'another message is waking it now' } });
 });
 
-test('lockPane: one holder per pane, released on release, and a lock older than a minute is taken over', () => {
+test('lockPane: one holder per pane, released on release, and a lock older than five minutes is taken over', () => {
     withDir((dir) => {
         const release = lockPane('%12', dir);
         assert.equal(typeof release, 'function');
@@ -239,11 +239,22 @@ test('lockPane: one holder per pane, released on release, and a lock older than 
         assert.equal(typeof lockPane('%13', dir), 'function', 'another pane is free');
         release();
         assert.equal(existsSync(join(dir, '%12')), false);
-        const again = lockPane('%12', dir);
-        const old = (Date.now() - 2 * 60_000) / 1000;
+        lockPane('%12', dir);
+        const recent = (Date.now() - 2 * 60_000) / 1000;
+        utimesSync(join(dir, '%12'), recent, recent);
+        assert.equal(lockPane('%12', dir), null, 'a live wake that takes minutes keeps its lock');
+        const old = (Date.now() - 6 * 60_000) / 1000;
         utimesSync(join(dir, '%12'), old, old);
         assert.equal(typeof lockPane('%12', dir), 'function', 'a crashed sender\'s lock does not block the pane forever');
-        again();
+    });
+});
+
+test('lockPane: a lock folder that cannot be made does not stop the wake', () => {
+    withDir((dir) => {
+        writeFileSync(join(dir, 'file'), '');
+        const release = lockPane('%12', join(dir, 'file', 'locks'));
+        assert.equal(typeof release, 'function');
+        release();
     });
 });
 

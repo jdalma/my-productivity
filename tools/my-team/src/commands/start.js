@@ -284,7 +284,7 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
             detached: config.detached,
             new_window: config.new_window,
             workers: config.workers.map((w) => ({
-                name: w.name, cwd: w.cwd, agent_type: w.agent_type, role: w.role, launch_args: w.launch_args,
+                name: w.name, cwd: w.cwd, agent_type: w.agent_type, role: w.role, long_lived: w.long_lived, launch_args: w.launch_args,
                 has_extra_prompt: Boolean(w.extra_prompt && w.extra_prompt.trim()),
             })),
         }, null, 2));
@@ -423,6 +423,8 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
             agent_type: w.agent_type,
             // Persisted so send-message can enforce role routing per call.
             role: w.role ?? null,
+            // Persisted so a message to this worker can tell whether to wake it in a new conversation.
+            long_lived: w.long_lived === true,
             // Persisted so the roster served by mailbox-list / api roster and
             // add-worker's overlay carry the same one-liner peers saw at boot.
             description: (w.description || w.extra_prompt || '').split('\n')[0].trim(),

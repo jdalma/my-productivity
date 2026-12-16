@@ -240,6 +240,7 @@ async function main() {
             prev.push(v);
             return prev;
         })
+        .option('--long-lived', "keep this worker's conversation however long it idles (a reviewer); without it a role-worker idle for over an hour wakes in a new conversation")
         .option('--deny <rules>', 'comma-separated rules a claude worker\'s hook keeps: push, repo-write (not inherited by peers)')
         .option('--state-root <path>', 'override state root')
         .action(async (opts) => {

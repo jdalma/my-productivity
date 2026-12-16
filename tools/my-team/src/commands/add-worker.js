@@ -111,6 +111,7 @@ export async function runAddWorker(opts, deps = {}) {
     if (opts.description !== undefined) newWorker.description = opts.description;
     // deny rules are this worker's own (--deny push,repo-write): never inherited from the caller (T59)
     if (opts.deny !== undefined) newWorker.deny = String(opts.deny).split(',').map((r) => r.trim()).filter(Boolean);
+    if (opts.longLived) newWorker.long_lived = true;
 
     // Resolve --team as EITHER a team name OR a tmux session name (what
     // `tmux ls` shows). resolveTeamManifest scans manifests by session_name
@@ -306,6 +307,7 @@ async function addValidatedWorker(opts, deps, manifest, anchor, newWorker) {
             cwd,
             agent_type: opts.agentType,
             role: workerRole,
+            long_lived: validated.long_lived,
             description,
             launch_args: stripSessionArgs(launchArgs, opts.agentType),
             overlay_path: overlayPath,

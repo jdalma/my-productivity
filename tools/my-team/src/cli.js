@@ -328,9 +328,14 @@ async function main() {
         .description(`[pure] A part of the board rules, read right before the work it is for: review (before you judge a landing) | pm (before pm's board commands). Prints the installed my-team's text`)
         .requiredOption('--topic <topic>', 'review | pm')
         .option('--team <name>', 'team name (a worker process: MY_TEAM_WORKER gives it)')
-        .option('--json', 'JSON output: {ok, topic, guide}')
+        .option('--json', 'JSON output: {ok, topic, guide, warnings?}')
         .action((opts) => boardRun({ ...opts, input: JSON.stringify({ topic: opts.topic, ...(opts.team ? { team_name: opts.team } : {}) }) },
-            (input) => (opts.json ? runApiGuide(input) : runApiGuide(input).guide)));
+            (input) => {
+                const result = runApiGuide(input);
+                if (opts.json) return result;
+                for (const w of result.warnings ?? []) console.error(`[my-team] warning: ${w}`);
+                return result.guide;
+            }));
 
     board('doc-format', '[pure] The format a document is written in, as Markdown: its sections in order. Input: kind (report: a task that lands commits | document: a document task\'s report | ticket | decision)', runApiDocFormat);
 

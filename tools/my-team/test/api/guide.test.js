@@ -29,7 +29,8 @@ function team(t, extra = {}) {
 }
 
 function run(base, args, worker) {
-    const env = { ...process.env, MY_TEAM_STATE_ROOT_BASE: base };
+    // HOME is the temp folder, so the guide reads that folder's worker presets, never the user's
+    const env = { ...process.env, MY_TEAM_STATE_ROOT_BASE: base, HOME: base };
     for (const k of ['MY_TEAM_WORKER', 'OMC_TEAM_WORKER', 'MY_TEAM_STATE_ROOT', 'TMUX', 'TMUX_PANE']) delete env[k];
     if (worker) env.MY_TEAM_WORKER = worker;
     const r = spawnSync(process.execPath, [MY_TEAM, 'api', ...args], { env, encoding: 'utf-8' });
@@ -118,4 +119,34 @@ test('in the user\'s shell the guide a refusal names carries --team, and runs as
     const named = run(base, refused.json.guide.split(' ').slice(2));
     assert.equal(named.code, 0, named.err);
     assert.match(named.out, /^As pm:/);
+});
+
+test('pm guide lists the worker presets of ~/.my-team/workers by name and description; a broken one is a warning', (t) => {
+    const base = team(t);
+    const presets = join(base, '.my-team', 'workers');
+    mkdirSync(presets, { recursive: true });
+    writeFileSync(join(presets, 'infra.json'), JSON.stringify({ agent_type: 'claude', description: 'read-only cloud and log lookups', extra_prompt: 'x' }));
+    writeFileSync(join(presets, 'db.json'), JSON.stringify({ agent_type: 'claude', description: 'read-only DB schema lookups', extra_prompt: 'x' }));
+    writeFileSync(join(presets, 'broken.json'), '{not json');
+    writeFileSync(join(presets, 'notes.txt'), 'not a preset');
+
+    const pm = run(base, ['guide', '--topic', 'pm', '--json'], 'gt/pm');
+    assert.equal(pm.code, 0, pm.err);
+    assert.match(pm.json.guide, /\nWorker presets \(~\/\.my-team\/workers\/<name>\.json[^\n]*\n- db: read-only DB schema lookups\n- infra: read-only cloud and log lookups$/);
+    assert.doesNotMatch(pm.json.guide, /broken|notes/);
+    assert.deepEqual(pm.json.warnings, ['worker preset broken.json is not JSON: left out of the list']);
+    assert.match(run(base, ['guide', '--topic', 'pm'], 'gt/pm').err, /warning: worker preset broken\.json/);
+
+    const review = run(base, ['guide', '--topic', 'review', '--json'], 'gt/core');
+    assert.doesNotMatch(review.json.guide, /Worker presets/);
+    assert.equal(review.json.warnings, undefined);
+});
+
+test('pm guide has no preset list when ~/.my-team/workers is missing or empty', (t) => {
+    const base = team(t);
+    assert.doesNotMatch(run(base, ['guide', '--topic', 'pm'], 'gt/pm').out, /Worker presets/);
+    mkdirSync(join(base, '.my-team', 'workers'), { recursive: true });
+    const empty = run(base, ['guide', '--topic', 'pm', '--json'], 'gt/pm');
+    assert.doesNotMatch(empty.json.guide, /Worker presets/);
+    assert.equal(empty.json.warnings, undefined);
 });

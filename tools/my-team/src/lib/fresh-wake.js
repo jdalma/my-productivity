@@ -108,3 +108,40 @@ export function decideWake(recipient, session, now) {
     if (session.status !== 'idle' || now - session.statusUpdatedAt < IDLE_LIMIT_MS) return { result: 'trigger' };
     return { result: 'idle' };
 }
+
+const RESUME = '/workflow:my-team-resume';
+
+/**
+ * Wake `recipient` ({role, long_lived} from the manifest, or null) for a message: type `trigger` as before, or, for a
+ * role-worker idle past IDLE_LIMIT_MS that nobody typed to since its last board-land, start a new conversation in its
+ * pane and have it resume from its protocol, mailbox and board. `send(text)` types a line into the pane and resolves
+ * to whether it did. Returns {sent} and, when the recipient was a candidate, `wake` {result, reason}.
+ */
+export async function wakeRecipient(trigger, recipient, deps) {
+    const {
+        send, paneId, readSession = readPaneSession, readTranscript: read = readTranscript,
+        now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), clearWaitMs = 10_000,
+    } = deps;
+    const plain = async (wake) => ({ sent: await send(trigger), ...(wake ? { wake } : {}) });
+
+    const session = readSession(paneId);
+    const first = decideWake(recipient, session, now());
+    if (first.result === 'trigger') return plain();
+    if (first.result === 'skipped') return plain(first);
+
+    const transcript = read(session);
+    if (transcript === null) return plain({ result: 'skipped', reason: 'its transcript could not be read' });
+    if (paneInputSinceLand(transcript)) return plain({ result: 'skipped', reason: 'the user typed in its pane after its last board-land' });
+
+    // it may have started a turn since the first read: /clear would cut that turn off
+    const again = readSession(paneId);
+    if (again?.sessionId !== session.sessionId || again.status !== 'idle') return plain();
+
+    if (!await send('/clear')) return plain({ result: 'failed', reason: '/clear was not typed' });
+    for (let waited = 0; waited < clearWaitMs; waited += 250) {
+        await sleep(250);
+        const after = readSession(paneId);
+        if (after && after.sessionId !== session.sessionId) return { sent: await send(RESUME), wake: { result: 'fresh' } };
+    }
+    return plain({ result: 'failed', reason: `its session id did not change within ${clearWaitMs / 1000}s of /clear` });
+}

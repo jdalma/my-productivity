@@ -42,7 +42,7 @@
 
 import { loadManifest } from '../_manifest.js';
 import { setStateRoot } from '../../lib/state-root.js';
-import { AWAITS_ANSWER, MESSAGE_KINDS, logRefusedTrigger, queueDirectMessage } from '../../lib/tmux-comm.js';
+import { AWAITS_ANSWER, MESSAGE_KINDS, logRefusedTrigger, logWake, queueDirectMessage } from '../../lib/tmux-comm.js';
 import { appendMessageEvent } from '../../lib/events.js';
 import { sanitizeName, validateTeamName } from '../../lib/team-name.js';
 import { resolvePaneBySessionWorker } from '../../lib/tmux-utils.js';
@@ -197,6 +197,7 @@ export async function runApiSendMessage(input, deps = {}) {
     let recipientPaneId;
     let recipientSession = manifest.session_name;
     let crossTeam = null;
+    let recipientEntry;
     if (isCrossTeam) {
         const targetManifest = loadManifest(to_team);
         const targetWorker = targetManifest.workers?.find((w) => sanitizeName(w.name) === safeTo);
@@ -220,6 +221,7 @@ export async function runApiSendMessage(input, deps = {}) {
         // gone, which is exactly what we want — a spool file written for a dead
         // session would sit unread forever with the send reporting success.
         recipientPaneId = await resolvePane(stripWindowSuffix(targetManifest.session_name), targetWorker.name);
+        recipientEntry = targetWorker;
         crossTeam = { toTeam: targetManifest.team_name, toStateRoot: targetManifest.state_root };
         recipientSession = targetManifest.session_name;
     } else {
@@ -231,6 +233,7 @@ export async function runApiSendMessage(input, deps = {}) {
         // sharing a repo must be able to check whether their changes collide).
         // Roles gate only the cross-team paths above.
         recipientPaneId = recipient.pane_id;
+        recipientEntry = recipient;
     }
 
     const parentDir = manifest.state_root.replace(/\/[^/]+$/, '');
@@ -239,7 +242,8 @@ export async function runApiSendMessage(input, deps = {}) {
         reply_to ?? null,
         crossTeam,
         recipientSession,
-        fields
+        fields,
+        { role: recipientEntry.role ?? null, long_lived: recipientEntry.long_lived === true }
     );
 
     // The message is delivered by now: a log line that cannot be made or written is a warning, never an
@@ -285,6 +289,9 @@ export async function runApiSendMessage(input, deps = {}) {
             team: team_name, from: safeFrom, to: safeTo, pane: recipientPaneId, reason: message.trigger.refused,
         });
     }
+    await logWake(crossTeam?.toStateRoot ?? manifest.state_root, {
+        team: team_name, from: safeFrom, to: safeTo, pane: recipientPaneId, wake: message.trigger?.wake,
+    });
 
     return {
         ok: true,

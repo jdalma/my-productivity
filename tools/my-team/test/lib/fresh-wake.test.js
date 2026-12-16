@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
-import { IDLE_LIMIT_MS, decideWake, paneInputSinceLand, readPaneSession, readTranscript } from '../../src/lib/fresh-wake.js';
+import { IDLE_LIMIT_MS, decideWake, paneInputSinceLand, readPaneSession, readTranscript, wakeRecipient } from '../../src/lib/fresh-wake.js';
 
 function withDir(fn) {
     const dir = mkdtempSync(join(tmpdir(), 'my-team-fresh-wake-'));
@@ -109,4 +109,77 @@ test('decideWake: only a role-worker that is not long_lived and idle past the li
     assert.deepEqual(decideWake(worker, { ...idle(2 * IDLE_LIMIT_MS), status: 'busy' }, now), { result: 'trigger' });
     assert.deepEqual(decideWake(worker, idle(IDLE_LIMIT_MS - 60_000), now), { result: 'trigger' });
     assert.deepEqual(decideWake(worker, idle(IDLE_LIMIT_MS + 60_000), now), { result: 'idle' });
+});
+
+// ── wakeRecipient: what is typed into the pane, with the pane, files and clock faked ──
+
+function fake({ sessions, transcript = [BOOT, land].join('\n'), sendOk = true }) {
+    const typed = [];
+    let i = 0;
+    return {
+        typed,
+        deps: {
+            paneId: '%12',
+            send: async (text) => { typed.push(text); return sendOk; },
+            // each read returns the next session in the list, then keeps the last
+            readSession: () => sessions[Math.min(i++, sessions.length - 1)],
+            readTranscript: () => transcript,
+            now: () => 10 * IDLE_LIMIT_MS,
+            sleep: async () => {},
+            clearWaitMs: 1_000,
+        },
+    };
+}
+
+const WORKER = { role: 'worker', long_lived: false };
+const idleSince = (ms, id = 's-old') => ({ sessionId: id, cwd: '/w', status: 'idle', statusUpdatedAt: 10 * IDLE_LIMIT_MS - ms });
+
+test('wakeRecipient: idle past the limit with no typing since the land → /clear, then the resume skill once the session id changes', async () => {
+    const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS), idleSince(2 * IDLE_LIMIT_MS), idleSince(2 * IDLE_LIMIT_MS), idleSince(0, 's-new')] });
+    const r = await wakeRecipient('new-message:pm', WORKER, f.deps);
+    assert.deepEqual(f.typed, ['/clear', '/workflow:my-team-resume']);
+    assert.deepEqual(r, { sent: true, wake: { result: 'fresh' } });
+});
+
+test('wakeRecipient: a recipient that is not a candidate gets the plain trigger and no wake', async () => {
+    const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS)] });
+    assert.deepEqual(await wakeRecipient('new-message:pm', { role: 'worker', long_lived: true }, f.deps), { sent: true });
+    assert.deepEqual(f.typed, ['new-message:pm']);
+});
+
+test('wakeRecipient: idle under the limit gets the plain trigger', async () => {
+    const f = fake({ sessions: [idleSince(60_000)] });
+    assert.deepEqual(await wakeRecipient('new-message:pm', WORKER, f.deps), { sent: true });
+    assert.deepEqual(f.typed, ['new-message:pm']);
+});
+
+test('wakeRecipient: no session file → plain trigger, skipped', async () => {
+    const f = fake({ sessions: [null] });
+    const r = await wakeRecipient('new-message:pm', WORKER, f.deps);
+    assert.deepEqual(f.typed, ['new-message:pm']);
+    assert.equal(r.wake.result, 'skipped');
+});
+
+test('wakeRecipient: the user typed since the last land, or the transcript cannot be read → plain trigger, skipped', async () => {
+    const typedAfter = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS)], transcript: [BOOT, land, user('push해줘')].join('\n') });
+    const r1 = await wakeRecipient('new-message:pm', WORKER, typedAfter.deps);
+    assert.deepEqual(typedAfter.typed, ['new-message:pm']);
+    assert.equal(r1.wake.result, 'skipped');
+    const unreadable = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS)], transcript: null });
+    const r2 = await wakeRecipient('new-message:pm', WORKER, unreadable.deps);
+    assert.deepEqual(unreadable.typed, ['new-message:pm']);
+    assert.equal(r2.wake.result, 'skipped');
+});
+
+test('wakeRecipient: the worker turned busy before /clear → plain trigger, no /clear', async () => {
+    const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS), { ...idleSince(2 * IDLE_LIMIT_MS), status: 'busy' }] });
+    assert.deepEqual(await wakeRecipient('new-message:pm', WORKER, f.deps), { sent: true });
+    assert.deepEqual(f.typed, ['new-message:pm']);
+});
+
+test('wakeRecipient: the session id never changes after /clear → plain trigger, failed', async () => {
+    const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS)] });
+    const r = await wakeRecipient('new-message:pm', WORKER, f.deps);
+    assert.deepEqual(f.typed, ['/clear', 'new-message:pm']);
+    assert.equal(r.wake.result, 'failed');
 });

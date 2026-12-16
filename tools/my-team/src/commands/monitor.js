@@ -41,6 +41,10 @@ function renderEvent(raw, team) {
     if (entry.type === 'tmux-denied') return `[${ts}] ${entry.worker}: tmux ${(entry.args ?? []).join(' ')} 거부됨\n\n`;
     if (entry.type === 'tool-denied') return `[${ts}] ${entry.worker}: ${entry.tool} ${entry.target} 거부됨 (${entry.rule})\n\n`;
     if (entry.type === 'trigger-refused') return `[${ts}] ${entry.worker} → ${entry.to}: 알림이 pane ${entry.pane}에 입력되지 않음 (${entry.reason})\n\n`;
+    if (entry.type === 'fresh-wake') {
+        const what = { fresh: '새 대화로 깨움', failed: '새 대화로 깨우지 못해 알림만 입력', skipped: '알림만 입력' }[entry.result] ?? entry.result;
+        return `[${ts}] ${entry.worker} → ${entry.to}: ${what} (pane ${entry.pane}${entry.reason ? `, ${entry.reason}` : ''})\n\n`;
+    }
     if (entry.type === 'board') {
         const move = entry.state_from || entry.state_to ? ` (${entry.state_from ?? '∅'} → ${entry.state_to ?? '∅'})` : '';
         return `[${ts}] ${entry.worker}: board ${entry.action} ${entry.ref}${move}\n\n`;

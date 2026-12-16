@@ -53,6 +53,7 @@ import { listPanes } from './team-liveness.js';
 import { TeamPaths, absPath } from './state-paths.js';
 import { atomicWriteJson, appendFileWithMode, ensureDirWithMode } from './fs-utils.js';
 import { appendEvent } from './events.js';
+import { wakeRecipient } from './fresh-wake.js';
 
 export const MAILBOX_SCHEMA_VERSION = 3;
 
@@ -389,9 +390,11 @@ async function paneOwnedBy(paneId, owner) {
  * Send a short tmux trigger to a worker pane, only while the pane is still `owner`'s
  * ({session, worker}, see paneOwnedBy). Message MUST be < 200 chars. Never throws. Returns {sent}; when the
  * ownership check refused it, also `refused` (the reason). An unanswered prompt or a busy pane is
- * `sent: false` without `refused`: the recipient's next poll picks the message up.
+ * `sent: false` without `refused`: the recipient's next poll picks the message up. `recipient` ({role, long_lived}
+ * from the manifest) lets a role-worker idle past the prompt cache wake in a new conversation instead (fresh-wake.js);
+ * then the result also carries `wake`.
  */
-export async function sendTmuxTrigger(paneId, triggerType, payload, owner) {
+export async function sendTmuxTrigger(paneId, triggerType, payload, owner, recipient = null) {
     const message = payload ? `${triggerType}:${payload}` : triggerType;
     if (message.length > 200) {
         console.warn(`[tmux-comm] sendTmuxTrigger: message rejected (${message.length} chars exceeds 200 char limit)`);
@@ -400,7 +403,7 @@ export async function sendTmuxTrigger(paneId, triggerType, payload, owner) {
     const check = await paneOwnedBy(paneId, owner);
     if (!check.ok) return { sent: false, refused: check.reason };
     try {
-        return { sent: await sendToWorker('', paneId, message) };
+        return await wakeRecipient(message, recipient, { paneId, send: (text) => sendToWorker('', paneId, text) });
     } catch {
         return { sent: false };
     }
@@ -415,6 +418,22 @@ export async function sendTmuxTrigger(paneId, triggerType, payload, owner) {
 export async function logRefusedTrigger(stateRoot, { team, from, to, pane, reason }) {
     try {
         return await appendEvent(stateRoot, { type: 'trigger-refused', team, worker: from, to, pane: pane ?? null, reason });
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * Puts what a message to a fresh-wake candidate did on the recipient team's timeline: monitor and the user see when a
+ * worker started a new conversation, and why one was given the plain trigger. Never throws, like logRefusedTrigger.
+ */
+export async function logWake(stateRoot, { team, from, to, pane, wake }) {
+    if (!wake) return false;
+    try {
+        return await appendEvent(stateRoot, {
+            type: 'fresh-wake', team, worker: from, to, pane: pane ?? null, result: wake.result,
+            ...(wake.reason ? { reason: wake.reason } : {}),
+        });
     } catch {
         return false;
     }
@@ -448,8 +467,9 @@ function newMessageId() {
  * fields (task, need, board_error). `replyTo` (optional) is the message_id this answers. `session` is
  * the recipient team's tmux session (manifest session_name): the trigger is
  * typed only while toPaneId is still the recipient's pane there. The returned
- * message carries `trigger` ({sent, refused?}); a caller that logs the send logs
- * a refusal after it, with logRefusedTrigger.
+ * message carries `trigger` ({sent, refused?, wake?}); a caller that logs the send logs
+ * a refusal after it, with logRefusedTrigger, and a wake with logWake. `recipient` ({role, long_lived} of the
+ * recipient's manifest entry) goes to sendTmuxTrigger.
  */
 export async function queueDirectMessage(
     teamName,
@@ -462,7 +482,8 @@ export async function queueDirectMessage(
     replyTo = null,
     crossTeam = null,
     session = null,
-    fields = {}
+    fields = {},
+    recipient = null
 ) {
     const messageId = newMessageId();
     const createdAt = new Date().toISOString();
@@ -503,7 +524,7 @@ export async function queueDirectMessage(
     dropSpoolMessage(teamName, toWorker, cwd, message, crossTeam?.toStateRoot);
 
     // 4. Notify the recipient via tmux (best-effort, and only into its own pane).
-    const trigger = await sendTmuxTrigger(toPaneId, 'new-message', fromWorker, { session, worker: toWorker });
+    const trigger = await sendTmuxTrigger(toPaneId, 'new-message', fromWorker, { session, worker: toWorker }, recipient);
 
     return { ...message, trigger };
 }

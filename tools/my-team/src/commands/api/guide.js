@@ -4,8 +4,12 @@
  * the rules of now. The worker's role in the team decides the few lines that differ between roles.
  *
  * Input:  { topic, team_name; worker }   topic: review | pm; worker defaults to the one MY_TEAM_WORKER names
- * Output: { ok, topic, guide }           guide is the Markdown text
+ * Output: { ok, topic, guide, warnings? } guide is the Markdown text; warnings names a worker preset that is not JSON
  */
+
+import { existsSync, readdirSync, readFileSync } from 'fs';
+import { homedir } from 'os';
+import { join } from 'path';
 
 import { BoardError } from '../../board/core/rules.js';
 import { GUIDE_TOPICS, generateGuide } from '../../lib/worker-bootstrap.js';
@@ -21,6 +25,22 @@ export function runApiGuide(input = {}, env = process.env) {
     // a manifest that does not say (a start before solo was recorded) may be a solo team's, whose pm has no
     // Delegation discipline to be pointed to: the guide spells those rules out, which holds for either kind
     const solo = manifest.solo !== false;
-    const guide = generateGuide(input.topic, { teamName: manifest.team_name ?? input.team_name, workerRole: me?.role ?? null, solo });
-    return { ok: true, topic: input.topic, guide };
+    const { presets, warnings } = input.topic === 'pm' ? readPresets() : { presets: [], warnings: [] };
+    const guide = generateGuide(input.topic, { teamName: manifest.team_name ?? input.team_name, workerRole: me?.role ?? null, solo, presets });
+    return { ok: true, topic: input.topic, guide, ...(warnings.length ? { warnings } : {}) };
+}
+
+// the presets are the user's files (my-team-config skill, "프리셋으로 추가"): a broken one is left out, not fatal
+function readPresets() {
+    const dir = join(homedir(), '.my-team', 'workers');
+    const presets = [], warnings = [];
+    if (!existsSync(dir)) return { presets, warnings };
+    for (const file of readdirSync(dir).filter((f) => f.endsWith('.json')).sort()) {
+        try {
+            presets.push({ name: file.slice(0, -'.json'.length), description: JSON.parse(readFileSync(join(dir, file), 'utf-8')).description });
+        } catch {
+            warnings.push(`worker preset ${file} is not JSON: left out of the list`);
+        }
+    }
+    return { presets, warnings };
 }

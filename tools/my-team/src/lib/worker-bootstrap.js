@@ -167,7 +167,7 @@ function reviewGuide() {
     ];
 }
 
-function pmGuide(teamName, workerRole, solo) {
+function pmGuide(teamName, workerRole, solo, presets) {
     // the four conditions are said in Delegation discipline, which only a team's orchestrator gets (A2)
     const parallel = workerRole === 'orchestrator' && !solo ? 'the four conditions in Delegation discipline'
         : 'other files, no result of unfinished work needed, not expensive to undo, review not behind';
@@ -185,6 +185,7 @@ function pmGuide(teamName, workerRole, solo) {
         '- A goal with `cycle` or `errors` set, or a task waiting on a `blocked_by` entry whose state is `cancelled`, needs a new order: rewrite its `## 순서` section.',
         `- A task whose result is a report and no commit (advice, a design, a review of a plan): add it with \`"deliverable":"document"\`, so it can be landed and approved instead of cancelled when it is done.`,
         `- Correct what an unfinished task says with board-edit, never in board.db: ${api('board-edit', { id: '<task>', constraints: '<limits or 없음>' })}. It takes title, ticket, constraints, base, priority and deliverable (to mark a task already on the board as a document task, until it has landed a commit). deliverable changes only while the task is new, ready, doing or changes: not in review, held or waiting.`,
+        '- Before you write that something is unknown, assumed (추정) or to be tested after release, or offer the user "ask the other team" as the only way: check whether a read-only lookup settles it (a cloud resource, a log, a DB schema, a document). When the work, a decision or a ticket depends on it and no worker of this team can look it up, add the preset worker that can (the list below; the my-team-config skill, add mode, with the preset\'s name) without asking the user, put the lookup on the board as a document task assigned to it, and say in this pane which preset you added and why. Leave it unknown only when no preset covers it, and say so.',
         `- Ask the user only a decision about work that is expensive to undo (${undo}) or one its ticket leaves to the user. Decide every other one yourself and start its \`answer\` with \`[pm 위임]\`: one a worker asked with board-answer, one of your own with board-ask and \`answered\` (both below). Never write that mark on an answer the user gave.`,
         '- The decision rules in "As a worker" apply to the decisions you ask yourself: each goes on the board BEFORE you ask it in your pane.',
         '- A report a worker landed with open questions or a section of decisions for the user: put each on the board with `board-ask` when you read the land, and correct it with `board-decision-edit` if the review changes it; not after the approve.',
@@ -193,6 +194,8 @@ function pmGuide(teamName, workerRole, solo) {
         '- Correct any open decision the user\'s talk changes the same way (board-decision-edit, As a worker), instead of withdrawing it and asking again; the worker who asked is told. An answered decision is not edited.',
         '- `board-announce` is for notices to the team. It is not where a user decision is recorded. Retire earlier announcements with the head of a new one: `[접힘 <n>, …: <commit>]` when the instructions now hold them (that one is retired too), `[대체 <n>, …]` when it replaces them. board-inbox shows the rest; board-status lists the retired in `hidden_announcements`.',
         '- Settle findings with `board-finding` (backlog, accepted-limit, rejected) and say why in `reason`; a backlog finding moves to accepted-limit or rejected directly, even in a finished family. Reopening one needs an unfinished task in its family. A fix an approved landing made without naming the finding in `closes`, of an open or a backlog finding: `board-finding` with state `fixed` and that `landing`.',
+        ...(presets.length ? ['', 'Worker presets (~/.my-team/workers/<name>.json; add one with the my-team-config skill, add mode):',
+            ...presets.map((p) => `- ${p.name}: ${p.description}`)] : []),
     ];
 }
 
@@ -203,8 +206,8 @@ export const GUIDE_TOPICS = Object.keys(GUIDES);
  * A part of the board rules a worker reads right before the work it is for (`my-team api guide`), not at boot: the
  * overlay keeps a line that says when to read it, so a running worker gets the installed my-team's rules.
  */
-export function generateGuide(topic, { teamName, workerRole = null, solo = false }) {
-    return GUIDES[topic](teamName, workerRole, solo).join('\n');
+export function generateGuide(topic, { teamName, workerRole = null, solo = false, presets = [] }) {
+    return GUIDES[topic](teamName, workerRole, solo, presets).join('\n');
 }
 
 /**

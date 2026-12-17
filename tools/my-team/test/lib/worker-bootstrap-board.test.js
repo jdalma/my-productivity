@@ -285,6 +285,14 @@ test('pm asks the user only what is expensive to undo or what the ticket leaves 
     assert.doesNotMatch(dev, /Ask the user only a decision|board-answer/);
 });
 
+test('pm settles with a preset worker what a read-only lookup can settle, without asking the user, and says so in its pane', () => {
+    const board = { board: { store: 'sqlite' } };
+    for (const text of [overlay('pm', 'orchestrator', board), overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('solo', null, board)]) {
+        assert.match(text, /Before you write that something is unknown, assumed \(추정\) or to be tested after release[^\n]*check whether a read-only lookup settles it[^\n]*add the preset worker that can[^\n]*without asking the user[^\n]*say in this pane which preset you added and why\. Leave it unknown only when no preset covers it, and say so\.\n- Ask the user only/);
+    }
+    assert.doesNotMatch(overlay('dev', 'worker', board), /preset worker/);
+});
+
 test('a ticket, a report and a review report go where doc-path says: no worker chooses the folder', () => {
     const board = { board: { store: 'sqlite' } };
     for (const text of [overlay('pm', 'orchestrator', board), overlay('dev', 'worker', board), overlay('solo', null, board), overlay('pm', 'orchestrator', { ...board, solo: true })]) {

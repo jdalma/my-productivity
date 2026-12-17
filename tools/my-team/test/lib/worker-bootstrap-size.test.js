@@ -58,15 +58,18 @@ const render = (workerName, workerRole, extra = {}) => Buffer.byteLength(generat
 // The reviewer's and pm's rules moved to `my-team api guide`, read right before that work; the board part keeps a line
 // that says when (peer+board 17,073, worker+board and solo reviewer 17,597, orchestrator+board 22,142, solo dev 17,315):
 // the five bounds went down to keep about 150 to spare.
+// A user's instruction typed in a worker's pane goes on the board with board-note: one line every board overlay
+// carries (peer+board 17,308, worker+board and solo reviewer 17,832, orchestrator+board 22,377, solo dev 17,550):
+// the five bounds rose to keep about 150 to spare.
 const COMBOS = {
     peer: [12_029, () => render('solo', null)],
-    'peer+board': [17_170, () => render('solo', null, { board })],
+    'peer+board': [17_458, () => render('solo', null, { board })],
     worker: [13_029, () => render('dev', 'worker')],
-    'worker+board': [17_750, () => render('dev', 'worker', { board })],
+    'worker+board': [17_982, () => render('dev', 'worker', { board })],
     orchestrator: [17_529, () => render('pm', 'orchestrator')],
-    'orchestrator+board': [22_250, () => render('pm', 'orchestrator', { board })],
-    'solo dev': [17_400, () => render('pm', 'orchestrator', { board, solo: true })],
-    'solo reviewer': [17_750, () => render('dev', 'worker', { board, solo: true })],
+    'orchestrator+board': [22_527, () => render('pm', 'orchestrator', { board })],
+    'solo dev': [17_700, () => render('pm', 'orchestrator', { board, solo: true })],
+    'solo reviewer': [17_982, () => render('dev', 'worker', { board, solo: true })],
 };
 
 test('E7: the overlay of each role and board combination stays under its size bound', () => {

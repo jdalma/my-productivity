@@ -147,3 +147,9 @@ test('a board line (T63e): the change\'s action, kind, ref and log seq, with its
     assert.throws(() => eventLine({ type: 'board', team: 'tt', worker: 'pm', action: 'add', kind: 'task', ref: 'T1' }), /log_seq/);
     assert.throws(() => eventLine({ type: 'board', team: 'tt', worker: 'pm', action: 'add', kind: 'task', ref: 'T1', log_seq: 1, body: 'x' }), /body/);
 });
+
+test('a fresh-wake line needs to, pane and result, and may carry a reason', () => {
+    const l = eventLine({ type: 'fresh-wake', team: 'tt', worker: 'pm', to: 'dev', pane: '%3', result: 'skipped', reason: 'no Claude Code session file names the pane' });
+    assert.equal(l.result, 'skipped');
+    assert.throws(() => eventLine({ type: 'fresh-wake', team: 'tt', worker: 'pm', to: 'dev', pane: '%3' }), /needs result/);
+});

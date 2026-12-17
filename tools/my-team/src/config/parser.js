@@ -324,6 +324,12 @@ export function validateWorker(w, idx, seen) {
         deny = DENY_RULES.filter((r) => w.deny.includes(r));
     }
 
+    // long_lived (optional): this worker's conversation is kept however long it idles; without it a
+    // role-worker idle past the prompt cache's lifetime wakes in a new conversation (docs/fresh-wake-design.md)
+    if (w.long_lived !== undefined && typeof w.long_lived !== 'boolean') {
+        throw new Error(`${where}.long_lived must be true or false. Got: ${JSON.stringify(w.long_lived)}`);
+    }
+
     return {
         name: w.name,
         cwd: expandedCwd,
@@ -334,6 +340,7 @@ export function validateWorker(w, idx, seen) {
         env,
         launch_args: launchArgs,
         deny,
+        long_lived: w.long_lived === true,
     };
 }
 

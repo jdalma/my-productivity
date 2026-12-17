@@ -12,10 +12,11 @@ import { dirname, join } from 'node:path';
 
 import { loadManifest, manifestPathForTeam, rosterOf } from '../commands/_manifest.js';
 import { appendEvent } from '../lib/events.js';
+import { wakeTarget } from '../lib/fresh-wake.js';
 import { getDocsDir } from '../lib/state-root.js';
 import { listPanes, liveness } from '../lib/team-liveness.js';
 import { validateTeamName } from '../lib/team-name.js';
-import { logRefusedTrigger, queueDirectMessage } from '../lib/tmux-comm.js';
+import { logRefusedTrigger, logWake, queueDirectMessage } from '../lib/tmux-comm.js';
 import { MigrationRefused, SCHEMA_VERSION } from './core/contract.js';
 import { BoardError, USER } from './core/rules.js';
 import { createBoard } from './core/service.js';
@@ -78,14 +79,16 @@ export function boardFor({ store, roster, manifest, actor }) {
         const warnings = [];
         try {
             for (const name of to) {
-                const pane = manifest.workers.find((w) => w.name === name)?.pane_id;
+                const entry = manifest.workers.find((w) => w.name === name);
+                const pane = entry?.pane_id;
                 try {
                     const sent = await queueDirectMessage(manifest.team_name, actor, name, 'board', `${ref} ${action}`, pane, dirname(root),
-                        null, null, manifest.session_name);
+                        null, null, manifest.session_name, {}, wakeTarget(entry, manifest.board));
                     if (sent.trigger?.refused) {
                         warnings.push(`notice to ${name} not typed into its pane (${sent.trigger.refused}); it waits in the mailbox`);
                         await logRefusedTrigger(root, { team: manifest.team_name, from: actor, to: name, pane, reason: sent.trigger.refused });
                     }
+                    await logWake(root, { team: manifest.team_name, from: actor, to: name, pane, wake: sent.trigger?.wake });
                 } catch (err) {
                     warnings.push(`notice to ${name}: ${err.message}`);
                 }

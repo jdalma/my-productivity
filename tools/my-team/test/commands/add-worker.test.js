@@ -245,6 +245,26 @@ test('success: appends 5-field entry to manifest on disk', async () => {
     } finally { cleanup(ctx); }
 });
 
+test('--long-lived puts long_lived: true on the new worker in the manifest', async () => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    try {
+        await runAddWorker(validOpts({ longLived: true }), okDeps());
+        assert.equal(readManifest(ctx).workers.find((w) => w.name === 'carol').long_lived, true);
+    } finally {
+        cleanup(ctx);
+    }
+});
+
+test('without --long-lived the new worker is long_lived: false', async () => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    try {
+        await runAddWorker(validOpts(), okDeps());
+        assert.equal(readManifest(ctx).workers.find((w) => w.name === 'carol').long_lived, false);
+    } finally {
+        cleanup(ctx);
+    }
+});
+
 test('success: writes new worker AGENTS.md containing the new roster', async () => {
     const ctx = setupTeam({ workers: ['alice'] });
     try {

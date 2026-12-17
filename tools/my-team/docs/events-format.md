@@ -17,7 +17,7 @@ appended, and existing lines are never rewritten. The format is defined in one p
 | key | meaning |
 |---|---|
 | `ts` | ISO 8601 time of writing |
-| `type` | `message`, `tmux-denied`, `tool-denied`, `board` or `trigger-refused` |
+| `type` | `message`, `tmux-denied`, `tool-denied`, `board`, `trigger-refused` or `fresh-wake` |
 | `team` | the team of the actor |
 | `worker` | the actor: the sender of a message, the worker that was refused, or the worker that changed the board |
 
@@ -30,6 +30,7 @@ appended, and existing lines are never rewritten. The format is defined in one p
 | `tool-denied` | the worker guard hook (`deny` rules) | `tool`, `rule`, `target` | |
 | `board` | a board write command (`api board-*`), after its change is applied | `action`, `kind`, `ref`, `log_seq` | `state_from`, `state_to` |
 | `trigger-refused` | `api send-message` or a board notice, when the recipient's pane in the manifest is no longer its pane (the message stays in the mailbox) | `to`, `pane`, `reason` | |
+| `fresh-wake` | `api send-message` or a board notice, when the recipient is a role-worker that is not `long_lived` and may have idled past the prompt cache (docs/fresh-wake-design.md) | `to`, `pane`, `result` (`fresh`: woken in a new conversation; `failed` or `skipped`: given the plain trigger) | `reason` |
 
 - `message` keeps `from` and `to` for existing readers. Its `worker` always equals `from`.
 - A cross-team send writes two lines:

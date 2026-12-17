@@ -32,6 +32,9 @@ export const EVENT_TYPES = {
     board: { required: ['action', 'kind', 'ref', 'log_seq'], optional: ['state_from', 'state_to'], legacy: [] },   // a board change (T63e)
     // a notice not typed into the recipient's pane, which then sleeps until it polls (T63e2); worker = the sender
     'trigger-refused': { required: ['to', 'pane', 'reason'], optional: [], legacy: [] },
+    // a message to a role-worker that may have idled past the prompt cache: woken in a new conversation (fresh), or
+    // given the plain trigger because that could not be done (failed) or told (skipped); worker = the sender
+    'fresh-wake': { required: ['to', 'pane', 'result'], optional: ['reason'], legacy: [] },
 };
 
 /**
@@ -68,6 +71,7 @@ export function eventLine(fields) {
     if (line.type === 'tmux-denied') line.args = cutArgs(line.args);
     if (line.type === 'tool-denied') line.target = cut(line.target);
     if (line.type === 'trigger-refused') line.reason = cut(line.reason);
+    if (line.type === 'fresh-wake' && line.reason !== undefined) line.reason = cut(line.reason);
     return line;
 }
 

@@ -494,6 +494,27 @@ both('status: a repeated failure a later run of its own suite no longer names le
         'failing again brings it back with all its landings; that run resolves lint');
 });
 
+both('status: a repeated name whose commands share no path leaves the list once a later run with counts names it in its command and passes', async ({ store, as }) => {
+    const name = ':usecase:test 재실행';
+    const excused = [{ name, why: '로컬 실행 중단 지시로 돌리지 않음' }];
+    const listed = async () => (await status(store, ROSTER)).repeated_failures?.map((r) => r.name);
+    for (const [id, cmd] of [['T1', 'git diff src/main'], ['T2', 'git diff'], ['T3', 'git diff -- src/main']]) {
+        await as('pm').add({ id, title: id, assignee: 'core', reviewer: 'rv', ...full });
+        await as('core').take({ id });
+        await as('core').land(land(id, H(id.at(1)), { check: { cmd: 'npm test', result: 'r', counts: { pass: 1, fail: 0 } } }));
+        await as('rv').verdict(judge(`${id}#1`, H(id.at(1)), 'approve', { rerun: { cmd, result: 'r', excused } }));
+    }
+    assert.deepEqual(await listed(), [name]);
+
+    await as('pm').add({ id: 'T4', title: 'T4', assignee: 'core', reviewer: 'rv', ...full });
+    await as('core').take({ id: 'T4' });
+    await as('core').land(land('T4', H('4'), { check: { cmd: './gradlew --offline :usecase:test', result: 'r', counts: { pass: 1301, fail: 0 } } }));
+    assert.deepEqual(await listed(), [name], 'a later run whose command does not name it says nothing of it');
+
+    await as('rv').verdict(judge('T4#1', H('4'), 'approve', { rerun: { cmd: `${name} — ./gradlew --offline :usecase:test`, result: 'r', counts: { pass: 1301, fail: 0 } } }));
+    assert.equal((await status(store, ROSTER)).repeated_failures, undefined, 'the run that names it and passes clears it');
+});
+
 both('stale_doing: a doing or changes task with no record for over 24 hours, with its open decisions, for the whole board and for pm', async ({ store }) => {
     const T0 = Date.UTC(2026, 10, 11), HOUR = 3_600_000;
     const git = { range: async (repo, base, commit) => ({ ancestor: true, commits: [commit] }) };

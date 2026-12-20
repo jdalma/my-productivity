@@ -207,11 +207,14 @@ func usageDollarText(_ dollars: Double) -> String {
     dollars.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US")))
 }
 
-/// "추정 금액 $12.34 · API 단가 기준, 구독 요금제의 청구액 아님"; nil with no responses.
+/// "추정 금액 $12.34 · API 단가 기준, 구독 요금제의 청구액 아님"; nil with no responses. With no model priced it
+/// names no amount, which would read as nothing spent.
 func usageCostText(_ report: UsageReport) -> String? {
     guard report.totals.responses > 0 else { return nil }
     let total = usageCostTotal(report.models)
-    let unpriced = total.unpriced.isEmpty ? "" : " · 단가 없음: \(total.unpriced.joined(separator: ", "))"
+    let names = total.unpriced.joined(separator: ", ")
+    if total.unpriced.count == report.models.count { return "추정 금액 없음 · 단가 없음: \(names)" }
+    let unpriced = total.unpriced.isEmpty ? "" : " · 단가 없음: \(names)"
     return "추정 금액 \(usageDollarText(total.dollars)) · API 단가 기준, 구독 요금제의 청구액 아님\(unpriced)"
 }
 

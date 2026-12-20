@@ -233,6 +233,7 @@ private func ranks(_ outputs: [Int]) -> [UsageRank] {
                                    UsageRank(name: "model-a", tokens: UsageTokens(output: 5))])
     #expect(usageCostText(report) == "추정 금액 $20.00 · API 단가 기준, 구독 요금제의 청구액 아님 · 단가 없음: model-a")
     #expect(usageCostText(S.emptyPeriod) == nil)
+    #expect(usageCostText(S.week) == "추정 금액 없음 · 단가 없음: model-a, model-b, model-c", "no price at all: no $0.00")
 }
 
 @Test func breakdownConclusionNamesTheCountAndTheLargest() {

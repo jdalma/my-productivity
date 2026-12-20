@@ -659,3 +659,23 @@ private func edges(_ heights: [CGFloat]) -> (tops: [CGFloat], bottoms: [CGFloat]
     #expect(taskAccessibilityValue(asked, now: now).contains("24시간 기록 없음 · 답 기다림"))
     #expect(!taskAccessibilityValue(fresh, now: now).contains("24시간"))
 }
+
+/// A task whose assignee's pane is gone, or who left the team, carries a tag that says which; it is not `담당 없음`,
+/// the tag of a task with no assignee.
+@Test func aTaskWhoseAssigneeIsGoneSaysWhetherThePaneClosedOrTheWorkerLeft() throws {
+    let now = try day("2026-12-20T12:00:00.000Z")
+    let json = """
+        {"tasks":[\(task("T1", "doing")),\(task("T2", "ready")),\(task("T3", "doing"))],"workers":[],"open_findings":[],"recent":[],"announcements":[],
+         "assignee_gone":[{"task_id":"T1","assignee":"dev","state":"doing","assignee_pane":"gone"},
+                          {"task_id":"T2","assignee":"old","state":"ready","assignee_pane":"removed"}]}
+        """
+    let d = JSONDecoder()
+    d.keyDecodingStrategy = .convertFromSnakeCase
+    let lines = Dictionary(uniqueKeysWithValues: taskPanels(try d.decode(TaskBoardStatus.self, from: Data(json.utf8))).values.joined().map { ($0.task.id, $0) })
+    let (closed, left, held) = (try #require(lines["T1"]), try #require(lines["T2"]), try #require(lines["T3"]))
+    #expect(goneTag(closed)?.text == "담당 pane 없음" && goneTag(closed)?.help.contains("dev") == true)
+    #expect(goneTag(left)?.text == "담당 팀에서 빠짐" && goneTag(left)?.help.contains("old") == true)
+    #expect(goneTag(held) == nil)
+    #expect(taskAccessibilityValue(closed, now: now).contains("담당 pane 없음"))
+    #expect(!taskAccessibilityValue(held, now: now).contains("pane"))
+}

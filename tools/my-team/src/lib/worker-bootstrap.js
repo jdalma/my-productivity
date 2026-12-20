@@ -319,11 +319,17 @@ without asking.${workerRole === 'worker' ? ' Seeing a peer here is NOT a reason 
 ${rosterList}
 
 ## Liveness
-- **Status**: Write to ${statusPath}:
+- **Status**: ${agentType === 'claude' ? `Claude Code hooks write ${statusPath}:
+  "working" when a prompt arrives, "idle" when your turn ends, "blocked" while
+  a permission prompt waits. You write only "done" | "failed" | "blocked" (with
+  a reason), which the hooks keep until you write "idle" or "working":
+  \`\`\`json
+  {"state": "done", "updated_at": "<ISO timestamp>"}
+  \`\`\`` : `Write to ${statusPath}:
   \`\`\`json
   {"state": "idle", "updated_at": "<ISO timestamp>"}
   \`\`\`
-  States: "idle" | "working" | "blocked" | "done" | "failed"
+  States: "idle" | "working" | "blocked" | "done" | "failed"`}
   \`my-team status\` shows this file to the user next to your stuck mail
   (spool/unread/pending). ${params.board ? 'A task you cannot go on with waits on the board (board-wait). Write\n  {"state": "blocked", "reason": "..."} only for a block no task explains\n  (your environment, a tool that fails), and say so in this pane\'s stdout.' : 'When blocked, write {"state": "blocked", "reason": "..."}\n  there and say so in this pane\'s stdout.'}
 

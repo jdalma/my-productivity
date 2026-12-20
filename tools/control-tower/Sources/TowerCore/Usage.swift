@@ -13,13 +13,17 @@ public struct UsageTokens: Codable, Hashable, Sendable {
     public var output: Int
     public var cacheRead: Int
     public var cacheCreation: Int
+    /// Of `cacheCreation`, what went to the 1-hour cache, which costs more to write than the 5-minute one.
+    public var cacheCreation1h: Int
     public var input: Int
     public var responses: Int
 
-    public init(output: Int = 0, cacheRead: Int = 0, cacheCreation: Int = 0, input: Int = 0, responses: Int = 0) {
+    public init(output: Int = 0, cacheRead: Int = 0, cacheCreation: Int = 0, input: Int = 0, responses: Int = 0,
+                cacheCreation1h: Int = 0) {
         self.output = output
         self.cacheRead = cacheRead
         self.cacheCreation = cacheCreation
+        self.cacheCreation1h = cacheCreation1h
         self.input = input
         self.responses = responses
     }
@@ -28,6 +32,7 @@ public struct UsageTokens: Codable, Hashable, Sendable {
         a.output += b.output
         a.cacheRead += b.cacheRead
         a.cacheCreation += b.cacheCreation
+        a.cacheCreation1h += b.cacheCreation1h
         a.input += b.input
         a.responses += b.responses
     }
@@ -344,7 +349,7 @@ public final class UsageLedger: Sendable {
             for r in day.rows where r.hour < sealed {
                 s.rows[UsageRowKey(hour: r.hour, session: r.session, model: r.model, kind: r.kind)] = UsageRow(
                     tokens: UsageTokens(output: r.output, cacheRead: r.cacheRead, cacheCreation: r.cacheCreation,
-                                        input: r.input, responses: r.responses),
+                                        input: r.input, responses: r.responses, cacheCreation1h: r.cacheCreation1h ?? 0),
                     rewrittenCache: r.rewrittenCache, rewrittenResponses: r.rewrittenResponses, last: r.last)
             }
             for c in day.compactions where c.hour < sealed {
@@ -446,7 +451,7 @@ public final class UsageLedger: Sendable {
                 let key = UsageRowKey(hour: hour, session: file.session, model: r.model, kind: fs.kind ?? .sdk)
                 var row = s.rows[key] ?? UsageRow()
                 row.tokens += UsageTokens(output: r.output, cacheRead: r.cacheRead, cacheCreation: r.cacheCreation,
-                                          input: r.input, responses: 1)
+                                          input: r.input, responses: 1, cacheCreation1h: r.cacheCreation1h)
                 row.last = max(row.last, Int(r.at))
                 if r.cacheCreation > 0, let pause, pause > r.cacheLifetime {
                     row.rewrittenCache += r.cacheCreation
@@ -475,7 +480,8 @@ public final class UsageLedger: Sendable {
             version: usageStoreVersion, day: usageDayName(day),
             rows: rows.map { key, row in
                 .init(hour: key.hour, session: key.session, model: key.model, kind: key.kind, output: row.tokens.output,
-                      cacheRead: row.tokens.cacheRead, cacheCreation: row.tokens.cacheCreation, input: row.tokens.input,
+                      cacheRead: row.tokens.cacheRead, cacheCreation: row.tokens.cacheCreation,
+                      cacheCreation1h: row.tokens.cacheCreation1h, input: row.tokens.input,
                       responses: row.tokens.responses, rewrittenCache: row.rewrittenCache,
                       rewrittenResponses: row.rewrittenResponses, last: row.last)
             },

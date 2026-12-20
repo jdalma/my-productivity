@@ -15,6 +15,9 @@ export function statusHooks(statusPath) {
     return {
         UserPromptSubmit: [entry('working')],
         Stop: [entry('idle')],
+        // a turn that ends on an API error or an Esc runs one of these instead of Stop
+        StopFailure: [entry('blocked')],
+        Interrupt: [entry('idle')],
         Notification: [{ matcher: WAITING_NOTIFICATIONS, ...entry('blocked') }],
     };
 }

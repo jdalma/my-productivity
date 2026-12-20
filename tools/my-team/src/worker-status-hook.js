@@ -16,7 +16,7 @@ let current = null;
 try { current = JSON.parse(readFileSync(file, 'utf-8')); } catch {}
 
 // prints nothing: a UserPromptSubmit hook's stdout would go into the worker's context
-const next = statusToWrite(current, state, state === 'blocked' ? input.message : null, new Date().toISOString());
+const next = statusToWrite(current, state, state === 'blocked' ? input.message ?? input.last_assistant_message ?? input.error : null, new Date().toISOString());
 if (next) {
     try { atomicWriteJson(file, next); } catch {}
 }

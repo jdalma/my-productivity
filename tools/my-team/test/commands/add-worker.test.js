@@ -795,7 +795,7 @@ test('--deny installs the guard hook for this worker only: --settings at launch,
         const settings = join(ctx.stateRoot, 'workers', 'carol', 'guard-settings.json');
         assert.deepEqual(spawned.launchArgs, ['--model', 'haiku', '--settings', settings]);
         assert.match(readFileSync(settings, 'utf-8'), /--deny 'push,repo-write'/);
-        assert.deepEqual(Object.keys(JSON.parse(readFileSync(settings, 'utf-8')).hooks).sort(), ['Notification', 'PreToolUse', 'SessionStart', 'Stop', 'UserPromptSubmit'], 'the guard, the protocol reload and the status writes share the one file');
+        assert.deepEqual(Object.keys(JSON.parse(readFileSync(settings, 'utf-8')).hooks).sort(), ['Interrupt', 'Notification', 'PreToolUse', 'SessionStart', 'Stop', 'StopFailure', 'UserPromptSubmit'], 'the guard, the protocol reload and the status writes share the one file');
         const carol = readManifest(ctx).workers.find((w) => w.name === 'carol');
         assert.deepEqual(carol.launch_args, ['--model', 'haiku'], 'a peer inheriting these flags does not inherit the rules');
     } finally { cleanup(ctx); }
@@ -809,7 +809,7 @@ test('without --deny no guard hook is installed (T59 d): a claude worker\'s sett
         await runAddWorker(validOpts(), deps);
         assert.deepEqual(spawned.launchArgs, settingsArgs(ctx));
         const { hooks } = JSON.parse(readFileSync(settingsArgs(ctx)[1], 'utf-8'));
-        assert.deepEqual(Object.keys(hooks).sort(), ['Notification', 'SessionStart', 'Stop', 'UserPromptSubmit'], 'no PreToolUse without deny');
+        assert.deepEqual(Object.keys(hooks).sort(), ['Interrupt', 'Notification', 'SessionStart', 'Stop', 'StopFailure', 'UserPromptSubmit'], 'no PreToolUse without deny');
         assert.match(hooks.Stop[0].hooks[0].command, new RegExp(`--file '${join(ctx.stateRoot, 'workers', 'carol', 'status.json')}' --state idle`));
         assert.equal(hooks.SessionStart[0].matcher, 'compact');
         const overlay = join(ctx.stateRoot, 'workers', 'carol', 'AGENTS.md');

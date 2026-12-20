@@ -32,6 +32,17 @@ test('a prompt writes working, the end of the turn idle, a permission prompt blo
     assert.ok(!Number.isNaN(Date.parse(idle.updated_at)), idle.updated_at);
 }));
 
+test('a turn ended by an API error is blocked with the error text; one ended by Esc is idle', () => withFile((file) => {
+    fire(file, 'UserPromptSubmit');
+    fire(file, 'StopFailure', { error: 'rate_limit', last_assistant_message: 'API Error: Rate limit reached' });
+    assert.deepEqual([read(file).state, read(file).reason], ['blocked', 'API Error: Rate limit reached']);
+    fire(file, 'UserPromptSubmit');
+    fire(file, 'StopFailure', { error: 'server_error' });
+    assert.equal(read(file).reason, 'server_error');
+    fire(file, 'Interrupt', { source: 'user', reason: 'stop' });
+    assert.equal(read(file).state, 'idle');
+}));
+
 test('the Notification hook is only for prompts that wait on the user, not the idle reminder of every wait', () => {
     const [{ matcher }] = statusHooks('/s/status.json').Notification;
     const types = matcher.split('|');

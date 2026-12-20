@@ -76,7 +76,7 @@ my-team start --continue --config ./my-team.json
    - 경고가 없어도 `tmux capture-pane -p -t <pane>`으로 각 pane을 한 번 훑는다 (notice가 입력창에 남아 제출되지 않았으면 Enter).
    - 마지막으로 `my-team status --team <team>`에서 전원 alive를 확인하고 보고한다.
 
-**정리는 반드시 `my-team shutdown`으로**: `shutdown`은 tmux 쪽만 닫고 state_root(manifest, mailbox, archive, `events.jsonl`, `board.db`)는 남긴다. split-pane 팀이면 이 팀의 워커 pane만 닫고 사용자의 pane은 남긴다. `tmux kill-session`은 사용자 세션까지 닫으므로 쓰지 않는다. 다시 띄울 때 `my-team start --continue`는 남은 state_root를 그대로 쓴다(작업판, 메일 유지). `--continue` 없이 `start`하면 이전 state_root를 `<state_root>.<시각>.bak`으로 옮기고 빈 상태로 시작한다.
+**정리는 반드시 `my-team shutdown`으로**: `shutdown`은 tmux 쪽만 닫고 state_root(manifest, mailbox, archive, `events.jsonl`, `board.db`)는 남긴다. split-pane 팀은 이 팀의 워커 pane만, dedicated-window 팀은 이 팀의 창만 닫는다. 두 방식의 팀은 사용자 세션 안에 있으므로 `tmux kill-session`을 쓰면 사용자 세션까지 닫힌다. detached-session 팀의 세션은 팀 자신의 것이라 shutdown도 그 세션을 닫는다. 다시 띄울 때 `my-team start --continue`는 남은 state_root를 그대로 쓴다(작업판, 메일 유지). `--continue` 없이 `start`하면 이전 state_root를 `<state_root>.<시각>.bak`으로 옮기고 빈 상태로 시작한다.
 
 **도중 작업 지시**: `my-team msg` / `my-team add-task` 명령은 없다. 사용자가 워커한테 추가 일감을 줄 때는 그 워커의 tmux pane에 직접 입력한다. 워커끼리 일감을 위임할 때는 `my-team api send-message`로 peer 메시지를 보낸다.
 

@@ -1,6 +1,7 @@
 # control-tower 아키텍처 분석 (T2)
 
 - 대상: `tools/control-tower` (기준 커밋 `6c0ca46`, 2026-11-23 시점 main)
+- 갱신: §1의 SwiftTerm 문장과 파일 표의 terminal 줄, §2.5의 추정 금액, board 상세의 tmux 창 절, 상태 표의 `AttachLink`, C4, C6, 테스트 표의 terminal 줄, §6 1번은 `f05b56a`(G30 머지 커밋 `e84751a`의 부모, 내용이 같다) 기준으로 고쳤다. 그 밖의 `path:line`은 `6c0ca46` 기준이다.
 - 방법: 코드 읽기만 했다. 코드 수정·커밋·my-team 상태 쓰기 명령 실행 없음.
 - 경로 약어: `ct/` = `tools/control-tower/Sources/`, `ctt/` = `tools/control-tower/Tests/`, `mt/` = `tools/my-team/src/`. 나머지는 레포 루트 기준 상대 경로, 런타임 경로는 `~/`.
 - 근거 표기: 모든 사실 진술에 `path:line`을 단다. 직접 확인하지 않은 항목은 **(추론)** 으로 표시한다.
@@ -22,7 +23,7 @@
 | `TowerCoreTests` | test (`Fixtures` 제외) | TowerCore, TowerTestSupport | `Package.swift:20` |
 | `TowerAppTests` | test | TowerApp, TowerCore, TowerTestSupport | `Package.swift:21` |
 
-외부 의존은 SwiftTerm `exact: 1.99.1` 하나뿐이며 board의 pane terminal(T46) 용도다 (`Package.swift:11-13`). `TowerCore/Resources/`에는 `highlight.min.js`와 라이선스 파일이 있다.
+외부 의존은 SwiftTerm `exact: 1.99.5` 하나뿐이며 board 상세의 tmux 창 터미널 용도다 (`Package.swift:12`, `:17`). `TowerCore/Resources/`에는 `highlight.min.js`와 라이선스 파일이 있다.
 
 역할 분담: README가 "`TowerCore` collects and judges, `TowerApp` is the menu bar app, and `tower-cli` prints the same data for scripts"라고 정의한다 (`tools/control-tower/README.md:7`).
 
@@ -72,11 +73,11 @@ TowerApp 주요 파일 역할:
 | 파일 | 역할 |
 |---|---|
 | `Tower.swift` | 상태 모델(`Tower`:7)과 모든 polling loop, focus/resume/launch/shutdown 액션 |
-| `BoardView.swift`, `Sidebar.swift` | board 창: 팀·워커·loose 세션·history 행, 상세(`PaneTerminal` 포함) |
+| `BoardView.swift`, `Sidebar.swift` | board 창: 팀·워커·loose 세션·history 행, 상세(`AttachTerminal` 포함, `BoardView.swift:1052`) |
 | `Dashboard*.swift` | 사용량 대시보드 (`UsageDashboard`:`Dashboard.swift:30`, `UsageAdvisor`:`DashboardAdvice.swift:11`) |
 | `TaskBoard*.swift`, `TaskDetailView.swift`, `GoalOrder*.swift`, `Decision*.swift` | 작업판 창 (패널/goal-order 뷰, 결정 브리프) |
 | `DiffWindow.swift`, `ChangesView.swift`, `ChangeTree.swift`, `CodeView.swift` | diff 창 (`ChangesState`:`ChangesView.swift:50`) |
-| `PaneControl.swift`, `PaneTerminal.swift` | tmux control mode 클라이언트(`PaneStream`:`PaneControl.swift:107`)와 SwiftTerm 뷰 |
+| `AttachTerminal.swift`, `TowerCore/TmuxAttach.swift` | 앱 전용 grouped session에 붙는 tmux 클라이언트를 SwiftTerm `LocalProcessTerminalView`로 띄운다 (`AttachTerminal.swift:20`, `:87`, `:220`; 명령 `TmuxAttach.swift:56`) |
 | `FocusRunner.swift` | argv 배열 실행기 (shell 없음, dry-run 지원) |
 | `TeamLaunch.swift` | `~/teams` config 목록, 팀 실행·재개·종료 명령 생성 |
 | `Notifier.swift` | `UNUserNotificationCenter` 알림 (`Notifier.swift:16`) |
@@ -163,6 +164,7 @@ TowerApp 주요 파일 역할:
 
 - 원장: `UsageLedger.shared`가 `CLAUDE_CONFIG_DIR`/`~/.claude` 아래 projects transcript를 증분 읽기(파일별 offset)하고, 합계를 `~/Library/Application Support/ControlTower/usage/v1`에 저장한다 (`ct/TowerCore/Usage.swift:265-266,307-312,364-400`). 파일 목록은 `<projects>/<dir>/<session>.jsonl`과 `<session>/subagents/` (`ct/TowerCore/Sources/ClaudeUsage.swift:11-24`). 토큰 필드는 `cache_read_input_tokens`, `cache_creation_input_tokens` 등 (`ClaudeUsage.swift:116-121`).
 - 정의: `cacheRead / (input + cacheCreation + cacheRead)` (`ct/TowerCore/WorkerCache.swift:19-23`). 응답 20개 미만이면 판단 보류, 90% 미만이면 low (`WorkerCache.swift:33-41`).
+- 추정 금액: 대시보드가 모델별 토큰에 API 단가를 곱한 추정 금액을 보인다 (`ct/TowerCore/UsageCost.swift:17`, `:47`, `:61`; 표시 `ct/TowerApp/Dashboard.swift:212-218`, `:273-285`). 단가가 있는 모델이 하나도 없으면 "추정 금액 없음"을 보인다 (`Dashboard.swift:216`). 단가는 공식 가격 페이지에서 옮겼다 (`UsageCost.swift:13-14`).
 - 워커 연결: 실행 중 워커의 `session.transcript` 집합을 `UsageDashboard.workerTranscripts`로 넘기고 (`ct/TowerApp/DashboardView.swift:35`, `ct/TowerApp/Dashboard.swift:53-54,362`), `sessionTotals`로 세션 전체 합계를 받아 (`Dashboard.swift:67,84`, `Usage.swift:489`) `workerCacheState`로 표시 (`Dashboard.swift:371,407-410`). codex 워커는 `.codex`로 제외 (`WorkerCache.swift:55`).
 - 이 앱이 디스크에 쓰는 것은 이 usage 저장소, advice 저장(`ct/TowerCore/UsageAdvice.swift:201,216`), launch.log, UserDefaults뿐이다 (grep `write(to|createFile|UserDefaults` 결과 기준).
 
@@ -184,11 +186,11 @@ TowerApp 주요 파일 역할:
 5. 실행은 `FocusRunner.run`: argv[0]이 `tmux`면 해석된 tmux prefix, 그 외 상대 이름은 `/usr/bin/<name>`, shell 없음, `TOWER_DRY_RUN`이면 파일에 기록만 (`ct/TowerApp/FocusRunner.swift:14-35`).
 - history 행 더블클릭: 실행 중이면 focus, 아니면 `planResume`으로 새 Ghostty 창에서 `claude --resume`/`codex resume` (`Tower.swift:197-212`, `Focus.swift:114-119`).
 
-**PaneControl / PaneTerminal (board 상세의 라이브 pane)**
+**AttachTerminal / TmuxAttach (board 상세의 tmux 창)**
 
-- `PaneStream.start()`가 `tmux -C attach-session -t <session> -f ignore-size`로 control mode 클라이언트를 띄운다 (`ct/TowerApp/PaneControl.swift:137-162`). `%output <pane>` 줄을 파싱해 SwiftTerm에 넣는다 (`PaneControl.swift:20-60`).
-- 사용자 입력은 `send-keys -H -t <pane> <hex>`로, 붙여넣기는 `set-buffer` + paste로 pane에 전달한다 (`PaneControl.swift:166-175`). 즉 이 경로는 pane에 쓴다 (5장 불일치 항목 참조).
-- 상세 화면에 `PaneTerminal(ref:)`로 붙고, pane마다 새 tmux 클라이언트를 만든다 (`ct/TowerApp/BoardView.swift:785-788`).
+- `attachCommand`가 대상 세션과 묶인 앱 전용 grouped session(`ct-<session>`)을 `new-session -A -t =<session> -s <group>`으로 만들거나 붙는다. 다른 클라이언트가 붙어 있으면 `-f ignore-size`를 붙인다 (`ct/TowerCore/TmuxAttach.swift:56-63`). 앱 세션에만 `mouse on`, `status off`, `destroy-unattached on`을 건다.
+- `AttachSession`이 그 명령을 SwiftTerm `LocalProcessTerminalView`의 프로세스로 띄운다 (`ct/TowerApp/AttachTerminal.swift:87`, `:117`). 터미널이 키보드를 가진 동안 사용자가 친 키는 이 tmux 클라이언트로 가서 pane에 들어간다 (`AttachTerminal.swift:9-10`, `:323-342`). 즉 이 경로는 pane에 쓴다 (6장 1번 참조).
+- 상세 화면의 `TerminalArea`가 `AttachTerminal(target:)`을 붙이고, group 이름이 바뀌면 새 클라이언트를 만든다 (`ct/TowerApp/BoardView.swift:1041`, `:1052`).
 
 ### 2.7 git diff
 
@@ -233,7 +235,7 @@ Timer/DispatchSource/FSEvents는 쓰지 않는다. `ct/` 전체 grep 결과 주�
 | `WorkerDiffTotals` | `ct/TowerApp/WorkerDiffTotals.swift:4-5` | `byFolder` |
 | `UsageAdvisor` | `ct/TowerApp/DashboardAdvice.swift:10-11` | `claude -p` 분석 결과 |
 | `ChangesState` | `ct/TowerApp/ChangesView.swift:49-50` | diff 창 1개의 로드 상태 |
-| `PaneLink` | `ct/TowerApp/PaneTerminal.swift:44-45` | pane terminal 입력 상태 |
+| `AttachLink` | `ct/TowerApp/AttachTerminal.swift:7-8` | 터미널이 보이지 않는 이유, 키보드를 가졌는지 |
 
 ### 3.3 수집 → UI 경로
 
@@ -274,9 +276,9 @@ Timer/DispatchSource/FSEvents는 쓰지 않는다. `ct/` 전체 grep 결과 주�
 
 ### C4. `workers/<w>/status.json`
 
-- MT: 워커 LLM에게 `{"state": "idle", "updated_at": ...}`, blocked 시 `reason` 기록을 지시 (`mt/lib/worker-bootstrap.js:229,273-279`). MT 자신은 `state`, `reason`만 읽는다 (`mt/commands/status.js:21-26`).
+- MT: claude 워커는 my-team이 심은 hook이 `state`, `updated_at`, `"by": "hook"`을 쓴다 (`mt/lib/status-hook.js:11-29`, `mt/commands/start.js:395`) 워커 자신은 `done`·`failed`·`blocked`(이유와 함께)만 쓴다. 그 밖의 워커는 AGENTS.md가 워커 LLM에게 `{"state": "idle", "updated_at": ...}`, blocked 시 `reason` 기록을 지시한다 (`mt/lib/worker-bootstrap.js:322-332`). MT 자신은 `state`, `reason`만 읽는다 (`mt/commands/status.js:21-26`).
 - CT: `state`, `reason`, `updated_at` 문자열만 (`MyTeam.swift:155-161`).
-- 깨지는 쪽: CT (표시 누락). 내용을 LLM이 쓰므로 형태 보장이 약하고, CT는 필드 단위로 관대하게 읽는다.
+- 깨지는 쪽: CT (표시 누락). claude가 아닌 워커는 LLM이 쓰므로 형태 보장이 약하고, CT는 필드 단위로 관대하게 읽는다.
 
 ### C5. mailbox / incoming-spool
 
@@ -288,6 +290,7 @@ Timer/DispatchSource/FSEvents는 쓰지 않는다. `ct/` 전체 grep 결과 주�
 
 - 호출: `my-team api <cmd> --input '{"team_name":..}' --json` (`ct/TowerCore/TaskBoard.swift:297-310`). MT 쪽 정의 `mt/cli.js:231-236,258`, 에러 형태 `{ok:false, code, message}` (`mt/cli.js:78`).
 - 응답 (board-status, task 없음): `{ok, store, tasks, workers[{name, role, assigned, in_hand, reviewing}], open_findings, recent, announcements, decisions}` (`mt/commands/api/board-status.js:6-8`, `mt/board/core/queries.js:303-321`). CT `TaskBoardStatus`는 `tasks`, `workers`, `openFindings`, `recent`, `announcements`, `decisions?`를 decode (`TaskBoard.swift:230-237`). `store`, `in_hand`는 무시.
+- 담당 liveness: task 없는 응답은 `workers[].pane`, `tasks[].assignee_pane`, `assignee_gone[{task_id, assignee, state, assignee_pane}]`을 더 낸다 (`mt/board/core/queries.js:362-368`, `:447`, `:461`). CT는 `assignee_gone`만 `assigneeGone`으로 decode하고(없으면 nil), 작업 행과 상세에 `담당 pane 없음`·`담당 팀에서 빠짐` 태그를 보인다 (`ct/TowerCore/TaskBoard.swift:245-255`, `:459`, `ct/TowerApp/TaskBoardPanels.swift:190`).
 - 응답 (task 지정): `{root, tasks, answers, progress, landings, verdicts, findings, fixed_elsewhere, notes}` (`mt/board/core/queries.js:286-297`) → CT `TaskFamily` (`TaskBoard.swift:943`).
 - goal-order: `{ok, goals:[{id, title, path, waves, ready_now, unregistered, cycle, errors}]}` (`mt/commands/api/goal-order.js:9`) → CT `GoalOrder` (`ct/TowerCore/GoalOrder.swift:9-23`).
 - 외부자 차단: MT는 `MY_TEAM_WORKER`가 다른 팀이면 `forbidden` (`mt/board/compose.js:98-103`). CT는 그 변수들을 제거하고 실행한다 (`TaskBoard.swift:256-257`).
@@ -368,7 +371,7 @@ TowerAppTests
 | SidebarTests | 70 | 사이드바 모델, 팀 run (`teamRuns`) |
 | TaskBoardViewTests / TaskDetailTests / TaskRowHistoryTests / DecisionViewsTests / GoalOrderLayoutTests | 39 / 15 / 10 / 16 / 11 | 작업판 UI 로직 |
 | TeamLaunchTests | 32 | config 목록, resume config, 실행 스크립트 |
-| PaneControlTests | 29 | control mode 파서, `PaneStream` |
+| TmuxAttachTests / TmuxAttachServerTests / AttachTerminalTests | 24 / 20 / 7 | attach 명령, 실제 tmux 서버에서 붙기, 터미널 뷰 |
 | DashboardTests / DashboardRenderTests / DashboardAdviceTests | 27 / 4 / 9 | 대시보드 |
 | ChangesStateTests / ChangeTreeTests / CodeNavigationTests / DiffContrastTests | 15 / 13 / 7 / 8 | diff 창 |
 | FocusRunnerTests / DryRunTests / LaunchTests / NotifierTests / OpenWindowsTests | 3 / 4 / 4 / 4 / 4 | 실행기, dry-run, 시작 종류, 알림, activation policy |
@@ -392,7 +395,7 @@ scripts/bundle-app.sh                        # release build, ad-hoc codesign, ~
 
 ## 6. 확인된 불일치·위험 (수정하지 않음)
 
-1. **"pane에 쓰지 않는다" 문구와 실제 코드 불일치.** README는 "It never types into a pane" (`tools/control-tower/README.md:5`), FocusRunner 주석은 "Focus is the only thing the app ever does to a pane" (`ct/TowerApp/FocusRunner.swift:12-13`). 하지만 `PaneStream.send`/`paste`가 `send-keys -H`, `set-buffer`로 사용자 입력을 pane에 보낸다 (`ct/TowerApp/PaneControl.swift:166-175`). 문서가 T46 pane terminal 이전 상태로 남은 것으로 보인다 **(추론)**.
+1. **"pane에 쓰지 않는다" 문구와 실제 코드 불일치.** README는 "It never types into a pane" (`tools/control-tower/README.md:5`), FocusRunner 주석은 "Focus is the only thing the app ever does to a pane" (`ct/TowerApp/FocusRunner.swift:12-13`). 하지만 board 상세의 터미널은 앱 전용 grouped session에 붙은 tmux 클라이언트이고, 사용자가 친 키가 pane에 들어간다 (`ct/TowerApp/AttachTerminal.swift:9-10`, `ct/TowerCore/TmuxAttach.swift:56-63`). `f05b56a`에서도 README 문장(`tools/control-tower/README.md:5`)과 FocusRunner 주석(`ct/TowerApp/FocusRunner.swift:12-13`)은 그대로다.
 2. **Claude/Codex 실행 중 세션 경로가 `CLAUDE_CONFIG_DIR`/`CODEX_HOME`을 무시.** history와 usage는 두 변수를 따르지만 (`ct/TowerCore/Sources/History.swift:94-98`, `ct/TowerCore/Usage.swift:307-311`), 실행 중 세션 수집은 `~/.claude/sessions`, `~/.claude/projects`, `~/.codex`를 하드코딩한다 (`ct/TowerCore/Sources/Claude.swift:59-60,117`, `ct/TowerCore/Sources/Codex.swift:135`). 변수를 설정한 환경에서는 live 세션과 history의 transcript 경로가 달라져 "실행 중" 표시가 어긋날 수 있다 **(추론)**.
 3. **`teamBase`의 manifest 경로 가정.** `<stateBase>/<team>/manifest.json`만 본다 (`ct/TowerApp/TeamLaunch.swift:185`). MT config는 `state_root`를 바꿀 수 있지만 (`mt/config/parser.js:5`), manifest 파일 자체는 `config.state_root` 아래에 쓰인다 (`mt/commands/start.js:477`). 커스텀 state_root 팀은 재개 시 manifest의 워커 목록·group을 잃고 config만으로 시작한다 **(추론)**. 영향은 재개에 그치지 않는다. `loadTeams`는 base 바로 아래 디렉토리의 `manifest.json`만 열거하므로 (`ct/TowerCore/Sources/MyTeam.swift:107-125`), base 밖 state_root 팀은 실행 중에도 board와 작업판에 나오지 않는다 (C1, C2).
 4. **liveness·mailbox 규칙 이중 구현.** C3, C5처럼 MT 로직을 Swift로 복제했고 공유 fixture나 계약 테스트가 없다. MT 쪽 변경이 CT 테스트를 깨지 않는다.

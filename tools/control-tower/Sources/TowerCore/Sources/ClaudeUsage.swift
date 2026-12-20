@@ -44,6 +44,7 @@ struct UsageResponse {
     var output: Int
     var cacheRead: Int
     var cacheCreation: Int
+    var cacheCreation1h: Int
     var cacheLifetime: TimeInterval
 }
 
@@ -111,14 +112,15 @@ private func add(_ record: [String: Any], to chunk: inout UsageChunk) {
         if chunk.cwd == nil { chunk.cwd = record["cwd"] as? String }
         if chunk.entrypoint == nil { chunk.entrypoint = record["entrypoint"] as? String }
         let usage = message["usage"] as? [String: Any] ?? [:]
-        let oneHour = (usage["cache_creation"] as? [String: Any])?["ephemeral_1h_input_tokens"] as? Int ?? 0
         // a count no response can have, negative or beyond a billion, is a damaged line: sums stay sums
         func tokens(_ key: String) -> Int {
             (usage[key] as? Int).flatMap { (0...1_000_000_000).contains($0) ? $0 : nil } ?? 0
         }
+        let cacheCreation = tokens("cache_creation_input_tokens")
+        let oneHour = min(cacheCreation, ((usage["cache_creation"] as? [String: Any])?["ephemeral_1h_input_tokens"] as? Int).map { max(0, $0) } ?? 0)
         chunk.events.append(.response(UsageResponse(
             id: id, at: at, model: model, input: tokens("input_tokens"), output: tokens("output_tokens"),
-            cacheRead: tokens("cache_read_input_tokens"), cacheCreation: tokens("cache_creation_input_tokens"),
+            cacheRead: tokens("cache_read_input_tokens"), cacheCreation: cacheCreation, cacheCreation1h: oneHour,
             cacheLifetime: oneHour > 0 ? 3600 : 300
         )))
     case "system":

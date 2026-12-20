@@ -58,6 +58,10 @@ struct UsageGroup: View {
                 .frame(height: 150 * (0.6 + 0.4 * scale))
                 Text(usageLegendText(report)).scaledFont(.caption1).foregroundStyle(.secondaryText)
                 Text(usageNumbersText(report)).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondaryText)
+                if let cost = usageCostText(report) {
+                    Text(cost).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(4)
@@ -269,6 +273,7 @@ private struct RankLine: View {
                 Text(row.label).scaledFont(.callout).lineLimit(1).truncationMode(.middle).help(rankTooltip(row))
                 Spacer(minLength: 8)
                 Text(usageTokenText(row.output)).scaledFont(.callout).monospacedDigit()
+                if let cost = row.cost { Text(cost).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondaryText) }
                 Text(sharePercentText(row.share)).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondaryText)
                     .frame(minWidth: 34 * scale, alignment: .trailing)
             }
@@ -277,7 +282,7 @@ private struct RankLine: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(row.label)
-        .accessibilityValue("출력 \(usageTokenText(row.output)) 토큰, \(sharePercentText(row.share))")
+        .accessibilityValue("출력 \(usageTokenText(row.output)) 토큰, \(sharePercentText(row.share))" + (row.cost.map { ", 추정 금액 \($0)" } ?? ""))
     }
 }
 

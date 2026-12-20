@@ -208,7 +208,7 @@ private func ranks(_ outputs: [Int]) -> [UsageRank] {
 @Test func rankRowsAreTheTopFiveThenTheRestSummedIntoOne() {
     let rows = usageRankRows(ranks([40, 20, 10, 10, 5, 5, 5, 5]), total: 100, by: .models)
     #expect(rows.map(\.name) == ["p0", "p1", "p2", "p3", "p4", "그 외 3개"])
-    #expect(rows.last == RankRow(name: "그 외 3개", label: "그 외 3개", output: 15, share: 0.15, isRest: true))
+    #expect(rows.last == RankRow(name: "그 외 3개", label: "그 외 3개", output: 15, share: 0.15, isRest: true, cost: "단가 없음"))
     #expect(rows[0].share == 0.4)
     #expect(!rows[0].isRest)
     #expect(usageRankRows(ranks([1, 1, 1, 1, 1]), total: 5, by: .models).map(\.isRest) == [false, false, false, false, false], "exactly 5: no rest line")
@@ -216,6 +216,23 @@ private func ranks(_ outputs: [Int]) -> [UsageRank] {
     #expect(usageRankRows(ranks([3]), total: 0, by: .models)[0].share == 0, "no output: no division by zero")
     let project = usageRankRows([UsageRank(name: "/Users/me/work/notes-app", tokens: UsageTokens(output: 3))], total: 3, by: .projects)[0]
     #expect((project.name, project.label) == ("/Users/me/work/notes-app", "notes-app"), "a project line shows its folder, keeps its path")
+}
+
+@Test func modelLinesShowAnEstimatedCostAndProjectLinesDoNot() {
+    let million = UsageTokens(output: 1_000_000)
+    let models = [UsageRank(name: "claude-opus-5-5", tokens: million), UsageRank(name: "model-a", tokens: million)]
+        + (0..<5).map { UsageRank(name: $0 == 4 ? "claude-sonnet-5-5" : "model-\($0)", tokens: UsageTokens(output: 10)) }
+    let rows = usageRankRows(models, total: 2_000_050, by: .models)
+    #expect(rows.map(\.cost) == ["$20.00", "단가 없음", "단가 없음", "단가 없음", "단가 없음", "$0.00+"])
+    #expect(usageRankRows(models, total: 2_000_050, by: .projects).allSatisfy { $0.cost == nil })
+}
+
+@Test func theCostLineSaysItIsNotTheSubscriptionBill() {
+    let report = S.report(.week, buckets: [], usual: nil, totals: UsageTokens(output: 1_000_000, responses: 1), activeDays: 1,
+                          models: [UsageRank(name: "claude-opus-5-5", tokens: UsageTokens(output: 1_000_000)),
+                                   UsageRank(name: "model-a", tokens: UsageTokens(output: 5))])
+    #expect(usageCostText(report) == "추정 금액 $20.00 · API 단가 기준, 구독 요금제의 청구액 아님 · 단가 없음: model-a")
+    #expect(usageCostText(S.emptyPeriod) == nil)
 }
 
 @Test func breakdownConclusionNamesTheCountAndTheLargest() {

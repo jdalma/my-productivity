@@ -137,3 +137,11 @@ test('listPanes: no tmux server means no panes; any other tmux failure is an err
         rmSync(root, { recursive: true, force: true });
     }
 });
+
+test('paneStates: alive or gone while the team runs; unknown for all when the team is down or tmux fails', async () => {
+    const { paneStates } = await import('../../src/board/compose.js');
+    const running = async () => [{ session: 'my-team-dead-abc', paneId: '%1', worker: 'pm' }];
+    assert.deepEqual(await paneStates(manifest, running), { pm: 'alive', dev: 'gone' });
+    assert.deepEqual(await paneStates(manifest, async () => []), { pm: 'unknown', dev: 'unknown' }, 'no tmux server');
+    assert.deepEqual(await paneStates(manifest, async () => { throw new Error('tmux: permission denied'); }), { pm: 'unknown', dev: 'unknown' });
+});

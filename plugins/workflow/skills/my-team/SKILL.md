@@ -76,7 +76,7 @@ my-team start --continue --config ./my-team.json
    - 경고가 없어도 `tmux capture-pane -p -t <pane>`으로 각 pane을 한 번 훑는다 (notice가 입력창에 남아 제출되지 않았으면 Enter).
    - 마지막으로 `my-team status --team <team>`에서 전원 alive를 확인하고 보고한다.
 
-**정리는 반드시 `my-team shutdown`으로**: state를 비우는 건 `shutdown`뿐이다. `tmux kill-session`으로 세션만 죽이면 state 디렉토리가 남아, 같은 `team_name`으로 다시 `start`할 때 이전 run의 `events.jsonl` / `archive` / `mailbox`를 그대로 상속한다.
+**정리는 반드시 `my-team shutdown`으로**: `shutdown`은 tmux 쪽만 닫고 state_root(manifest, mailbox, archive, `events.jsonl`, `board.db`)는 남긴다. split-pane 팀이면 이 팀의 워커 pane만 닫고 사용자의 pane은 남긴다. `tmux kill-session`은 사용자 세션까지 닫으므로 쓰지 않는다. 다시 띄울 때 `my-team start --continue`는 남은 state_root를 그대로 쓴다(작업판, 메일 유지). `--continue` 없이 `start`하면 이전 state_root를 `<state_root>.<시각>.bak`으로 옮기고 빈 상태로 시작한다.
 
 **도중 작업 지시**: `my-team msg` / `my-team add-task` 명령은 없다. 사용자가 워커한테 추가 일감을 줄 때는 그 워커의 tmux pane에 직접 입력한다. 워커끼리 일감을 위임할 때는 `my-team api send-message`로 peer 메시지를 보낸다.
 
@@ -89,7 +89,7 @@ Reach for `my-team` when **multiple unrelated repos** need to be edited and disc
 - **Per-worker cwd** — each worker runs at its own `cwd`; a single team can span multiple unrelated repos.
 - **Worktree per worker on demand** — `add-worker --worktree <branch>` creates `<repo>/.worktrees/<name>` and boots the worker there (parallel work on one repo). Merging and `git worktree remove` stay the user's job.
 - **Retiring a worker** — `remove-worker --team <team> --name <worker>` is the inverse of `add-worker`: off the roster, pane closed. The departure notice goes only to workers it affects — those with an open question addressed to it (read from their `sent_pending`) plus the orchestrator(s); everyone else sees the change in their next `mailbox-list` roster. State files and worktree dirs are kept.
-- **No task lifecycle** — my-team tracks no shared task objects (no claim/transition); roles are fixed at spawn.
+- **Task lifecycle on the board only** — a team whose config has `board` tracks tasks in `<state_root>/board.db`: `board-take` moves a task to doing, `board-land` to review, the reviewer's verdict to done, changes or held, and `board-wait` to waiting until pm records the answer. Without `board`, my-team tracks no shared task objects. Roles are fixed at spawn either way.
 - **User→worker channel** — the user types directly into the worker's tmux pane (no message CLI command).
 - **State root** — `~/.my-team/sessions/<team>/`.
 - **Peer-symmetric by default, roles optional** — with no `role` fields, workers communicate peer-to-peer via mailbox. A config may declare `role: "orchestrator" | "worker"` per worker: orchestrators initiate/delegate and are the team's cross-team gateway. Roles gate cross-team sends only — same-team worker→worker sends stay open in code — but in a role team the prompt routes collision checks through the orchestrator, so a direct worker→worker send is for topics the orchestrator delegated. Role 선언 시 orchestrator 최소 1명 필수.
@@ -102,7 +102,7 @@ Each worker gets a per-worker `AGENTS.md` overlay under `<state_root>/workers/<n
 
 ## Communication channels
 
-my-team은 기본이 **peer-to-peer 모델**이다 (task lifecycle 없음). 채널은 두 개뿐이다. `role` 필드를 선언한 팀에서는 cross-team 발신이 orchestrator로 제한된다(팀 내부는 누구나 누구에게나 발신 가능).
+my-team은 기본이 **peer-to-peer 모델**이다 (task lifecycle은 작업판 사용 팀에만 있다, 아래 「작업판」). 채널은 두 개뿐이다. `role` 필드를 선언한 팀에서는 cross-team 발신이 orchestrator로 제한된다(팀 내부는 누구나 누구에게나 발신 가능).
 
 **Cross-team**: `api send-message`에 `"to_team":"<팀이름>"`을 추가하면 다른 실행 중인 팀의 워커에게 팀 이름으로 메시지를 보낼 수 있다(세션명 불필요, 재시작에도 안정). role 팀의 인바운드는 orchestrator만 받는다. 옛 `to_session` 필드는 거부된다.
 

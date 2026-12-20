@@ -403,7 +403,13 @@ private struct TaskDetailBody: View {
                 }
                 .accessibilityElement(children: .combine)
             }
-            GridRow { PropertyName("담당", symbol: "person"); person(t.assignee) }
+            GridRow {
+                PropertyName("담당", symbol: "person")
+                HStack(spacing: 6) {
+                    person(t.assignee)
+                    if let gone = goneTag(line) { LineTag(text: gone.text, symbol: "person.slash", color: TaskColor.orange).help(gone.help) }
+                }
+            }
             GridRow { PropertyName("리뷰어", symbol: "eye"); person(t.reviewer) }
             if let d, let items = outline?.items, !items.isEmpty {
                 GridRow {

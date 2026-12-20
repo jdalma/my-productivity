@@ -69,6 +69,17 @@ export async function migrateBoardFile(file) {
     await store.close();
 }
 
+/**
+ * Each roster worker's pane as `alive`, `gone` or `unknown`, by liveness(). All are `unknown` when tmux cannot be asked or the
+ * team has no live worker pane (no tmux server, a copy of the state root under another session name): a team that is down
+ * would otherwise show every task as abandoned.
+ */
+export async function paneStates(manifest, panes = listPanes) {
+    let live;
+    try { live = liveness(manifest, await panes()); } catch { live = { team_alive: false }; }
+    return Object.fromEntries(manifest.workers.map((w) => [w.name, !live.team_alive ? 'unknown' : live.alive[w.name] ? 'alive' : 'gone']));
+}
+
 /** The write service for `actor`, with the team's notices, events and git checks wired in. */
 export function boardFor({ store, roster, manifest, actor }) {
     const root = manifest.state_root;

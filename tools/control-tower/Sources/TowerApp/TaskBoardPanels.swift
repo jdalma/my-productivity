@@ -185,6 +185,16 @@ func staleTag(_ line: TaskLine) -> (text: String, asked: Bool)? {
     return (asked ? "24시간 기록 없음 · 답 기다림" : "24시간 기록 없음", asked)
 }
 
+/// The tag of a task on the board's list of work whose assignee is gone: its pane closed, or it left the team. Not
+/// `담당 없음`, which is a task with no assignee at all.
+func goneTag(_ line: TaskLine) -> (text: String, help: String)? {
+    guard let g = line.gone else { return nil }
+    let who = g.assignee ?? "담당"
+    return g.assigneePane == "removed"
+        ? ("담당 팀에서 빠짐", "\(who)이(가) 팀에서 빠져 이 작업을 하는 워커가 없습니다")
+        : ("담당 pane 없음", "\(who)의 pane이 없어 이 작업을 하는 워커가 없습니다")
+}
+
 /// What VoiceOver says after a line's title (H6): where it is, how far it has come, who holds it, its tags and its
 /// last record.
 func taskAccessibilityValue(_ line: TaskLine, now: Date, todoTotal: Int? = nil) -> String {
@@ -198,6 +208,7 @@ func taskAccessibilityValue(_ line: TaskLine, now: Date, todoTotal: Int? = nil) 
     if let p = todoProgress(t, total: todoTotal) { parts.append(todoText(p)) }
     parts.append(["담당 \(t.assignee ?? "없음")", t.reviewer.map { "리뷰어 \($0)" }].compactMap { $0 }.joined(separator: ", "))
     if !line.decisions.isEmpty { parts.append("결정 \(line.decisions.joined(separator: ", ")) 대기") }
+    if let gone = goneTag(line) { parts.append(gone.text) }
     if let stale = staleTag(line) { parts.append(stale.text) }
     if !line.severities.isEmpty { parts.append("열린 지적 \(severityCounts(line.severities))") }
     parts += line.reasons.map(pmTurnText)
@@ -1225,6 +1236,9 @@ struct TaskPanelRow: View {
     private func tags(_ t: TaskBoardTask) -> some View {
         if !line.decisions.isEmpty {
             LineTag(text: "결정 " + line.decisions.joined(separator: ", "), symbol: "person.fill.questionmark", color: TaskColor.pink, filled: true)
+        }
+        if let gone = goneTag(line) {
+            LineTag(text: gone.text, symbol: "person.slash", color: TaskColor.orange).help(gone.help)
         }
         if let stale = staleTag(line) {
             LineTag(text: stale.text, symbol: "clock.badge.exclamationmark", color: stale.asked ? TaskColor.pink : TaskColor.orange)

@@ -232,7 +232,7 @@ function retire(rows) {
  * `since` for the next call; a cursor of another board (a new team's, R69 R2) starts from the beginning.
  * Nothing is marked read on the board.
  */
-export async function inbox(store, roster, worker, cursor = {}, { now } = {}) {
+export async function inbox(store, roster, worker, cursor = {}, { now, pane = {} } = {}) {
     const board = (await store.describe()).board_id;
     const since = cursor.board === board ? cursor : {};
     const after = (rows, seq) => rows.filter((r) => r.seq > (seq ?? 0));
@@ -260,6 +260,7 @@ export async function inbox(store, roster, worker, cursor = {}, { now } = {}) {
         },
         ...(pmsOf(roster).includes(worker) ? {
             stale_doing: staleDoing(all.sort(byPriority), log, decisions, now),
+            assignee_gone: assigneeGone(all, roster, pane),
             stale_counts: staleCounts(await store.list('finding', {}), await approvedLandings(store), decisions, now),
         } : {}),
         cursor: {
@@ -276,10 +277,6 @@ export async function approvedCommits(store, repos) {
     return new Set(landings.flatMap((l) => l.commits));
 }
 
-/**
- * The whole board (the app's view, D1·D2), or with `task` that task's family in full. `workers` counts work
- * only; whether a worker is alive is status.json's and tmux's to say.
- */
 /**
  * The failures named in REPEATED landings or more, by a check or by a rerun of it, most often first (T53): a
  * flaky test or a standing excuse that wants a task of its own. The names are those in `failures` and those
@@ -359,6 +356,19 @@ export function staleCounts(findings, approved, decisions, now = Date.now()) {
 }
 
 /**
+ * Where `name`'s pane stands: `pane[name]` (paneStates: `alive`, `gone`, `unknown`) for a roster worker, `removed` for a
+ * name the roster no longer has, null for no assignee.
+ */
+const assigneePane = (name, roster, pane) => !name ? null : roster.some((w) => w.name === name) ? pane[name] ?? 'unknown' : 'removed';
+
+/** The ready, doing and changes tasks whose assignee's pane is gone or who left the roster: nobody works them. */
+export function assigneeGone(tasks, roster, pane) {
+    return tasks.filter((t) => IN_HAND.includes(t.state))
+        .map((t) => ({ task_id: t.id, assignee: t.assignee, state: t.state, assignee_pane: assigneePane(t.assignee, roster, pane) }))
+        .filter((t) => ['gone', 'removed'].includes(t.assignee_pane));
+}
+
+/**
  * Each finding with the `reason` its last board-finding gave (null without one). A reason given for an earlier state
  * is dropped: an approve that fixes a backlog finding in `closes` moves it without a board-finding.
  */
@@ -371,7 +381,11 @@ async function withReasons(store, findings) {
     });
 }
 
-export async function status(store, roster, { task, open = false, now } = {}) {
+/**
+ * The whole board (the app's view, D1·D2), or with `task` that task's family in full. `pane` is paneStates' map: on the whole
+ * board each worker carries its `pane` and each task its `assignee_pane`, and `assignee_gone` lists the work nobody holds.
+ */
+export async function status(store, roster, { task, open = false, now, pane = {} } = {}) {
     const approved = await approvedLandings(store);
     if (task) {
         const row = (await store.get('task', task)) ?? (() => { throw new BoardError('not-found', `no task ${task}`); })();
@@ -416,7 +430,8 @@ export async function status(store, roster, { task, open = false, now } = {}) {
     const retired = retire(await store.list('announcement', {}));
     const summaries = progressSummaries(log);
     const hist = histories(log);
-    const tasks = (await store.list('task', {})).sort(byPriority).map((t) => withSummary(t, summaries, hist));
+    const tasks = (await store.list('task', {})).sort(byPriority)
+        .map((t) => ({ ...withSummary(t, summaries, hist), assignee_pane: assigneePane(t.assignee, roster, pane) }));
     const live = tasks.filter((t) => !TERMINAL.includes(t.state));
     const findings = await store.list('finding', {});
     const decisions = decisionsOf(log, tasks, await store.list('decision', {}));
@@ -429,6 +444,7 @@ export async function status(store, roster, { task, open = false, now } = {}) {
         workers: roster.map((w) => ({
             name: w.name,
             role: w.role ?? null,
+            pane: pane[w.name] ?? 'unknown',
             assigned: live.filter((t) => t.assignee === w.name).length,
             in_hand: live.filter((t) => t.assignee === w.name && IN_HAND.includes(t.state)).length,
             reviewing: live.filter((t) => judgesOf(t, roster).includes(w.name)).length,
@@ -442,6 +458,7 @@ export async function status(store, roster, { task, open = false, now } = {}) {
         decisions: decisions.filter((d) => !open || d.state === 'open').map(listed),
         ...(repeated.length ? { repeated_failures: repeated } : {}),
         stale_doing: staleDoing(tasks, log, decisions, now),
+        assignee_gone: assigneeGone(tasks, roster, pane),
         stale_counts: staleCounts(findings, approved, decisions, now),
     };
 }

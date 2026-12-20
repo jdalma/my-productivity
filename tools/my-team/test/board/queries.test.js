@@ -148,7 +148,7 @@ both('status: in_hand leaves out a worker\'s tasks that wait on someone else (re
     await as('core').take({ id: 'T4' });
     await as('core').wait({ id: 'T4', ...brief('Which?') });
     const core = (await status(store, ROSTER)).workers.find((w) => w.name === 'core');
-    assert.deepEqual(core, { name: 'core', role: 'worker', assigned: 4, in_hand: 1, reviewing: 0 });
+    assert.deepEqual(core, { name: 'core', role: 'worker', pane: 'unknown', assigned: 4, in_hand: 1, reviewing: 0 });
 });
 
 const brief = (question) => ({
@@ -256,9 +256,9 @@ both('status: every task, each worker\'s load, open findings, recent changes; or
     const all = await status(store, ROSTER);
     assert.equal(all.store.schema_version, SCHEMA_VERSION);
     assert.deepEqual(all.tasks.map((t) => [t.id, t.state]), [['T1', 'changes'], ['T1a', 'ready'], ['T2', 'new']]);
-    assert.deepEqual(all.workers.find((w) => w.name === 'core'), { name: 'core', role: 'worker', assigned: 1, in_hand: 1, reviewing: 0 });
-    assert.deepEqual(all.workers.find((w) => w.name === 'rv'), { name: 'rv', role: 'worker', assigned: 0, in_hand: 0, reviewing: 2 });
-    assert.deepEqual(all.workers.find((w) => w.name === 'pm'), { name: 'pm', role: 'orchestrator', assigned: 0, in_hand: 0, reviewing: 1 }, 'pm judges T2, which has no reviewer');
+    assert.deepEqual(all.workers.find((w) => w.name === 'core'), { name: 'core', role: 'worker', pane: 'unknown', assigned: 1, in_hand: 1, reviewing: 0 });
+    assert.deepEqual(all.workers.find((w) => w.name === 'rv'), { name: 'rv', role: 'worker', pane: 'unknown', assigned: 0, in_hand: 0, reviewing: 2 });
+    assert.deepEqual(all.workers.find((w) => w.name === 'pm'), { name: 'pm', role: 'orchestrator', pane: 'unknown', assigned: 0, in_hand: 0, reviewing: 1 }, 'pm judges T2, which has no reviewer');
     assert.deepEqual(all.open_findings.map((f) => f.id), ['R1 M1']);
     assert.deepEqual(all.recent.at(-1).action, 'add');
     assert.ok(all.recent.length <= 20);
@@ -570,6 +570,39 @@ both('stale_doing: every worker of a team that declares no roles is pm and gets 
     for (const w of ['a', 'b']) {
         assert.deepEqual((await inbox(store, roster, w, {}, { now: T0 + 25 * 3_600_000 })).stale_doing.map((t) => t.task_id), ['T1'], w);
     }
+});
+
+both('assignee_gone: ready, doing and changes work whose assignee has no pane or left the roster; tmux unknown flags nothing', async ({ store }) => {
+    const roster = [...ROSTER, { name: 'old', role: 'worker' }];
+    const as = (actor) => createBoard({ store, roster: () => roster, actor, now: () => new Date().toISOString(),
+        git: { range: async (repo, base, commit) => ({ ancestor: true, commits: [commit] }) } });
+    for (const [id, assignee] of [['T1', 'core'], ['T2', 'app'], ['T3', 'app'], ['T4', 'old'], ['T5', 'app']]) {
+        await as('pm').add({ id, title: id, assignee, reviewer: 'rv', ...full });
+    }
+    await as('pm').add({ id: 'T6', title: 'T6', ...full });
+    await as('app').take({ id: 'T2' });
+    await as('app').take({ id: 'T3' });
+    await as('app').land(land('T3', H('3')));
+    await as('app').take({ id: 'T5' });
+    await as('app').land(land('T5', H('5')));
+    await as('rv').verdict(judge('T5#1', H('5'), 'changes', { findings: [{ code: 'M1', severity: 'must', summary: 's', repro: 'r' }] }));
+    const pane = { pm: 'alive', core: 'alive', app: 'gone', rv: 'alive' };   // 'old' left the roster: ROSTER does not have it
+
+    const board = await status(store, ROSTER, { pane });
+    assert.deepEqual(board.assignee_gone, [
+        { task_id: 'T2', assignee: 'app', state: 'doing', assignee_pane: 'gone' },
+        { task_id: 'T4', assignee: 'old', state: 'ready', assignee_pane: 'removed' },
+        { task_id: 'T5', assignee: 'app', state: 'changes', assignee_pane: 'gone' },
+    ], 'T1 is held by a live pane, T3 waits on the reviewer, T6 has no assignee');
+    assert.deepEqual(Object.fromEntries(board.tasks.map((t) => [t.id, t.assignee_pane])),
+        { T1: 'alive', T2: 'gone', T3: 'gone', T4: 'removed', T5: 'gone', T6: null });
+    assert.deepEqual(board.workers.map((w) => [w.name, w.pane]), [['pm', 'alive'], ['core', 'alive'], ['app', 'gone'], ['rv', 'alive']]);
+    assert.deepEqual((await inbox(store, ROSTER, 'pm', {}, { pane })).assignee_gone, board.assignee_gone);
+    assert.equal('assignee_gone' in (await inbox(store, ROSTER, 'core', {}, { pane })), false, 'pm only');
+
+    const unknown = await status(store, ROSTER);
+    assert.deepEqual(unknown.assignee_gone.map((t) => t.task_id), ['T4'], 'without tmux only the roster tells: no live worker is flagged');
+    assert.deepEqual([...new Set(unknown.workers.map((w) => w.pane))], ['unknown']);
 });
 
 test('staleDoing: a record in the future is not stale; a doing task the log does not know counts from its last update', () => {

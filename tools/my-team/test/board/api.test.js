@@ -66,6 +66,10 @@ test('board-status, board-inbox and board-review-queue read a board team\'s boar
     assert.equal(s.code, 0, s.err);
     assert.deepEqual(s.json.tasks.map((x) => [x.id, x.state]), [['T1', 'review'], ['T2', 'ready']]);
     assert.equal(s.json.store.adapter, 'sqlite');
+    // no tmux session carries this team's name: its panes are unknown, and no task is shown as abandoned
+    assert.deepEqual(s.json.workers.map((w) => w.pane), ['unknown', 'unknown', 'unknown']);
+    assert.deepEqual(s.json.tasks.map((x) => x.assignee_pane), ['unknown', 'unknown']);
+    assert.deepEqual(s.json.assignee_gone, []);
     assert.doesNotMatch(s.err, /ExperimentalWarning/);
 
     const fam = cli(base, ['board-status', '--input', '{"team_name":"bt","task":"T1"}', '--json']);

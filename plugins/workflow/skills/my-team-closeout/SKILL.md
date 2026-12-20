@@ -57,7 +57,7 @@ my-team api send-message --input '{"team_name":"<team>","from_worker":"<me>","to
 
 ### A5. 전송 후
 
-status.json을 갱신한다: 완료 주장이면 `{"state":"done","reason":"closeout 보고, 검증 대기"}`, 미완료 주장이면 `state:"idle"`에 미완료 요지를 적는다. 이후 **새 작업을 시작하지 않는다.** 수신자의 질문에 답하는 것만 한다 — 수신자가 재검증하는 동안 코드가 움직이면 검증이 무효가 된다. 사용자가 pane에서 새 지시를 주면 그때는 따른다(closeout은 자동 취소되므로 수신자에게 한 줄 알린다).
+status.json을 갱신한다: 완료 주장이면 `{"state":"done","reason":"closeout 보고, 검증 대기"}`를 쓴다. 미완료 주장이면 claude 워커는 쓰지 않는다(턴이 끝나면 hook이 idle을 쓰고, 미완료 요지는 보고서에 있다). 다른 CLI 워커는 `state:"idle"`에 미완료 요지를 적는다. 이후 **새 작업을 시작하지 않는다.** 수신자의 질문에 답하는 것만 한다 — 수신자가 재검증하는 동안 코드가 움직이면 검증이 무효가 된다. 사용자가 pane에서 새 지시를 주면 그때는 따른다(closeout은 자동 취소되므로 수신자에게 한 줄 알린다).
 
 ---
 

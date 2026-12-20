@@ -240,6 +240,18 @@ public struct TaskBoardStatus: Decodable, Hashable, Sendable {
     /// The doing and changes tasks with no record for over 24 hours, as my-team counts them; nil from a my-team
     /// without the list.
     public var staleDoing: [TaskBoardStale]? = nil
+    /// The ready, doing and changes tasks whose assignee's pane is gone or who left the roster (T232); nil from a
+    /// my-team without the list.
+    public var assigneeGone: [TaskBoardGone]? = nil
+}
+
+/// A row of `assignee_gone`. `assigneePane` is `gone` (the team runs and the assignee's pane is not there) or `removed`
+/// (the roster no longer has the assignee).
+public struct TaskBoardGone: Decodable, Hashable, Sendable {
+    public var taskId: String
+    public var assignee: String?
+    public var state: String?
+    public var assigneePane: String?
 }
 
 /// A row of `stale_doing`. A my-team before the row carried them gives no `state` and no `open_decisions`.
@@ -413,6 +425,8 @@ public struct TaskLine: Hashable, Sendable {
     public var decisions: [String] = []
     /// The task's row in the board's list of no record for over 24 hours.
     public var stale: TaskBoardStale? = nil
+    /// The task's row in the board's list of work whose assignee is gone.
+    public var gone: TaskBoardGone? = nil
 }
 
 public struct SeverityCount: Hashable, Sendable {
@@ -442,13 +456,14 @@ public func taskPanels(_ s: TaskBoardStatus) -> [TaskPanel: [TaskLine]] {
     let byTask = Dictionary(grouping: s.openFindings, by: \.taskId)
     let open = openDecisions(s)
     let stale = Dictionary((s.staleDoing ?? []).map { ($0.taskId, $0) }, uniquingKeysWith: { a, _ in a })
+    let gone = Dictionary((s.assigneeGone ?? []).map { ($0.taskId, $0) }, uniquingKeysWith: { a, _ in a })
     let lines = s.tasks.map { t in
         let f = byTask[t.id] ?? []
         let counts = Dictionary(grouping: f, by: \.severity)
             .map { SeverityCount(severity: $0.key, count: $0.value.count) }
             .sorted { (severityRank[$0.severity, default: 3], $0.severity) < (severityRank[$1.severity, default: 3], $1.severity) }
         return TaskLine(task: t, child: false, reasons: reasons(t, findings: f), findingCount: f.count, severities: counts,
-                        decisions: open.filter { $0.related.contains(t.id) }.map(\.id), stale: stale[t.id])
+                        decisions: open.filter { $0.related.contains(t.id) }.map(\.id), stale: stale[t.id], gone: gone[t.id])
     }
     let order = { (a: TaskLine, b: TaskLine) in (a.task.priority, a.task.id) < (b.task.priority, b.task.id) }
     var out: [TaskPanel: [TaskLine]] = [:]

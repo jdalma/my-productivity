@@ -594,3 +594,19 @@ private func decodeTask(_ history: String?) throws -> TaskBoardTask {
     #expect(try status(base).staleDoing == nil, "a my-team without the list")
     #expect(taskPanels(try status(base)).values.joined().allSatisfy { $0.stale == nil })
 }
+
+/// The board's list of work whose assignee is gone (T232): my-team asks tmux, the app only reads the list. A my-team
+/// before the list has no field, and no line carries a row.
+@Test func theBoardsWorkWhoseAssigneeIsGoneIsReadAndPutOnItsLines() throws {
+    let rows = #"""
+        ,"assignee_gone":[{"task_id":"T1","assignee":"dev","state":"doing","assignee_pane":"gone"},
+                          {"task_id":"T2","assignee":"old","state":"ready","assignee_pane":"removed"}]}
+        """#
+    let base = statusJSON(tasks: [task("T1", "doing"), task("T2", "ready"), task("T3", "doing")])
+    let s = try status(String(base.dropLast()) + rows)
+    #expect(s.assigneeGone?.map(\.taskId) == ["T1", "T2"] && s.assigneeGone?[1].assigneePane == "removed")
+    let gone = Dictionary(uniqueKeysWithValues: taskPanels(s).values.joined().map { ($0.task.id, $0.gone) })
+    #expect(gone["T1"]??.assigneePane == "gone" && gone["T2"]??.assignee == "old" && gone["T3"]! == nil)
+    #expect(try status(base).assigneeGone == nil, "a my-team without the list")
+    #expect(taskPanels(try status(base)).values.joined().allSatisfy { $0.gone == nil })
+}

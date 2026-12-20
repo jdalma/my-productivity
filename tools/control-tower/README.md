@@ -129,6 +129,9 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   a task that goes on with a decision open stays in its panel with the same tag. A panel with nothing keeps its head.
   A doing or changes task the board lists as having no record for over 24 hours (`stale_doing`; my-team counts the
   hours) has an orange `24시간 기록 없음` tag, pink `24시간 기록 없음 · 답 기다림` when an open decision is tied to it.
+  A ready, doing or changes task the board lists as having its assignee gone (`assignee_gone`; my-team asks tmux) has an
+  orange `담당 pane 없음` tag, `담당 팀에서 빠짐` when the assignee left the roster, on its line and beside 담당 in its detail.
+  A my-team without the list shows neither.
   A line shows the task's state icon, id, title, step (등록 → 배정 → 작업 → 리뷰 → 끝), to-do bar (`4/6` from the ticket),
   assignee → reviewer, tags (결정, findings, `pm 차례 · …`, 수정 요청, 취소됨, 제출 직전) and how long it has stood.
   The last progress record is under it. A narrow list puts the step, to-do, people and tags on the second line.

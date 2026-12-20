@@ -65,7 +65,7 @@ my-team api send-message --input '{"team_name":"<team>","from_worker":"<me>","to
 - **git 기준점**: `git -C <cwd> rev-parse HEAD`가 파일의 `head_commit`과 같은가. 다르면 워커가 회신 후에도 커밋한 것이다 → 해당 워커에게 확인.
 - **의존 짝 맞추기**: A가 "B의 X를 기다림"이라고 썼는데 B 파일에 X가 없으면 어긋남이다. team.md의 의존 표에 `불일치`로 적는다.
 - **결정 필요 중복·충돌**: 여러 워커가 같은 결정을 다른 전제로 묻고 있으면 하나로 합친다.
-- **열린 질문**: 각 워커 파일의 `열린 질문` + PM 자신의 `sent_pending`. shutdown이 메일박스를 치우므로 여기 적지 않은 질문은 사라진다.
+- **열린 질문**: 각 워커 파일의 `열린 질문` + PM 자신의 `sent_pending`. shutdown은 메일박스를 남기지만, 다시 띄운 워커는 새 대화라서 그 질문을 왜 보냈는지 모른다. `--continue` 없이 start하면 메일박스도 `.bak`으로 옮겨진다. 그래서 열린 질문은 여기 적는다.
 
 ### A5. team.md 작성
 

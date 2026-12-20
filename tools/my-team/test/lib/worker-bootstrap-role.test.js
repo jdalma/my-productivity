@@ -28,12 +28,15 @@ test('T100: only the orchestrator is told to spread work, split tickets, leave m
     for (const re of rules) { assert.match(pm, re); assert.doesNotMatch(dev, re); }
 });
 
-test('Liveness asks for the status file my-team status reads, and for no heartbeat file, which nothing reads', () => {
+test('Liveness names the status file my-team status reads, and no heartbeat file, which nothing reads', () => {
     for (const [name, role] of [['pm', 'orchestrator'], ['dev', 'worker'], ['solo', null]]) {
         const text = overlayFor(name, role);
-        assert.match(text, new RegExp(`## Liveness\\n- \\*\\*Status\\*\\*: Write to [^\\n]*workers/${name}/status\\.json`));
+        assert.match(text, new RegExp(`## Liveness\\n- \\*\\*Status\\*\\*: Claude Code hooks write [^\\n]*workers/${name}/status\\.json`));
+        assert.match(text, /You write only "done" \| "failed" \| "blocked"/, 'a claude worker writes only what no hook sees');
         assert.doesNotMatch(text, /heartbeat/i);
     }
+    const codex = generateWorkerOverlay({ teamName: 'demo', workerName: 'cody', agentType: 'codex', teamRoster: roster, instructionStateRoot: '/s/demo' });
+    assert.match(codex, /## Liveness\n- \*\*Status\*\*: Write to [^\n]*workers\/cody\/status\.json/, 'no hooks for another agent: it writes every state');
 });
 
 test('orchestrator overlay carries the delegation discipline and cross-team gateway duty', () => {

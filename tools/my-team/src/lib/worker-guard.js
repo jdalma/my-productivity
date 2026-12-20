@@ -606,7 +606,8 @@ function ownSettings(launchArgs, cwd) {
 /**
  * The launch arguments that install a claude worker's hooks: `--settings <workerDir>/guard-settings.json` (the
  * file written here; Claude Code adds its hooks to the user's own). The hooks are its deny rules (PreToolUse)
- * and the ones given in `hooks` (the protocol reload, lib/protocol-reload.js); none of either, no file.
+ * and the ones given in `hooks` (the protocol reload, lib/protocol-reload.js; the status writes,
+ * lib/status-hook.js); none of either, no file.
  * A `--settings` among the worker's own `launchArgs` is merged in: its settings stay, its hooks run beside
  * these. Other agents have no such hooks: deny rules are not applied and `warning` says so.
  */

@@ -2,7 +2,7 @@
 
 One view of every my-team worker and every Claude Code / Codex session on this Mac: who is waiting for you, for how long, and a click to jump to that tmux pane.
 
-Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a new Ghostty window runs `claude --resume <id>` or `codex resume <id>` in that session's directory); starting a team in the background (팀 실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; and saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it. It never types into a pane, never closes a single session, and never reads a my-team mailbox in a way that consumes it.
+Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a new Ghostty window runs `claude --resume <id>` or `codex resume <id>` in that session's directory); starting a team in the background (팀 실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); and writing the `아주 자세히` version of a report, ticket or decision when they press that button. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session, and never reads a my-team mailbox in a way that consumes it.
 
 A Swift package for macOS 14+. `TowerCore` collects and judges, `TowerApp` is the menu bar app, and `tower-cli` prints the same data for scripts.
 
@@ -44,7 +44,11 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   level, a bar per day or hour, the other token kinds as numbers), 어디에 (projects or models, the top five and the
   rest) and 새는 곳 (cache written again after a pause longer than the cache was kept, 5 minutes or an hour, and
   sessions compacted 3 times or more). A sentence is only shown when its sample is large enough, and names what it
-  compares with. Click a sentence to scroll to its group; double-click a project to search the sidebar for it, a
+  compares with. 사용량 and each model line of 어디에 also show an estimated cost in USD at the API prices in
+  `UsageCost.swift` (copied from Anthropic's pricing page on 2026-12-20), which is not what a subscription bills. A
+  model without a price there shows 단가 없음: Claude Haiku 5.5 is one, as its price depends on each request's prompt
+  length and the app keeps hourly sums. Fast mode, US-only inference and batch discounts are not counted, and a day
+  stored before the app kept the 1-hour cache share prices every cache write at the 5-minute rate. Click a sentence to scroll to its group; double-click a project to search the sidebar for it, a
   session to open it (⌘[ comes back). Last, 실행 중인 워커: each live my-team worker's prompt cache hit rate,
   cache read ÷ (input + cache creation + cache read), over its whole current session whatever the period, with
   its subagents' apart; 낮음 marks a rate under 90% after 20 responses. Click a worker to open its row.

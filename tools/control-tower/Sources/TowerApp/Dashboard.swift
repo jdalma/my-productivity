@@ -203,6 +203,21 @@ func usageNumbersText(_ report: UsageReport) -> String {
     return "응답 \(responses) · cache 읽기 \(usageTokenText(t.cacheRead)) · cache 생성 \(usageTokenText(t.cacheCreation)) · 입력 \(usageTokenText(t.input))"
 }
 
+func usageDollarText(_ dollars: Double) -> String {
+    dollars.formatted(.currency(code: "USD").locale(Locale(identifier: "en_US")))
+}
+
+/// "추정 금액 $12.34 · API 단가 기준, 구독 요금제의 청구액 아님"; nil with no responses. With no model priced it
+/// names no amount, which would read as nothing spent.
+func usageCostText(_ report: UsageReport) -> String? {
+    guard report.totals.responses > 0 else { return nil }
+    let total = usageCostTotal(report.models)
+    let names = total.unpriced.joined(separator: ", ")
+    if total.unpriced.count == report.models.count { return "추정 금액 없음 · 단가 없음: \(names)" }
+    let unpriced = total.unpriced.isEmpty ? "" : " · 단가 없음: \(names)"
+    return "추정 금액 \(usageDollarText(total.dollars)) · API 단가 기준, 구독 요금제의 청구액 아님\(unpriced)"
+}
+
 /// A bar's x label: the hour for today, the weekday for a week, the day of the month for 30 days.
 func bucketAxisLabel(_ start: Date, period: UsagePeriod, calendar: Calendar = .current) -> String {
     switch period {
@@ -255,6 +270,9 @@ struct RankRow: Hashable {
     /// 0...1 of the period's output.
     var share: Double
     var isRest: Bool
+    /// A model line's estimated cost, "단가 없음" without a price; nil on a project line. The rest line sums what
+    /// has a price and ends in "+" when some do not.
+    var cost: String? = nil
 }
 
 /// The top 5, then "그 외 n개" for the rest, so the list never grows past 6 lines however many projects there are.
@@ -262,11 +280,20 @@ func usageRankRows(_ ranks: [UsageRank], total: Int, by breakdown: UsageBreakdow
     func row(_ name: String, _ label: String, _ output: Int, rest: Bool) -> RankRow {
         RankRow(name: name, label: label, output: output, share: total > 0 ? Double(output) / Double(total) : 0, isRest: rest)
     }
-    let top = ranks.prefix(5).map { row($0.name, breakdown.label(of: $0.name, among: ranks), $0.tokens.output, rest: false) }
+    func cost(_ ranks: some Collection<UsageRank>) -> String? {
+        guard breakdown == .models else { return nil }
+        let total = usageCostTotal(Array(ranks))
+        if total.unpriced.count == ranks.count { return "단가 없음" }
+        return usageDollarText(total.dollars) + (total.unpriced.isEmpty ? "" : "+")
+    }
+    var top = ranks.prefix(5).map { row($0.name, breakdown.label(of: $0.name, among: ranks), $0.tokens.output, rest: false) }
+    for i in top.indices { top[i].cost = cost(ranks[i...i]) }
     guard ranks.count > 5 else { return top }
     let rest = ranks.dropFirst(5)
     let name = "그 외 \(rest.count)개"
-    return top + [row(name, name, rest.reduce(0) { $0 + $1.tokens.output }, rest: true)]
+    var restRow = row(name, name, rest.reduce(0) { $0 + $1.tokens.output }, rest: true)
+    restRow.cost = cost(rest)
+    return top + [restRow]
 }
 
 /// What opening a line puts in the sidebar search: the project's folders as its line shows them, which the search

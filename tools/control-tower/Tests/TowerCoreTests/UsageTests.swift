@@ -67,7 +67,7 @@ private let now = at("2026-03-10T12:30:00Z")
     let ledger = t.ledger()
     await ledger.refresh(now: now)
     let report = ledger.report(.today, now: now, calendar: calendar())
-    #expect(report.totals == UsageTokens(output: 40, cacheRead: 100, cacheCreation: 10, input: 3, responses: 1))
+    #expect(report.totals == UsageTokens(output: 40, cacheRead: 100, cacheCreation: 10, input: 3, responses: 1, cacheCreation1h: 10))
     #expect(report.computedAt == now)
     #expect(report.progress.done)
 }
@@ -183,7 +183,7 @@ private let now = at("2026-03-10T12:30:00Z")
 
     let second = t.ledger()
     let stored = second.report(.month, now: now, calendar: calendar())
-    #expect(stored.totals == UsageTokens(output: 10, cacheCreation: 5, responses: 1))
+    #expect(stored.totals == UsageTokens(output: 10, cacheCreation: 5, responses: 1, cacheCreation1h: 5))
     #expect(stored.sessions.map(\.project) == ["/work/example-project"])
     #expect(stored.sessions.map(\.compactions) == [1])
 
@@ -196,7 +196,7 @@ private let now = at("2026-03-10T12:30:00Z")
     let later = at("2026-03-10T12:50:00Z")
     await second.refresh(now: later)
     let report = second.report(.month, now: later, calendar: calendar())
-    #expect(report.totals == UsageTokens(output: 13, cacheCreation: 5, responses: 2))
+    #expect(report.totals == UsageTokens(output: 13, cacheCreation: 5, responses: 2, cacheCreation1h: 5))
     #expect(report.compactions == [UsageCompactionGroup(compactions: 1, sessions: 1)])
 }
 
@@ -616,8 +616,8 @@ private func unlock(_ path: String, _ mode: Int = 0o644) { try? FileManager.defa
     #expect(Set(totals.keys) == [t.session("w1")])
     let w1 = try #require(totals[t.session("w1")])
     // both days, whatever period the dashboard shows
-    #expect(w1.main == UsageTokens(cacheRead: 9000, cacheCreation: 1100, input: 15, responses: 2))
-    #expect(w1.subagent == UsageTokens(cacheRead: 300, cacheCreation: 99, input: 1, responses: 1))
+    #expect(w1.main == UsageTokens(cacheRead: 9000, cacheCreation: 1100, input: 15, responses: 2, cacheCreation1h: 1100))
+    #expect(w1.subagent == UsageTokens(cacheRead: 300, cacheCreation: 99, input: 1, responses: 1, cacheCreation1h: 99))
     #expect(w1.compactions == 1)
     #expect(cacheHitRateText(w1.main) == "89.0%")
     #expect(cacheHitRateText(w1.subagent) == "75.0%")
@@ -654,4 +654,38 @@ private func unlock(_ path: String, _ mode: Int = 0o644) { try? FileManager.defa
     #expect(workerCacheState(worker(.claude, transcript: "/p/b.jsonl"), totals: totals) == .noResponses)
     #expect(workerCacheState(worker(.claude, transcript: nil), totals: totals) == .noSession)
     #expect(workerCacheState(worker(.codex, transcript: "/p/a.jsonl"), totals: totals) == .codex)
+}
+
+@Test func cacheWrittenForAnHourIsKeptApartAndSurvivesARestart() async throws {
+    let t = try Transcripts()
+    try t.add(t.session("s1"), [
+        response("m1", "2026-03-08T10:00:00Z", output: 1, cacheCreation: 7, oneHourCache: true),
+        response("m2", "2026-03-08T10:01:00Z", output: 1, cacheCreation: 3, oneHourCache: false),
+    ])
+    await t.ledger().refresh(now: now)
+    let restarted = t.ledger().report(.month, now: now, calendar: calendar())
+    #expect(restarted.totals.cacheCreation == 10)
+    #expect(restarted.totals.cacheCreation1h == 7)
+}
+
+@Test func aStoredDayWithoutTheHourShareReadsItAsZero() throws {
+    let row = #"{"hour":1,"session":"s","model":"m","kind":"interactive","output":1,"cacheRead":0,"cacheCreation":4,"input":0,"responses":1,"rewrittenCache":0,"rewrittenResponses":0,"last":0}"#
+    let decoded = try JSONDecoder().decode(StoredUsageDay.Row.self, from: Data(row.utf8))
+    #expect(decoded.cacheCreation1h == nil)
+}
+
+@Test func costPricesEachTokenKindAtTheModelsRate() throws {
+    // Opus 5.5: $4 input, $5 5m write, $8 1h write, $0.20 read, $20 output per million
+    let tokens = UsageTokens(output: 1_000_000, cacheRead: 10_000_000, cacheCreation: 3_000_000, input: 500_000, cacheCreation1h: 1_000_000)
+    let cost = try #require(usageCost(tokens, model: "claude-opus-5-5"))
+    #expect(abs(cost - (20 + 2 + 10 + 8 + 2)) < 1e-9)
+    #expect(usageCost(tokens, model: "claude-haiku-4-5-20251001") == usageCost(tokens, model: "claude-haiku-4-5"), "a dated id is its model")
+}
+
+@Test func aModelWithoutAPriceHasNoCostAndIsNamed() {
+    let tokens = UsageTokens(output: 1_000_000)
+    #expect(usageCost(tokens, model: "model-a") == nil)
+    #expect(usageCost(tokens, model: "claude-opus-5-5-preview") == nil, "only an 8-digit date is dropped")
+    let total = usageCostTotal([UsageRank(name: "claude-sonnet-5-5", tokens: tokens), UsageRank(name: "model-a", tokens: tokens)])
+    #expect(total == UsageCostTotal(dollars: 10, unpriced: ["model-a"]))
 }

@@ -39,6 +39,8 @@ struct StoredUsageDay: Codable {
         var output: Int
         var cacheRead: Int
         var cacheCreation: Int
+        /// nil in a day written before the 1-hour share was kept: its cache writes are priced as 5-minute ones.
+        var cacheCreation1h: Int?
         var input: Int
         var responses: Int
         var rewrittenCache: Int

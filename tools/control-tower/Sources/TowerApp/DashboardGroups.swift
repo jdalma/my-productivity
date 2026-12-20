@@ -272,8 +272,8 @@ private struct RankLine: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(row.label).scaledFont(.callout).lineLimit(1).truncationMode(.middle).help(rankTooltip(row))
                 Spacer(minLength: 8)
-                Text(usageTokenText(row.output)).scaledFont(.callout).monospacedDigit()
-                if let cost = row.cost { Text(cost).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondaryText) }
+                Text(usageTokenText(row.output)).scaledFont(.callout).monospacedDigit().fixedSize()
+                if let cost = row.cost { Text(cost).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondaryText).fixedSize() }
                 Text(sharePercentText(row.share)).scaledFont(.callout).monospacedDigit().foregroundStyle(.secondaryText)
                     .frame(minWidth: 34 * scale, alignment: .trailing)
             }

@@ -1,7 +1,7 @@
 import Foundation
 
-// The task board of a my-team team (T70; design: board-view.md). Read only, through
-// `my-team api board-status --json`: the app never opens board.db and never runs a command that writes.
+// The task board of a my-team team (T70; design: board-view.md). Read through `my-team api board-status --json`:
+// the app never opens board.db. Its one board write is the user's answer to a decision (Decisions.swift).
 // "Task board" here, since `Board` is this app's snapshot of sessions.
 
 public struct TaskBoardTask: Decodable, Hashable, Sendable {

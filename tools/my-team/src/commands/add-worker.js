@@ -32,6 +32,7 @@ import { ensureWorkerStateDir, generateWorkerOverlay } from '../lib/worker-boots
 import { atomicWriteJson } from '../lib/fs-utils.js';
 import { guardLaunch } from '../lib/worker-guard.js';
 import { protocolReloadHook } from '../lib/protocol-reload.js';
+import { statusHooks } from '../lib/status-hook.js';
 import {
     isWorkerAlive, addWorkerPane, applyTeamLayout, sendToWorker,
     spawnWorkerInPane, waitForPaneReady,
@@ -250,11 +251,11 @@ async function addValidatedWorker(opts, deps, manifest, anchor, newWorker) {
     const overlayPath = join(stateRoot, 'workers', opts.name, 'AGENTS.md');
     await writeFile(overlayPath, overlay, 'utf-8');
 
-    // deny rules and the protocol reload after a compaction: hooks passed with --settings, kept out of the
-    // manifest's launch_args (T59)
+    // deny rules, the protocol reload after a compaction and the status.json writes: hooks passed with
+    // --settings, kept out of the manifest's launch_args (T59)
     const guard = guardLaunch({
         agentType: opts.agentType, deny: validated.deny, cwd, workerDir: join(stateRoot, 'workers', opts.name), launchArgs,
-        hooks: { SessionStart: [protocolReloadHook(overlayPath, overlay)] },
+        hooks: { SessionStart: [protocolReloadHook(overlayPath, overlay)], ...statusHooks(join(stateRoot, 'workers', opts.name, 'status.json')) },
     });
     if (guard.warning) console.warn(`[my-team] worker '${opts.name}': ${guard.warning}`);
 

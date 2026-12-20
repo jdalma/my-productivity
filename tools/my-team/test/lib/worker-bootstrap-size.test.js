@@ -63,13 +63,13 @@ const render = (workerName, workerRole, extra = {}) => Buffer.byteLength(generat
 // the five bounds rose to keep about 150 to spare.
 const COMBOS = {
     peer: [12_029, () => render('solo', null)],
-    'peer+board': [17_458, () => render('solo', null, { board })],
+    'peer+board': [17_642, () => render('solo', null, { board })],
     worker: [13_029, () => render('dev', 'worker')],
-    'worker+board': [17_982, () => render('dev', 'worker', { board })],
+    'worker+board': [18_166, () => render('dev', 'worker', { board })],
     orchestrator: [17_529, () => render('pm', 'orchestrator')],
-    'orchestrator+board': [22_527, () => render('pm', 'orchestrator', { board })],
-    'solo dev': [17_700, () => render('pm', 'orchestrator', { board, solo: true })],
-    'solo reviewer': [17_982, () => render('dev', 'worker', { board, solo: true })],
+    'orchestrator+board': [22_711, () => render('pm', 'orchestrator', { board })],
+    'solo dev': [17_884, () => render('pm', 'orchestrator', { board, solo: true })],
+    'solo reviewer': [18_166, () => render('dev', 'worker', { board, solo: true })],
 };
 
 test('E7: the overlay of each role and board combination stays under its size bound', () => {

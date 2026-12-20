@@ -34,6 +34,7 @@ import {
 import { atomicWriteJson } from '../lib/fs-utils.js';
 import { guardLaunch } from '../lib/worker-guard.js';
 import { protocolReloadHook } from '../lib/protocol-reload.js';
+import { statusHooks } from '../lib/status-hook.js';
 import { listPanes, runningByManifest } from '../lib/team-liveness.js';
 import { lastHandoff, sendStartupNotices, startupNotice } from '../lib/startup-notice.js';
 import { mailAndState } from './status.js';
@@ -387,11 +388,11 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
             );
         }
 
-        // deny rules and the protocol reload after a compaction: hooks passed with --settings, kept out of
-        // the manifest's launch_args (T59)
+        // deny rules, the protocol reload after a compaction and the status.json writes: hooks passed with
+        // --settings, kept out of the manifest's launch_args (T59)
         const guard = guardLaunch({
             agentType: w.agent_type, deny: w.deny, cwd: w.cwd, workerDir, launchArgs,
-            hooks: { SessionStart: [protocolReloadHook(overlayPath, overlay)] },
+            hooks: { SessionStart: [protocolReloadHook(overlayPath, overlay)], ...statusHooks(join(workerDir, 'status.json')) },
         });
         if (guard.warning) console.warn(`[my-team] worker '${w.name}': ${guard.warning}`);
 

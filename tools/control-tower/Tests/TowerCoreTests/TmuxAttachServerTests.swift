@@ -581,7 +581,7 @@ private func ended(in workspace: String) -> HistorySession {
 }
 
 /// Resumes in a folder of `server`'s with `script` as claude, run with `path` as the app runs it.
-private func resume(_ server: Server, name: String, script: String, path: String = "/usr/bin:/bin") throws -> (target: AttachTarget?, folder: String) {
+private func resume(_ server: Server, name: String, script: String, path: String = "/usr/bin:/bin") throws -> String {
     let folder = (server.socket as NSString).deletingLastPathComponent + "/my #S app"
     try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     let claude = folder + "/claude"
@@ -590,47 +590,59 @@ private func resume(_ server: Server, name: String, script: String, path: String
     let argv = try #require(planResume(ended(in: folder), name: name, bins: [.claude: claude], tmux: server.tmux))
     let r = try runCommand(argv, timeout: 10, env: ["PATH": path], unset: ["TMUX", "TMUX_PANE"])
     #expect(r.status == 0, "\(r.stderr)")
-    return (resumeTarget(name, tmux: server.tmux), folder)
+    return folder
 }
 
 @Test(.enabled(if: realTmux != nil))
 func aResumeRunsInTheWorkspaceWithTheAppsPathAndTheAppAttachesToIt() throws {
     try withServer { server in
-        let (found, folder) = try resume(server, name: "claude-x", script: "echo \"$PWD|$PATH|$*\" > out; exec sleep 600",
+        let folder = try resume(server, name: "claude-x", script: "echo \"$PWD|$PATH|$*\" > out; exec sleep 600",
                                          path: "/usr/bin:/bin:/home/.local/bin")
-        let target = try #require(found)
+        guard case .running(let target)? = readResume("claude-x", tmux: server.tmux) else { Issue.record("not running"); return }
         eventually("the program ran") { FileManager.default.fileExists(atPath: folder + "/out") }
         try eventually("its line is written") {
             let line = try String(contentsOfFile: folder + "/out", encoding: .utf8).trimmed
             return line.hasSuffix("/my #S app|/usr/bin:/bin:/home/.local/bin|--resume 0123456789")
         }
-        #expect(readResume(target, tmux: server.tmux) == .running)
         let pty = try Pty(attachCommand(target, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
         eventually("the app is attached") { server.clients() == ["ct-claude-x"] }
-        #expect(readResume(target, tmux: server.tmux) == .running, "the app's own session in the group changes nothing")
+        #expect(readResume("claude-x", tmux: server.tmux) == .running(target), "the app's own session in the group changes nothing")
     }
 }
 
 @Test(.enabled(if: realTmux != nil))
 func aFailedResumeKeepsItsReasonAndOneThatEndsWellLeavesNothing() throws {
     try withServer { server in
-        let failed = try #require(try resume(server, name: "bad", script: "echo 'No conversation found' >&2; exit 1").target)
+        _ = try resume(server, name: "bad", script: "echo 'No conversation found' >&2; exit 1")
         eventually("the reason is read") {
-            if case .failed(let reason)? = readResume(failed, tmux: server.tmux) { reason.contains("No conversation found") } else { false }
+            if case .failed(let reason)? = readResume("bad", tmux: server.tmux) { reason.contains("No conversation found") } else { false }
         }
-        let good = try resume(server, name: "good", script: "sleep 0.3; exit 0").target
+        _ = try resume(server, name: "good", script: "sleep 0.3; exit 0")
         eventually("the session is gone") { !server.sessions().contains("good") }
-        if let good { #expect(readResume(good, tmux: server.tmux) == .ended) }
+        #expect(readResume("good", tmux: server.tmux) == .ended)
     }
 }
 
 @Test(.enabled(if: realTmux != nil))
 func aStartedSessionThatEndsInAnErrorLeavesNoPane() throws {
     try withServer { server in
-        let t = try #require(try resume(server, name: "claude-x", script: "sleep 600; exit 1").target)
-        try server.run(keepNoFailedPane(t, tmux: []))
+        _ = try resume(server, name: "claude-x", script: "sleep 600; exit 1")
+        try server.run(keepNoFailedPane("claude-x", tmux: []))
         try server.run(["send-keys", "-t", "=claude-x:", "C-c"])
         eventually("the session is gone") { server.sessions() == ["team"] }
+    }
+}
+
+/// A tmux that does not answer in time says nothing about the resume: it is neither gone nor failed for no reason.
+@Test(.enabled(if: realTmux != nil), arguments: ["list-panes", "capture-pane"])
+func aTmuxThatDoesNotAnswerDoesNotEndAResume(slowCommand: String) throws {
+    try withServer { server in
+        _ = try resume(server, name: "bad", script: "echo 'No conversation found' >&2; exit 1")
+        eventually("the resume has failed") { if case .failed? = readResume("bad", tmux: server.tmux) { true } else { false } }
+        let slow = (server.socket as NSString).deletingLastPathComponent + "/slow-tmux"
+        try Data("#!/bin/sh\ncase \"$*\" in *\(slowCommand)*) sleep 3;; esac\nexec '\(realTmux!)' \"$@\"\n".utf8).write(to: URL(fileURLWithPath: slow))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: slow)
+        #expect(readResume("bad", tmux: [slow, "-S", server.socket]) == nil)
     }
 }

@@ -247,8 +247,11 @@ final class Tower {
                     throw FocusError.noWorkspace(h.workspace)
                 }
                 try await FocusRunner.run([argv], env: myTeamEnvironment(), dryRun: attachDryRun())
-                let target = await Task.detached { resumeTarget(name) }.value
-                resumes.started(h.transcriptPath, target)
+                resumes.made(h.transcriptPath, name: name)
+                // anything else is the next refresh's to settle
+                if case .running(let target)? = await Task.detached(operation: { readResume(name) }).value {
+                    resumes.found(h.transcriptPath, target)
+                }
             } catch {
                 resumes.end(h.transcriptPath)
                 showAlert("세션을 resume하지 못함", error)
@@ -258,15 +261,16 @@ final class Tower {
 
     /// Hands each resume the board now has to its own row, and says why one failed.
     private func settleResumes(_ board: Board) async {
-        for (path, target) in resumes.targets {
-            guard let state = await Task.detached(operation: { readResume(target) }).value else { continue }
+        for (path, name) in resumes.names {
+            guard let state = await Task.detached(operation: { readResume(name) }).value else { continue }
             switch state {
-            case .running:
+            case .running(let target):
+                resumes.found(path, target)
                 guard let row = resumedScreen(target, in: board, home: homeDirectory()) else { continue }
-                try? await FocusRunner.run([keepNoFailedPane(target)], dryRun: attachDryRun())
+                try? await FocusRunner.run([keepNoFailedPane(name)], dryRun: attachDryRun())
                 resumedRows[path] = row
             case .failed(let reason):
-                try? await FocusRunner.run([towerTmux + ["kill-session", "-t", "=" + target.session]], dryRun: attachDryRun())
+                try? await FocusRunner.run([towerTmux + ["kill-session", "-t", "=" + name]], dryRun: attachDryRun())
                 show(Failure(title: "세션을 resume하지 못함", reason: reason))
             case .ended: break
             }
@@ -440,24 +444,31 @@ struct OpenWindows: Equatable {
 
 /// The history rows being resumed, by transcript path, until the board has their sessions.
 struct SessionResumes: Equatable {
-    private var started: [String: AttachTarget?] = [:]
+    private struct Resume: Equatable {
+        /// Its tmux session, once made.
+        var name: String?
+        var target: AttachTarget?
+    }
+    private var started: [String: Resume] = [:]
 
-    /// What each resume's terminal attaches to, once its tmux session is made.
-    var targets: [String: AttachTarget] { started.compactMapValues { $0 } }
+    var names: [String: String] { started.compactMapValues(\.name) }
+
+    /// What each resume's terminal attaches to, once tmux has told.
+    var targets: [String: AttachTarget] { started.compactMapValues(\.target) }
 
     /// false while the row is already being resumed: a second click starts no second process on the conversation.
     mutating func begin(_ transcript: String) -> Bool {
         guard started[transcript] == nil else { return false }
-        started.updateValue(nil, forKey: transcript)
+        started[transcript] = Resume()
         return true
     }
 
-    /// `target` nil: the tmux session is gone already.
-    mutating func started(_ transcript: String, _ target: AttachTarget?) {
-        started[transcript] = target.map { .some($0) }
-    }
+    mutating func made(_ transcript: String, name: String) { started[transcript]?.name = name }
 
-    mutating func end(_ transcript: String) { started.removeValue(forKey: transcript) }
+    /// Nothing for a resume that has ended meanwhile.
+    mutating func found(_ transcript: String, _ target: AttachTarget) { started[transcript]?.target = target }
+
+    mutating func end(_ transcript: String) { started[transcript] = nil }
 }
 
 /// The row of the session a resume's pane runs, once the board has it.

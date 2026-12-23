@@ -11,7 +11,10 @@ private let target = AttachTarget(session: "claude-x", window: "@4", pane: "%7",
     let begun2 = r.begin("/t")
     #expect(!begun2, "the second click of a double click on ▶")
     #expect(r.targets.isEmpty)
-    r.started("/t", target)
+    r.made("/t", name: "claude-x")
+    #expect(r.names == ["/t": "claude-x"], "kept, and looked for again, while tmux has not told its pane")
+    #expect(r.targets.isEmpty)
+    r.found("/t", target)
     #expect(r.targets == ["/t": target])
     let begun3 = r.begin("/t")
     #expect(!begun3)
@@ -20,13 +23,13 @@ private let target = AttachTarget(session: "claude-x", window: "@4", pane: "%7",
     #expect(begun4)
 }
 
-@Test func aResumeWhoseSessionIsGoneAlreadyCanBeAskedAgain() {
+@Test func aLateAnswerDoesNotBringBackAResumeThatEnded() {
     var r = SessionResumes()
     _ = r.begin("/t")
-    r.started("/t", nil)
+    r.made("/t", name: "claude-x")
+    r.end("/t")
+    r.found("/t", target)
     #expect(r.targets.isEmpty)
-    let begun5 = r.begin("/t")
-    #expect(begun5)
 }
 
 @Test func aResumeGoesToTheRowOfTheSessionInItsPane() {

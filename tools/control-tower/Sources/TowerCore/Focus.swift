@@ -128,30 +128,30 @@ public func planResume(_ s: HistorySession, name: String, bins: [AgentKind: Stri
         + [";", "set-option", "-w", "-t", "=\(name):", "remain-on-exit", "failed"]
 }
 
-/// Takes the resume's `remain-on-exit` off its window: a session that has started ends with its program, however it ends.
-public func keepNoFailedPane(_ t: AttachTarget, tmux: [String] = towerTmux) -> [String] {
-    tmux + ["set-option", "-w", "-u", "-t", "=\(t.session):", "remain-on-exit"]
-}
-
-/// What the app's terminal attaches to for the resume in the tmux session `name`; nil when it is not there.
-public func resumeTarget(_ name: String, tmux: [String] = towerTmux) -> AttachTarget? {
-    listPanes(tmux: tmux)?.first { $0.session == name }
-        .map { AttachTarget(session: name, window: $0.window, pane: $0.pane, othersAttached: false) }
+/// Takes the `remain-on-exit` off the window of the resume in the tmux session `name`: a session that has started ends
+/// with its program, however it ends.
+public func keepNoFailedPane(_ name: String, tmux: [String] = towerTmux) -> [String] {
+    tmux + ["set-option", "-w", "-u", "-t", "=\(name):", "remain-on-exit"]
 }
 
 public enum ResumeState: Equatable, Sendable {
-    case running
+    /// What the app's terminal attaches to.
+    case running(AttachTarget)
     /// The program ended with an error; what its pane shows.
     case failed(String)
     /// The program ended without one, or its session was closed.
     case ended
 }
 
-/// nil when tmux did not answer.
-public func readResume(_ t: AttachTarget, tmux: [String] = towerTmux) -> ResumeState? {
+/// How the resume in the tmux session `name` is; nil when tmux did not answer, which says nothing about the resume.
+public func readResume(_ name: String, tmux: [String] = towerTmux) -> ResumeState? {
     guard let panes = listPanes(tmux: tmux) else { return nil }
-    guard let pane = panes.first(where: { $0.session == t.session && $0.pane == t.pane }) else { return .ended }
-    return pane.dead ? .failed(capturePane(pane.pane, tmux: tmux).trimmed) : .running
+    guard let pane = panes.first(where: { $0.session == name }) else { return .ended }
+    guard pane.dead else {
+        return .running(AttachTarget(session: name, window: pane.window, pane: pane.pane, othersAttached: false))
+    }
+    guard let r = try? runCommand(tmux + ["capture-pane", "-p", "-S", "-40", "-t", pane.pane], timeout: 2), r.status == 0 else { return nil }
+    return .failed(r.stdout.trimmed)
 }
 
 /// The argv that opens a new Ghostty window in `cwd` running `commandLine` with our PATH; with `keepOpen` the window

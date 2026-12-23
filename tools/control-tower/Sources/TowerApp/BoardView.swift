@@ -129,6 +129,7 @@ struct BoardView: View {
             Button("확인") {}
         } message: { Text($0.reason) }
         .modifier(ShutdownConfirmation(tower: tower))
+        .modifier(OnResumed(tower: tower, follow: followResumed))
         .onChange(of: activeState, initial: true) { tower.windows.boardKey = activeState == .key }
         .onAppear {
             tower.windows.board = true
@@ -250,7 +251,8 @@ struct BoardView: View {
             DetailView(board: board, model: model, history: tower.history, selection: selection,
                        starting: tower.launches.teams, repick: repicks,
                        keyboard: keyboardScreen == nav.current ? keyboardRequests : 0, home: home,
-                       taskBoards: tower.taskBoards, ide: ide, openTask: { openTaskBoard($0.team, task: $0.task) },
+                       taskBoards: tower.taskBoards, resumes: tower.resumes.targets, ide: ide,
+                       openTask: { openTaskBoard($0.team, task: $0.task) },
                        openBoard: { openTaskBoard($0) }, openPane: { pane in
                            // F1 to F12 in a team's terminal: the worker of that pane, in the board as it is now
                            if let board = tower.board, let row = workerRow(ofPane: pane, in: board, home: home) {
@@ -356,7 +358,7 @@ struct BoardView: View {
     private func historyList(_ model: SidebarModel) -> some View {
         List(selection: paneSelection(.history)) {
             ForEach(model.history, id: \.transcriptPath) { h in
-                HistoryRowView(h: h, now: Date(), home: home) { tower.open(h) }.tag(RowID.history(h.transcriptPath))
+                HistoryRowView(h: h, now: Date(), home: home) { resume(h) }.tag(RowID.history(h.transcriptPath))
             }
             if model.historyRemaining > 0 {
                 Button("더 보기 (남은 \(model.historyRemaining)개)") { historyLimit += historyPageSize }
@@ -392,8 +394,27 @@ struct BoardView: View {
         case .diff: if let row { openWindow(id: "diff", value: DiffTarget(workspace: row.session.cwd)) }
         case .copyPath: if let row { copy(row.session.cwd) }
         case .copyResume: if let h = historyEntry(id, model) { copy(resumeCopyText(h)) }
-        case .resume: if let h = historyEntry(id, model) { tower.open(h) }
+        case .resume: if let h = historyEntry(id, model) { resume(h) }
         }
+    }
+
+    /// The board has a resumed session: its screen follows the history row's, unless the user left that one.
+    private func followResumed(_ rows: [String: RowID]) {
+        guard case .history(let path) = nav.current.row, let row = rows[path] else { return }
+        // the history row's terminal may be gone by now, and the keyboard with it: only a text field or an editor keeps it
+        let takesKeyboard = arrivingTerminalTakesKeyboard(from: NSApp.keyWindow?.firstResponder, askedFrom: nil)
+        keyboardScreen = nil
+        reveal(row)
+        nav.go(Screen(row))
+        if takesKeyboard { typeInto(Screen(row)) }
+    }
+
+    /// The row's own screen shows the resume's terminal, which takes the keyboard.
+    private func resume(_ h: HistorySession) {
+        let screen = Screen(.history(h.transcriptPath))
+        pick(screen)
+        typeInto(screen)
+        tower.open(h)
     }
 
     private var opened: OpenedTeams { OpenedTeams(stored: storedOpened) }
@@ -781,7 +802,7 @@ private struct HistoryRowView: View {
             Text(relativeTime(h.updatedAt, now: now)).scaledFont(.caption1).foregroundStyle(.secondaryText).fixedSize()
             if let run {
                 RunButton(label: "세션 실행", action: run)
-                    .help("실행: 새 Ghostty 창에서 이 세션을 resume합니다(더블 클릭과 같음)")
+                    .help("실행: 앱 안의 터미널에서 이 세션을 resume합니다(더블 클릭과 같음)")
             }
         }
         .help(historyTooltip(h, home: home))
@@ -802,6 +823,20 @@ private struct RunButton: View {
     }
 }
 
+/// A modifier of its own: one more `onChange` in the board's body is too much for the type checker.
+private struct OnResumed: ViewModifier {
+    let tower: Tower
+    let follow: ([String: RowID]) -> Void
+
+    func body(content: Content) -> some View {
+        content.onChange(of: tower.resumedRows, initial: true) { _, rows in
+            guard !rows.isEmpty else { return }
+            tower.resumedRows = [:]
+            follow(rows)
+        }
+    }
+}
+
 private struct DetailView: View {
     let board: Board
     let model: SidebarModel
@@ -815,6 +850,8 @@ private struct DetailView: View {
     let keyboard: Int
     let home: String
     let taskBoards: [String: TaskBoardState]
+    /// The terminals of the history rows being resumed, by transcript path.
+    let resumes: [String: AttachTarget]
     let ide: IdeState
     /// Opens the task's team's task board window on it.
     let openTask: (TaskRef) -> Void
@@ -931,9 +968,10 @@ private struct DetailView: View {
     }
 
     private func past(_ h: HistorySession) -> some View {
-        detailBody(
+        let attach = resumes[h.transcriptPath]
+        return detailBody(
             title: historyTitle(h),
-            badges: { Text(h.live ? "실행 중" : "종료됨").scaledFont(.caption1).foregroundStyle(.secondaryText) },
+            badges: { Text(attach != nil ? "여는 중" : h.live ? "실행 중" : "종료됨").scaledFont(.caption1).foregroundStyle(.secondaryText) },
             facts: [
                 ("에이전트", agentName(h.agent)),
                 ("워크스페이스", abbreviate(h.workspace, home: home)),
@@ -942,8 +980,8 @@ private struct DetailView: View {
             ],
             workspace: h.workspace,
             conversation: [("최근 프롬프트", h.lastPrompt ?? "")],
-            ide: false,
-            attach: nil,
+            ide: attach != nil,
+            attach: attach,
             tasks: nil)
     }
 

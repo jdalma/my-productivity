@@ -87,6 +87,6 @@ public func listClients() -> [TmuxClient] {
     parseClients(tmux(["list-clients", "-F", clientFormat]))
 }
 
-func capturePane(_ pane: String, lines: Int = 40) -> String {
-    tmux(["capture-pane", "-p", "-S", "-\(lines)", "-t", pane])
+func capturePane(_ pane: String, lines: Int = 40, tmux prefix: [String] = towerTmux) -> String {
+    tmux(["capture-pane", "-p", "-S", "-\(lines)", "-t", pane], prefix: prefix)
 }

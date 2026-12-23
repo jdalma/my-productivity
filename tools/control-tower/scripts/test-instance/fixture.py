@@ -11,6 +11,7 @@ Writes, all under <T> and nowhere else:
   my-team/sessions/example-panes/                    a team with its workers as panes of one window, no task board
   work/<name>/                                       worker folders; work/alpha and work/beta are git repositories
                                                      with changes
+  bin/claude                                         a fake claude for the resume of an ended session
   board.json, bin/my-team                            the task board fixture and the fake my-team that answers it
 Names are example ones only: this file is in a public repository.
 """
@@ -118,7 +119,22 @@ transcript("00000000-0000-4000-8000-0000000000e1", f"{T}/work/solo", "Example re
 old_root = f"{T}/my-team/sessions/old-example-team"
 transcript("00000000-0000-4000-8000-0000000000e2", f"{T}/work/alpha",
            f"Team is live. Follow {old_root}/workers/zeta/AGENTS.md for the peer protocol.", "Example team work done.", 30 * 60)
+transcript("00000000-0000-4000-8000-0000000000e3", f"{T}/work/solo", "Example request whose resume fails.",
+           "Example answer, session ended.", 28 * 60, title="example: resume fails")
 os.makedirs(f"{HOME}/.codex", exist_ok=True)
+# what a resume runs in place of claude: a live session after 4 s, or for e3 claude's error
+write(f"{T}/bin/claude", f"""#!/bin/sh
+case "$2" in *e3) echo "No conversation found with session ID: $2" >&2; exit 1 ;; esac
+echo "example: resumed $2 in $PWD"
+sleep 4
+at=$(tmux display-message -p -t "$TMUX_PANE" '#{{session_name}}:#{{window_id}}.#{{pane_id}}')
+now=$(date +%s)000
+cat > "{HOME}/.claude/sessions/$$.json" <<END
+{{"pid": $$, "sessionId": "$2", "cwd": "$PWD", "startedAt": $now, "status": "wait", "statusUpdatedAt": $now, "updatedAt": $now, "entrypoint": "cli", "tmux": "$at"}}
+END
+exec sleep 86400
+""")
+os.chmod(f"{T}/bin/claude", 0o755)
 
 # ---------------------------------------------------------------- git repositories with changes (work/alpha, work/beta)
 

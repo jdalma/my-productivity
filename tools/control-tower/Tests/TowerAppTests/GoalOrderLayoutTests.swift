@@ -122,6 +122,9 @@ private func goal(_ id: String, _ waves: [[GoalNode]], cycle: [String]? = nil, e
     #expect(TaskBoardMode.shown(stored: "order", supported: false) == .panels)  // an older my-team: the board as before
     #expect(TaskBoardMode.shown(stored: nil, supported: true) == .panels)
     #expect(TaskBoardMode.shown(stored: "later", supported: true) == .panels)
+    #expect(TaskBoardMode.shown(stored: "documents", supported: false) == .documents)
+    #expect(TaskBoardMode.offered(orderSupported: true) == [.panels, .order, .documents])
+    #expect(TaskBoardMode.offered(orderSupported: false) == [.panels, .documents])
 }
 
 @Test func theSearchDimsCardsAndKeepsThemInPlace() throws {

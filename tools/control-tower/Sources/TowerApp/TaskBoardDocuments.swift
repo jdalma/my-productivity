@@ -4,22 +4,35 @@ import TowerCore
 import UniformTypeIdentifiers
 
 enum DocumentAction: Equatable {
-    case showPage(String)
+    case showPage(DocumentPage)
     case openURL(URL)
     case openFile(String)
     case none
 }
 
-/// `TOWER_DOCS_FILTER=<words>`: what 문서 걸러 보기 holds when the app starts. Typing does not reach the test instance.
 let documentsFilterAtStart = ProcessInfo.processInfo.environment["TOWER_DOCS_FILTER"] ?? ""
 
 /// What a click on the line does, judged again at the click.
 func actionOnOpen(_ row: DocumentRow, folder: String) -> DocumentAction {
-    let target = if row.isFromFolder, case .file(let listed) = row.target { documentTarget(path: listed, folder: folder) }
-        else { documentTarget(row.line.link, folder: folder) }
+    if let artifact = row.facts?.artifact {
+        let path = artifact.source.map { realPath($0.path) ?? $0.path }
+        let web: URL? = if case .web(let url) = documentTarget(artifact.address, folder: folder) { url } else { nil }
+        return .showPage(DocumentPage(title: row.line.title, path: path, allowedFolder: path.map { folderToStayIn($0, documents: folder) } ?? "",
+                                      webAddress: web, mayDifferFromPublished: artifact.source?.matchesPublished == false))
+    }
+    let allowed: String, target: DocumentTarget
+    if !row.isPicked, case .file(let listed) = row.target {
+        allowed = folderToStayIn(listed, documents: folder)
+        target = documentTarget(path: listed, folder: allowed)
+    } else {
+        allowed = folder
+        target = documentTarget(row.line.link, folder: folder)
+    }
     switch target {
     case .web(let url): return .openURL(url)
-    case .file(let path): return DocumentKind(path: path) != nil ? .showPage(path) : row.isFromFolder ? .none : .openFile(path)
+    case .file(let path):
+        if DocumentKind(path: path) != nil { return .showPage(DocumentPage(title: row.line.title, path: path, allowedFolder: allowed)) }
+        return row.isPicked ? .openFile(path) : .none
     case .missing, .blocked: return .none
     }
 }
@@ -116,10 +129,6 @@ private func openInBrowser(_ path: String, dryRun: String?, failed: @escaping @S
     return nil
 }
 
-func fileOpensByRow(_ d: TeamDocuments, stored: String) -> [Int: DocumentFileOpen] {
-    fileOpensByRow(d.rows, stored: stored)
-}
-
 func fileOpensByRow(_ rows: [DocumentRow], stored: String) -> [Int: DocumentFileOpen] {
     Dictionary(rows.compactMap { r in documentFileOpen(r, stored: stored).map { (r.id, $0) } }, uniquingKeysWith: { a, _ in a })
 }
@@ -128,9 +137,9 @@ func fileOpensByRow(_ rows: [DocumentRow], stored: String) -> [Int: DocumentFile
 /// is a line in the log instead.
 @MainActor func openDocument(_ row: DocumentRow, folder: String, stored: String, dryRun: String? = towerDryRun,
                              appURL: (String) -> URL? = { installedApp($0) },
-                             failed: @escaping @Sendable (String) -> Void = { _ in }, show: (String) -> Void) -> String? {
+                             failed: @escaping @Sendable (String) -> Void = { _ in }, show: (DocumentPage) -> Void) -> String? {
     switch actionOnOpen(row, folder: folder) {
-    case .showPage(let path): show(path)
+    case .showPage(let page): show(page)
     case .openURL(let url): openInWebBrowser(url, dryRun: dryRun)
     case .openFile(let path): return openFile(path, stored: stored, dryRun: dryRun, appURL: appURL, failed: failed)
     case .none: break
@@ -146,11 +155,12 @@ func openInWebBrowser(_ url: URL, dryRun: String? = towerDryRun) {
 /// viewer opened it. The line to show the user, nil when it went as asked.
 func openElsewhere(_ page: DocumentPage, stored: String, dryRun: String? = towerDryRun, appURL: (String) -> URL? = { installedApp($0) },
                    drawingApp: (URL) -> URL? = defaultApp, failed: @escaping @Sendable (String) -> Void) -> String? {
+    guard let shown = page.path else { return nil }
     let path: String
-    switch documentTarget(path: page.path, folder: page.allowedFolder) {
+    switch documentTarget(path: shown, folder: page.allowedFolder) {
     case .file(let real): path = real
-    case .blocked(let why): return "열지 않았습니다: \(why.reason): \(page.path)"
-    case .missing, .web: return "파일이 없습니다: \(page.path)"
+    case .blocked(let why): return "열지 않았습니다: \(why.reason): \(shown)"
+    case .missing, .web: return "파일이 없습니다: \(shown)"
     }
     if isDrawing(path) { return openDrawing(path, dryRun: dryRun, app: drawingApp, failed: failed) }
     return opensInBrowser(path) ? openInBrowser(path, dryRun: dryRun, failed: failed)
@@ -172,6 +182,11 @@ enum DocumentMenuItem: Hashable {
 }
 
 func documentMenuItems(_ row: DocumentRow) -> [DocumentMenuItem] {
+    let page: [DocumentMenuItem] = if case .file = row.target, let artifact = row.facts?.artifact { [.copyLink(artifact.address)] } else { [] }
+    return fileMenuItems(row) + page
+}
+
+private func fileMenuItems(_ row: DocumentRow) -> [DocumentMenuItem] {
     switch row.target {
     case .web(let url): [.copyLink(url.absoluteString)]
     case .file(let path): [.copyPath(path), .reveal(path)]
@@ -204,11 +219,14 @@ struct DocumentRowStyle: Equatable {
     var stateText: String? { state.map { s in reason.map { "\(s): \($0)" } ?? s } }
 
     static func of(_ row: DocumentRow, fileOpen: DocumentFileOpen? = nil) -> DocumentRowStyle {
+        if let artifact = row.facts?.artifact {
+            return DocumentRowStyle(symbol: "globe", kind: .document, help: "창 안에서 열기: \(artifact.address)")
+        }
         switch row.target {
         case .web(let url): return DocumentRowStyle(symbol: "link", kind: .link, help: "브라우저에서 열기: \(url.absoluteString)")
         case .file(let path):
             switch fileOpen ?? .window {
-            case .window: return DocumentRowStyle(symbol: "doc.text", kind: .document, help: "창 안에서 열기: \(path)")
+            case .window: return DocumentRowStyle(symbol: DocumentKind(path: path)?.symbol ?? "doc", kind: .document, help: "창 안에서 열기: \(path)")
             case .refused(let why):
                 let reason = shownReason(why, path: path)
                 return DocumentRowStyle(symbol: "nosign", kind: .document, state: "열 수 없음", reason: reason, help: "\(reason): \(path)")
@@ -229,16 +247,5 @@ struct DocumentRowStyle: Equatable {
             return DocumentRowStyle(symbol: "nosign", kind: why == .scheme ? .link : .document, state: "열 수 없음", reason: why.reason,
                                     help: why.reason + (row.line.link.map { ": \($0)" } ?? ""))
         }
-    }
-
-    func label(_ line: DocumentLine) -> String { ([line.title, kind.rawValue] + (line.note.isEmpty ? [] : [line.note])).joined(separator: ", ") }
-}
-
-func documentsSummary(_ d: TeamDocuments?) -> String {
-    guard let d else { return "" }
-    switch d.content {
-    case .missing: return "목록 파일 없음"
-    case .unreadable: return "읽지 못함"
-    case .groups: return d.rows.isEmpty ? "없음" : "\(d.rows.count)"
     }
 }

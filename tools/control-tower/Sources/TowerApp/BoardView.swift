@@ -1275,6 +1275,7 @@ struct SearchField: NSViewRepresentable {
 
     func updateNSView(_ field: NSSearchField, context: Context) {
         context.coordinator.text = $text
+        if field.placeholderString != prompt { field.placeholderString = prompt }
         if field.stringValue != text { field.stringValue = text }
         if context.coordinator.focused != focusRequest {
             context.coordinator.focused = focusRequest

@@ -15,6 +15,7 @@ import Testing
     // the task board window's view gave ⌘1 and ⌘2 to the sidebar's lines
     #expect(Shortcut.panels.label == "⌥⌘1")
     #expect(Shortcut.order.label == "⌥⌘2")
+    #expect(Shortcut.documents.label == "⌥⌘3")
     #expect(Shortcut.escape.label == "⎋")
     #expect(Shortcut.groupUp.label == "⌥⌘↑")
     #expect(Shortcut.shortcutList.label == "⌥⌘/", "⌘/ is the editor's comment toggle, and the page gets it first")

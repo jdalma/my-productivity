@@ -6,9 +6,12 @@ import UniformTypeIdentifiers
 
 struct DocumentPage: Equatable {
     var title: String
-    var path: String
+    var path: String?
     var allowedFolder: String
     var webAddress: URL?
+    var mayDifferFromPublished = false
+
+    var id: String { path ?? webAddress?.absoluteString ?? title }
 }
 
 enum ZoomStep { case smaller, fit, larger }
@@ -28,15 +31,18 @@ enum DocumentContent: Sendable {
 }
 
 func readForViewer(_ page: DocumentPage, drawingPages: String? = editorPageFolder?.path) -> DocumentContent {
-    guard let kind = DocumentKind(path: page.path) else { return .unreadable("뷰어가 그리지 못하는 종류의 파일입니다: \(page.path)") }
+    guard let path = page.path else {
+        return .unreadable("이 artifact의 원본이 남아 있지 않습니다. 게시한 파일이 지워졌거나, 원본 HTML 없이 만든 artifact입니다. 브라우저에서 열면 게시한 내용이 보입니다.")
+    }
+    guard let kind = DocumentKind(path: path) else { return .unreadable("뷰어가 그리지 못하는 종류의 파일입니다: \(path)") }
     let limit = kind == .markdown ? 1 << 20 : kind == .text ? 8 << 20 : 64 << 20
     let data: Data
-    switch readDocumentData(page.path, folder: page.allowedFolder, what: "문서", limit: limit) {
+    switch readDocumentData(path, folder: page.allowedFolder, what: "문서", limit: limit) {
     case .unreadable(let why): return .unreadable(why)
     case .read(let read): data = read
     }
     func utf8(_ content: (String) -> DocumentContent) -> DocumentContent {
-        String(data: data, encoding: .utf8).map(content) ?? .unreadable("문서 파일을 읽지 못했습니다: UTF-8 글이 아닙니다: \(page.path)")
+        String(data: data, encoding: .utf8).map(content) ?? .unreadable("문서 파일을 읽지 못했습니다: UTF-8 글이 아닙니다: \(path)")
     }
     switch kind {
     case .markdown: return utf8 { .markdown(markdownBlocks($0)) }
@@ -44,7 +50,7 @@ func readForViewer(_ page: DocumentPage, drawingPages: String? = editorPageFolde
     case .pdf: return .pdf(data)
     case .html: return .web(.html(data))
     case .image:
-        let type = UTType(filenameExtension: (page.path as NSString).pathExtension)?.preferredMIMEType
+        let type = UTType(filenameExtension: (path as NSString).pathExtension)?.preferredMIMEType
         return .web(.image(data, type: type ?? "application/octet-stream"))
     case .excalidraw:
         guard let drawingPages else { return .unreadable("그림을 그리는 페이지가 빌드되지 않았습니다 (editor-web에서 npm run build)") }
@@ -80,7 +86,7 @@ func readForViewer(_ page: DocumentPage, drawingPages: String? = editorPageFolde
         while !Task.isCancelled {
             let (page, before) = (page, last)
             let (now, content) = await Task.detached { () -> (FileStamp?, DocumentContent?) in
-                let now = fileStamp(page.path)
+                let now = page.path.flatMap(fileStamp)
                 return (now, before == .some(now) ? nil : readForViewer(page))
             }.value
             last = .some(now)
@@ -235,11 +241,13 @@ struct DocumentViewer: View {
                 Button("문서 닫기", systemImage: "xmark", action: close).labelStyle(.iconOnly).buttonStyle(.borderless)
                     .help("문서 닫기 (Esc)")
             }
-            Text(page.path).scaledFont(.callout, design: .monospaced).foregroundStyle(.secondaryText).textSelection(.enabled)
+            Text(page.path ?? page.webAddress?.absoluteString ?? "").scaledFont(.callout, design: .monospaced).foregroundStyle(.secondaryText).textSelection(.enabled)
             HStack(spacing: 8) {
-                Button("Finder에서 보기") { run(.reveal(page.path)) }
-                Button("다른 앱으로 열기") {
-                    notice = openElsewhere(page, stored: storedEditor) { why in Task { @MainActor in notice = why } }
+                if let path = page.path {
+                    Button("Finder에서 보기") { run(.reveal(path)) }
+                    Button("다른 앱으로 열기") {
+                        notice = openElsewhere(page, stored: storedEditor) { why in Task { @MainActor in notice = why } }
+                    }
                 }
                 if let address = page.webAddress {
                     Button("브라우저에서 열기") { openInWebBrowser(address) }.help(address.absoluteString)
@@ -252,6 +260,7 @@ struct DocumentViewer: View {
                 }
             }
             .controlSize(.small)
+            if page.mayDifferFromPublished { said("보관한 원본입니다. 게시한 내용과 다를 수 있습니다.") }
             if let notice { said(notice) }
             if let refused = reader.refusedLink { said("뷰어는 문서 안의 링크를 열지 않습니다: \(refused.absoluteString)") }
         }

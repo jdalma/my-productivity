@@ -54,15 +54,26 @@ def project_dir(cwd):
     return f"{HOME}/.claude/projects/" + "".join(c if c.isascii() and c.isalnum() else "-" for c in cwd)
 
 
-def transcript(sid, cwd, first_prompt, reply, minutes_ago, title=None):
+def call(id, name, input, answer, minutes_ago, result=None):
+    """A tool call and its answer, as Claude Code writes them."""
+    return [
+        {"type": "assistant", "uuid": f"{id}-call", "timestamp": iso(minutes_ago), "message": {"role": "assistant", "content": [
+            {"type": "tool_use", "id": id, "name": name, "input": input}]}},
+        {"type": "user", "uuid": f"{id}-answer", "timestamp": iso(minutes_ago), "toolUseResult": result or {},
+         "message": {"role": "user", "content": [{"tool_use_id": id, "type": "tool_result", "is_error": False, "content": answer}]}},
+    ]
+
+
+def transcript(sid, cwd, first_prompt, reply, minutes_ago, title=None, calls=()):
     lines = []
     if title:
         lines.append({"type": "custom-title", "customTitle": title, "sessionId": sid})
     lines.append({"type": "user", "entrypoint": "cli", "uuid": f"{sid}-u", "timestamp": iso(minutes_ago + 1),
                   "sessionId": sid, "cwd": cwd, "gitBranch": "main", "message": {"role": "user", "content": first_prompt}})
+    lines += [{"sessionId": sid, "cwd": cwd, **c} for c in calls]
     lines.append({"parentUuid": f"{sid}-u", "type": "assistant", "uuid": f"{sid}-a", "timestamp": iso(minutes_ago),
                   "sessionId": sid, "cwd": cwd, "message": {"role": "assistant", "content": [{"type": "text", "text": reply}]}})
-    write(f"{project_dir(cwd)}/{sid}.jsonl", "".join(json.dumps(l, ensure_ascii=False) + "\n" for l in lines))
+    write(f"{project_dir(cwd)}/{sid}.jsonl", "".join(json.dumps(l, ensure_ascii=False, separators=(",", ":")) + "\n" for l in lines))
 
 
 # ---------------------------------------------------------------- sessions and the team
@@ -78,6 +89,19 @@ WORKERS = {
     "theta": ("busy", "working", 0, 1, "Example panes team: building."),
     "iota": ("wait", "done", 0, 9, "Example panes team: finished."),
 }
+
+PAGES = f"{T}/work/pages"
+artifacts = []
+for n, (name, title, changed_ago) in enumerate([("example-page.html", "Example page", 40), ("example-changed.html", "Example page changed since", 10),
+                                                ("example-gone.html", "Example page whose file is gone", None)], 1):
+    page = f"<!doctype html><title>{title}</title><h1>{title}</h1><p>An example artifact.</p>\n"
+    if changed_ago is not None:
+        write(f"{PAGES}/{name}", page)
+        os.utime(f"{PAGES}/{name}", (NOW - changed_ago * 60,) * 2)
+    if n == 1:
+        artifacts += call("toolu_example_write", "Write", {"file_path": f"{PAGES}/{name}", "content": page}, "ok", changed_ago)
+    artifacts += call(f"toolu_example_{n}", "Artifact", {"file_path": f"{PAGES}/{name}"},
+                      f"Published {PAGES}/{name} at https://claude.ai/artifact/example-{n} (Version 1)", 30 - n, {"title": title})
 
 panes = [l.rstrip("\n").split("\t") for l in open(PANES) if l.strip()]
 manifest_workers = {TEAM: [], PANES_TEAM: []}
@@ -100,7 +124,7 @@ for n, (name, session, window, pane, pid) in enumerate(panes):
     write_json(f"{HOME}/.claude/sessions/{pid}.json", {
         "pid": int(pid), "sessionId": sid, "cwd": cwd, "startedAt": ms(60), "status": status,
         "statusUpdatedAt": ms(minutes), "updatedAt": ms(minutes), "entrypoint": "cli", "tmux": f"{session}:{window}.{pane}"})
-    transcript(sid, cwd, prompt, reply, minutes)
+    transcript(sid, cwd, prompt, reply, minutes, calls=artifacts if name == "alpha" else ())
 
 write_json(f"{ROOT}/manifest.json", {
     "team_name": TEAM, "state_root": ROOT, "session_name": TEAM, "started_at": iso(90),

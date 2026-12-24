@@ -160,8 +160,8 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   its lines then scroll inside it with `↓ n개 더` at the bottom, and its head says 높이 고정. Double-click the edge or
   the tag to fit the lines again. ⌘Z takes back each move; 기본 배치로 되돌리기 (View › 묶음, the head's menu, or
   ↺ 배치 되돌리기 at the top) resets order, tops and heights but keeps the folds.
-  The toolbar's first control switches the list between 상태별 (the panels) and 순서 (View › 상태별로 보기 ⌥⌘1,
-  순서로 보기 ⌥⌘2; kept per team). 순서 shows each goal of the team (`my-team api goal-order`: the `## 순서` of its
+  The toolbar's first control switches the list between 상태별 (the panels), 순서 and 문서 (View › 상태별로 보기 ⌥⌘1,
+  순서로 보기 ⌥⌘2, 문서 보기 ⌥⌘3; kept per team). 순서 shows each goal of the team (`my-team api goal-order`: the `## 순서` of its
   goal files) as a section, the goals with a task to start first and the ones all done last and folded. A goal's
   head counts its tasks: `지금 시작 가능 N`, else `진행 중 N`; the tasks stopped for the user's decision are never in
   `진행 중 N` but beside it in pink, `결정 기다리는 작업 N`, which is all the head says when no other task is going on. A goal's
@@ -173,39 +173,55 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   cannot be picked). A click picks the task as a line does; ↑ ↓ move within a wave, ← → to the next wave's card at
   the same height. A goal with a cycle shows its path and that pm has to fix the order; a line of `## 순서` that does
   not read is a warning above the waves; 목표 파일 열기 (a goal head's menu) shows the file in the detail's place. With
-  an older my-team that has no goal-order, the switch and the two menu items are not there and the board shows the
-  panels. A task in a goal's order has 목표, 선행 and 후행 lines under 관련 작업 in its detail, each a link; 목표 goes to
+  an older my-team that has no goal-order, 순서 is not offered. A task in a goal's order has 목표, 선행 and 후행 lines under 관련 작업 in its detail, each a link; 목표 goes to
   its card in the 순서 view.
   With nothing picked the list takes the whole window. A picked task or decision opens its detail beside the list, or
   in its place when the window is narrow. Esc closes it. The latest announcement is a line at the top. 팀 개요 in the
   toolbar shows every announcement, each worker's tasks and the recent activity.
-  Under the panels, 문서 lists the team's documents: the lines of `<my-team state folder>/docs/<team>/index.md`
-  (`~/.my-team/docs/<team>/index.md`), a file kept by hand as `## group` headings over
-  `- [title](path or URL): note` lines, a path being relative to that folder. It is one line until unfolded, and
-  then at most 0.45 of the list's height. The file is read again after a read of the board when it changed; the app
-  never writes it. A click or Return opens a line (↑ ↓ move): a document in the viewer, in the detail's place, an
-  `http` or `https` link in the browser. The documents are Markdown, HTML (`.html`, `.htm`), PDF, pictures (`.png`,
-  `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`), plain text (`.txt`, `.csv`, `.json`, `.log`) and Excalidraw drawings
-  (`.excalidraw`). Any other file leaves the app as a report's path does, in the editor the settings
-  name and under the same rules: nothing that runs, installs or goes elsewhere (a script, an executable, an app, an
-  installer, an internet shortcut, a folder), and calendar, contact and profile files not in the macOS
-  default app. A file opens only when its real path (symbolic links and `..` resolved) is in the team's documents
-  folder, and the viewer reads it only when what was opened is in it. A line that does not open (a path that
-  leaves the folder, a `file://` address or any other scheme, a refused kind of file) says 열 수 없음 and why on
-  the line in a few words, and in full in its tooltip; a line that opens says in its tooltip what opens it (the window, the browser, the editor's name or the
-  macOS default app). The line's menu copies the path or the link and shows a file in Finder, without opening
-  it. The index file's first link on a list line is the document, the line's other words its note; an image and a
-  link written inside code are not links.
-  Those lines are 고른 문서. Under them, 모든 문서 lists every document in the folder without anyone listing it:
-  every file of the kinds above, however deep, but no symbolic link (none is followed), no hidden
-  file, nothing inside a bundle (a folder macOS shows as one file, such as an app) and not the index itself. A line has the title (a Markdown file's first heading, else the file's name), the
-  path from the folder and when the file last changed; the latest change is first, or 폴더별 groups the lines by
-  the folder right under the documents folder, each group foldable. A group shows 20 lines until 더 보기. 문서 걸러
-  보기 keeps the lines of both lists whose title or path holds every word typed. Each list folds by its head. A
-  line of 모든 문서 opens by the same rules, judged again at the click; one that a line of the index opens too is
-  marked with 고른 문서. The folder is read when the area is unfolded and every 10 seconds while it
-  stays so with 모든 문서 unfolded, off the main thread, apart from the board's own reading; a file whose time and size did not change
-  keeps its title unread.
+  문서 lists every document the team made, in the list's place; the line 문서 under the panels goes there too. A
+  document is Markdown, HTML (`.html`, `.htm`), PDF, a picture (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`),
+  plain text (`.txt`, `.csv`, `.json`, `.log`) or an Excalidraw drawing (`.excalidraw`). It comes from three places:
+  - 팀 폴더, `<my-team state folder>/docs/<team>` (`~/.my-team/docs/<team>`): every file of those kinds, however deep, but
+    no symbolic link (none is followed), no hidden file, nothing inside a bundle (a folder macOS shows as one file,
+    such as an app) and not `index.md` itself.
+  - 작업 레포: a file outside that folder that a worker's transcript shows it wrote, or that the board names (a
+    ticket, a report, what a decision points at). Temporary folders are left out.
+  - artifact: a page a worker published on claude.ai, as its transcript says. The app does not ask claude.ai.
+
+  A file that comes from more than one of them is one line. A line has the title (a Markdown file's first heading,
+  else the file's name), when the file last changed (an artifact with no such file: when it was published), and under
+  them the kind, the places, the worker who made it, the tasks (from the path, and those the board ties it to) and
+  the path. The worker is there when a transcript or the board tells.
+  고른 문서 are the lines of the team folder's `index.md`, a file kept by hand as `## group` headings over
+  `- [title](path or URL): note` lines, a path being relative to that folder. The app never writes it. Its first link
+  on a list line is the document, the line's other words its note; an image and a link written inside code are not
+  links. 모든 문서 are the others, the latest change first, or 폴더별: by the folder right under the team folder,
+  then by repository, then the artifacts.
+  접은 폴더 holds the files that would bury the documents, by folder, with how many each has: a copy of a source
+  project (a folder with `.git` or a build file such as `package.json`, or a `node_modules` or `site-packages`), and
+  five or more pictures and text files in a folder with nothing else to read in it. Nothing is left out: the line
+  opens to the folders, a folder to its files. A Markdown, HTML, PDF or drawing in a source copy that a worker made
+  stays in 모든 문서.
+  The menus keep one place or one kind, and the toolbar's search (⌘F) the lines whose title, path, note, worker or
+  task holds every word typed; a head then counts the matches of all, `3/120`, and 접은 폴더 opens to say which
+  folders match.
+  The team folder and the index are read again at most every 10 seconds, when something in the folder changed. The
+  transcripts and the board's tasks are read apart from them, every 30 seconds; the first reading of a large team
+  takes some seconds, and the list says what is still missing until then: the transcripts, the board, or the number
+  of tasks not read yet.
+  A click or Return opens a line (↑ ↓ move): a document in the viewer, in the detail's place, a web link of the
+  index in the browser. An artifact opens as the page it was made from: the file, or the copy the app kept of it.
+  When that page may not be what was published, the line and the viewer say so; when there is none, the viewer says
+  why and offers 브라우저에서 열기.
+  A line of the index may name another kind of file. It leaves the app as a report's path does, in the editor the
+  settings name and under the same rules: nothing that runs, installs or goes elsewhere (a script, an executable, an
+  app, an installer, an internet shortcut, a folder), and calendar, contact and profile files not in the macOS
+  default app. A line of the index opens only when its real path (symbolic links and `..` resolved) is in the team
+  folder, a file of a repository only while its real path is still in the folder it was found in; this is judged
+  again at the click. A line that does not open (a path that leaves the folder, a `file://` address or any other
+  scheme, a refused kind of file) says 열 수 없음 and why on the line in a few words, and in full in its tooltip; a line
+  that opens says in its tooltip what opens it (the window, the browser, the editor's name or the macOS default app).
+  The line's menu copies the path or the link and shows a file in Finder, without opening it.
   The viewer only shows a document; nothing in it changes the file. Its head has the title, the path, 닫기,
   Finder에서 보기 and 다른 앱으로 열기, and 브라우저에서 열기 for a document that has a web address. A PDF, a picture, a
   drawing and an HTML page can be made larger and smaller (the buttons, or a pinch) and fitted to the window again.
@@ -409,9 +425,11 @@ file, an example.com link, a file that is not there and lines that must not open
 the folder, a `file://` address, a line without a link, a script with execute permission, a folder). `CT_TEST_DOCS=none` starts without an index file,
 `CT_TEST_DOCS=empty` with one that lists nothing (`DocumentsTests` reads all three as the app does).
 The folder also holds what the index does not list, for 모든 문서: 50 documents (30 reports, reviews, tickets, one or
-more of every kind the viewer shows, a broken picture) beside a hidden file, which is no document; with
-`CT_TEST_DOCS=none` or `empty` it holds no document (`DocumentFolderTests`). Typing does not reach the test app, so
-`TOWER_DOCS_FILTER=<words>` in the environment starts the app with 문서 걸러 보기 filled.
+more of every kind the viewer shows, a broken picture) beside a hidden file, which is no document, and for 접은 폴더
+a copy of a source project (2 documents) and a folder of 6 pictures; with `CT_TEST_DOCS=none` or `empty` it holds no
+document (`DocumentFolderTests`). alpha's transcript publishes three artifacts: a page as it was published, one changed
+since, and one whose file is gone. The test folder is a temporary one, so nothing shows as 작업 레포. Typing does not
+reach the test app, so `TOWER_DOCS_FILTER=<words>` in the environment starts the app with the document search filled.
 
 Usage (`scripts/test-instance/usage_fixture.py`): transcripts with token usage for the dashboard, every name and
 number invented. `CT_TEST_USAGE=normal` (the default: 35 days in seven projects, the last 7 days above the weeks

@@ -30,13 +30,16 @@ public struct FolderDocument: Hashable, Sendable {
     /// A Markdown file's first heading; the file's name for one without, and for the other kinds.
     public var title: String
     public var stamp: FileStamp
+    /// The topmost folder around it, from the documents folder, that is a source project or a dependency folder.
+    public var project: String?
 
-    public init(path: String, relative: String, kind: DocumentKind, title: String, stamp: FileStamp) {
+    public init(path: String, relative: String, kind: DocumentKind, title: String, stamp: FileStamp, project: String? = nil) {
         self.path = path
         self.relative = relative
         self.kind = kind
         self.title = title
         self.stamp = stamp
+        self.project = project
     }
 }
 
@@ -67,6 +70,10 @@ public func markdownTitle(_ path: String) -> String? {
 
 let titleReadLimit = 8192
 
+private let buildFiles: Set = ["package.json", "Package.swift", "pyproject.toml", "setup.py", "Cargo.toml", "go.mod", "pom.xml", "build.gradle",
+                               "build.gradle.kts", "composer.json", "Gemfile", "build.zig", "CMakeLists.txt"]
+private let dependencyFolders: Set = ["node_modules", "site-packages"]
+
 /// Every document under `folder`, however deep: regular files of a `DocumentKind`. A symbolic link is neither
 /// followed nor listed, so nothing outside the folder is; hidden files, what is inside a bundle and the index file
 /// itself are left out. A file whose time and size are as in `known` keeps its title unread.
@@ -77,8 +84,11 @@ public func listFolderDocuments(_ folder: String, known: [FolderDocument] = [], 
     guard let walk = FileManager.default.enumerator(at: URL(fileURLWithPath: root, isDirectory: true), includingPropertiesForKeys: keys,
                                                     options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return .missing }
     let before = Dictionary(known.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
-    var found: [FolderDocument] = []
+    var found: [FolderDocument] = [], projects: Set<String> = []
     for case let url as URL in walk {
+        if buildFiles.contains(url.lastPathComponent), url.path.hasPrefix(root + "/") {
+            projects.insert((String(url.path.dropFirst(root.count + 1)) as NSString).deletingLastPathComponent)
+        }
         guard let kind = DocumentKind(path: url.path), url.path.hasPrefix(root + "/"),
               let v = try? url.resourceValues(forKeys: Set(keys)), v.isRegularFile == true, v.isSymbolicLink != true,
               let modified = v.contentModificationDate, let size = v.fileSize else { continue }
@@ -90,7 +100,21 @@ public func listFolderDocuments(_ folder: String, known: [FolderDocument] = [], 
         let shown = was?.stamp == stamp ? was!.title : (kind == .markdown ? title(url.path) : nil) ?? name
         found.append(FolderDocument(path: url.path, relative: relative, kind: kind, title: shown, stamp: stamp))
     }
+    var looked: [String: Bool] = [:]
+    func isProject(_ folder: String) -> Bool {
+        if let known = looked[folder] { return known }
+        let found = projects.contains(folder) || dependencyFolders.contains((folder as NSString).lastPathComponent)
+            || access("\(root)/\(folder)/.git", F_OK) == 0
+        looked[folder] = found
+        return found
+    }
+    for i in found.indices { found[i].project = folders(above: found[i].relative).first(where: isProject) }
     return .listed(found.sorted { ($0.stamp.modified, $1.relative) > ($1.stamp.modified, $0.relative) })
+}
+
+/// The folder a listed file must still be in when it is opened: the team's documents folder, or the file's own.
+public func folderToStayIn(_ path: String, documents: String) -> String {
+    isInside(path, realPath(documents) ?? documents) ? documents : (path as NSString).deletingLastPathComponent
 }
 
 /// What a file the folder's list holds opens, judged again by where its path leads now: the file only while its real

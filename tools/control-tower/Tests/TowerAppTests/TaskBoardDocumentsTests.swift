@@ -37,13 +37,9 @@ private func lines(_ path: String) -> [String] {
 @Test func aLineOpensAsAPageAWebLinkOrAFile() throws {
     let (root, folder) = try scratch()
     defer { try? FileManager.default.removeItem(atPath: root) }
-    guard case .showPage(let page) = actionOnOpen(row("page.md", folder: folder), folder: folder) else {
-        Issue.record("page.md is not a page")
-        return
-    }
-    #expect(page.hasSuffix("/docs/example-team/page.md"))
-    for name in ["mock.html", "notes.txt", "pic.svg"] {
-        #expect(actionOnOpen(row(name, folder: folder), folder: folder) == .showPage("\(folder)/\(name)"), "\(name)")
+    for name in ["page.md", "mock.html", "notes.txt", "pic.svg"] {
+        #expect(actionOnOpen(row(name, folder: folder), folder: folder)
+            == .showPage(DocumentPage(title: "Example", path: "\(folder)/\(name)", allowedFolder: folder)), "\(name)")
     }
     try "x".write(toFile: folder + "/other.swift", atomically: true, encoding: .utf8)
     #expect(actionOnOpen(row("other.swift", folder: folder), folder: folder) == .openFile("\(folder)/other.swift"))
@@ -68,13 +64,13 @@ private func lines(_ path: String) -> [String] {
     defer { try? FileManager.default.removeItem(atPath: root) }
     let log = root + "/actions.log"
     for name in ["other.swift", "x.ics"] { try "x".write(toFile: "\(folder)/\(name)", atomically: true, encoding: .utf8) }
-    var shown: [String] = []
+    var shown: [DocumentPage] = []
     var said: [String?] = []
     for link in ["https://example.com/a", "other.swift", "page.md", "x.ics"] {
         said.append(openDocument(row(link, folder: folder), folder: folder, stored: systemDefaultEditor, dryRun: log) { shown.append($0) })
     }
     #expect(lines(log) == ["open-url https://example.com/a", "open-file macOS-default \(logged("\(folder)/other.swift"))"])
-    #expect(shown == ["\(folder)/page.md"])
+    #expect(shown.map(\.path) == ["\(folder)/page.md"])
     #expect(said.prefix(3) == [nil, nil, nil])
     #expect(said[3]?.hasPrefix("macOS 기본 앱으로 열지 않았습니다") == true)
     let editor = URL(fileURLWithPath: "/Applications/Example Editor.app")
@@ -117,12 +113,10 @@ private func lines(_ path: String) -> [String] {
     for link in ["other.swift", "notes.txt", "mock.html", "pic.svg", "page.md", "https://example.com/a", "later.md", "../../outside.md"] {
         #expect(!refuses(row(link, folder: folder), stored: systemDefaultEditor), "\(link)")
     }
-    let d = TeamDocuments(folder: folder, indexPath: folder + "/index.md", stamp: nil, content: .groups([]), sections: [
-        DocumentSection(title: "", rows: ["page.md", "run.command", "other.swift", "sub"].enumerated().map { i, link in
-            DocumentRow(id: i, line: DocumentLine(title: link, link: link), target: documentTarget(link, folder: folder))
-        }),
-    ])
-    #expect(fileOpensByRow(d, stored: systemDefaultEditor) == [
+    let picked = ["page.md", "run.command", "other.swift", "sub"].enumerated().map { i, link in
+        DocumentRow(id: i, line: DocumentLine(title: link, link: link), target: documentTarget(link, folder: folder))
+    }
+    #expect(fileOpensByRow(picked, stored: systemDefaultEditor) == [
         0: .window, 1: .refused(openRefusal("\(folder)/run.command")!), 2: .defaultApp, 3: .refused(openRefusal("\(folder)/sub")!),
     ])
 }
@@ -218,26 +212,14 @@ private func lines(_ path: String) -> [String] {
     let (root, folder) = try scratch()
     defer { try? FileManager.default.removeItem(atPath: root) }
     let page = row("page.md", folder: folder), web = row("https://example.com/a", folder: folder)
-    #expect(DocumentRowStyle.of(page).label(page.line) == "Example, 문서, an example note")
-    #expect(DocumentRowStyle.of(web).label(web.line) == "Example, 링크, an example note")
+    #expect(DocumentRowStyle.of(page).kind == .document)
+    #expect(DocumentRowStyle.of(web).kind == .link)
     #expect(DocumentRowStyle.of(page).state == nil)
     #expect(DocumentRowStyle.of(row("later.md", folder: folder)).state == "파일 없음")
     let outside = DocumentRowStyle.of(row("../../outside.md", folder: folder))
     #expect(outside.state == "열 수 없음")
     #expect(outside.help == "팀 문서 폴더 밖의 경로라 열지 않습니다: ../../outside.md")
     #expect(DocumentRowStyle.of(row("file:///etc/hosts", folder: folder)).help == "http, https 링크만 엽니다: file:///etc/hosts")
-}
-
-@Test func theHeadSaysHowManyDocumentsOrWhyNone() {
-    func documents(_ content: DocumentIndexContent, rows: Int = 0) -> TeamDocuments {
-        let section = DocumentSection(title: "", rows: (0..<rows).map { DocumentRow(id: $0, line: DocumentLine(title: "t", link: nil), target: .blocked(.noLink)) })
-        return TeamDocuments(folder: "/d", indexPath: "/d/index.md", stamp: nil, content: content, sections: rows > 0 ? [section] : [])
-    }
-    #expect(documentsSummary(nil) == "")
-    #expect(documentsSummary(documents(.missing)) == "목록 파일 없음")
-    #expect(documentsSummary(documents(.unreadable("x"))) == "읽지 못함")
-    #expect(documentsSummary(documents(.groups([]))) == "없음")
-    #expect(documentsSummary(documents(.groups([]), rows: 3)) == "3")
 }
 
 @Test func theViewersButtonHandsTheFileToAnotherApp() throws {

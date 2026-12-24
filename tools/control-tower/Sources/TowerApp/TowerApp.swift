@@ -223,15 +223,11 @@ struct TowerCommands: Commands {
                 .disabled(nav?.showTerminal == nil)
             Button("편집기") { nav?.showEditor?() }.keyboardShortcut(Shortcut.editor)
                 .disabled(nav?.showEditor == nil)
-            // T214 (goal-order-view §1): the task board window in front's view; off for other windows, gone for an
-            // older my-team that has no goal-order
-            if boardMode?.supported != false {
-                Divider()
-                ForEach(TaskBoardMode.allCases, id: \.self) { m in
-                    Toggle(m.menuTitle, isOn: Binding { boardMode?.mode == m } set: { if $0 { boardMode?.set(m) } })
-                        .keyboardShortcut(Shortcut.mode(m))
-                        .disabled(boardMode == nil)
-                }
+            Divider()
+            ForEach(TaskBoardMode.offered(orderSupported: boardMode?.orderSupported != false), id: \.self) { m in
+                Toggle(m.menuTitle, isOn: Binding { boardMode?.mode == m } set: { if $0 { boardMode?.set(m) } })
+                    .keyboardShortcut(Shortcut.mode(m))
+                    .disabled(boardMode == nil)
             }
             // a task board's layout (T153; hig §7.4, §8.4): the item names what moves
             Menu("묶음") {

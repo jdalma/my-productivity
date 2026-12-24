@@ -33,17 +33,23 @@ let searchLineLimit = 400
 /// (`root` is no repository). An empty query finds nothing.
 public func searchText(_ query: String, in root: String, limit: Int = 500) -> SearchResult? {
     guard !query.isEmpty, !query.contains("\n") else { return SearchResult(hits: [], more: false) }
+    guard let (r, capped) = grep(query, in: root, limit: limit) else { return nil }
+    // 0: found, 1: nothing found. A capped run ends by a failed write, with a status that says nothing.
+    guard capped || r.status == 0 || r.status == 1 else { return nil }
+    let hits = parseGrep(r.stdout)
+    return SearchResult(hits: Array(hits.prefix(limit)), more: capped || hits.count > limit)
+}
+
+/// The run of git behind `searchText`, and whether its output was cut at the cap. Apart from it for the tests: only
+/// git's status tells whether git ended at the closed output or wrote to the last file.
+func grep(_ query: String, in root: String, limit: Int) -> (run: CommandResult, capped: Bool)? {
     // A one-letter query in a large repository prints hundreds of megabytes (orca: 415 MB in 49 s): reading stops at
     // `cap`, far past what `limit` lines take, and git ends at its next write. git prints a line whole, so the cap
     // is no less than 2 MB: a minified file's line among the first hits leaves room for the hits after it (R25 S1).
     let cap = max(limit * (searchLineLimit + 200), 2 << 20)
     // `-z`: path NUL line NUL text, the path as it is. `-e`: a query that starts with `-` is no option.
     guard let r = try? git(.grep, ["-n", "-z", "-I", "--untracked", "-F", "-i", "-e", query], in: root, maxOutput: cap) else { return nil }
-    let capped = r.stdout.utf8.count >= cap
-    // 0: found, 1: nothing found. A capped run ends by a failed write, with a status that says nothing.
-    guard capped || r.status == 0 || r.status == 1 else { return nil }
-    let hits = parseGrep(r.stdout)
-    return SearchResult(hits: Array(hits.prefix(limit)), more: capped || hits.count > limit)
+    return (r, r.stdout.utf8.count >= cap)
 }
 
 /// The hits of `git grep -n -z` output: `path NUL line NUL text LF` each, a CR before the LF not part of the text.

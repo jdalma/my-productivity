@@ -288,6 +288,11 @@ struct TaskDetailView: View {
     }
 }
 
+private struct TicketFile: Equatable {
+    var path: String?
+    var stamp: FileStamp?
+}
+
 private struct TaskDetailBody: View {
     let team: String
     let line: TaskLine
@@ -306,8 +311,8 @@ private struct TaskDetailBody: View {
     /// History lines the user opened or folded, against `historyOpenAtFirst`.
     @State private var flipped: Set<String> = []
     @State private var piles: [FindingPile: Bool] = [:]
-    /// The task's ticket, read once the detail shows (T128).
     @State private var ticket: TicketRead?
+    @State private var ticketFile: TicketFile?
     /// The ticket's whole text as blocks, split once with the read, never while drawing (R53 L2).
     @State private var ticketBlocks: [MarkdownBlock] = []
     /// The ticket's text starts open (T155): it is what the task is.
@@ -369,12 +374,15 @@ private struct TaskDetailBody: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .task(id: t.ticketPath) {
-            let path = t.ticketPath
-            (ticket, ticketBlocks) = await Task.detached {
+        .task(id: "\(t.ticketPath ?? "")|\(now.timeIntervalSince1970)") {
+            let path = t.ticketPath, known = ticketFile
+            let changed = await Task.detached { () -> (TicketFile, TicketRead, [MarkdownBlock])? in
+                let file = TicketFile(path: path, stamp: ticketStamp(path))
+                guard file != known else { return nil }
                 let read = readTicket(path)
-                return if case .read(_, let full) = read { (read, markdownBlocks(full)) } else { (read, []) }
+                return if case .read(_, let full) = read { (file, read, markdownBlocks(full)) } else { (file, read, []) }
             }.value
+            if let changed { (ticketFile, ticket, ticketBlocks) = changed }
         }
         // only while this task is on screen and in progress; again with the board's clock (`now`, every 15 s)
         .task(id: "\(t.id)|\(dir ?? "")|\(t.baseCommit ?? "")|\(inProgress)|\(now.timeIntervalSince1970)") {
@@ -787,7 +795,7 @@ private struct TaskDetailBody: View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 5) {
             switch detail {
             case .submission(let l):
-                GridRow { factName("커밋"); CopyText(text: l.commit, shown: String(l.commit.prefix(7)), what: "커밋") }
+                if let commit = l.commit.nonEmptyText { GridRow { factName("커밋"); CopyText(text: commit, shown: String(commit.prefix(7)), what: "커밋") } }
                 if let cmd = l.checkCmd?.nonEmptyText { GridRow { factName("담당이 돌린 확인"); command(cmd, result: l.checkResult) } }
                 if !l.focus.isEmpty {
                     GridRow { factName("리뷰어에게: 볼 곳"); RefText(text: l.focus.joined(separator: "\n"), resolve: refs(l.id, d)).scaledFont(.callout).textSelection(.enabled) }

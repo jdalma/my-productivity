@@ -83,7 +83,9 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   count and `멈춤 N 숨김`, all of the workers the line lists by the state each shows. VoiceOver adds the task
   board's panel counts or why its read failed.
   Teams start folded: a click on the line opens its workers and is kept; a search opens every team; a worker picked
-  from elsewhere opens its team. With the list focused, ← folds the selected worker's team and → unfolds it; with
+  from elsewhere opens its team. A search changes the two lists only: the screen shown stays. Return in the search
+  field opens the first result and types into its terminal; ↓ goes to the list, on that result.
+  With the list focused, ← folds the selected worker's team and → unfolds it; with
   no folded team under the selection, → unfolds the first folded team down the list.
   The button opens the team's task board window and does not fold the team; its tooltip is the decisions waiting
   for the user (not at 0), then 시작 전, 결정 기다리는 작업 (when it has one), 진행 중, 리뷰 중 and 보류 (when it has one), or why the read failed (the
@@ -141,7 +143,8 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   The last progress record is under it. A narrow list puts the step, to-do, people and tags on the second line.
   Click a panel's head to fold or unfold it, or Option-click to fold or unfold every panel. A folded head keeps its
   counts and gathers its lines' warnings. Folds are kept per team across launches. A search shows what it finds in
-  folded panels. Picking a task from elsewhere opens its panel. A new decision opens a folded 사용자 결정 once.
+  folded panels; Return and ↓ in the search field pick the first one and go to the list.
+  Picking a task from elsewhere opens its panel. A new decision opens a folded 사용자 결정 once.
   The toolbar's pink `결정 N` goes to the decisions. 끝남 shows its last 5 until 모두 보기. 지난 결정 opens under the
   waiting ones. ↑ and ↓ move through the lines across panels, passing a folded panel's.
   The layout is yours, kept per team with the folds: drag a panel by its head to move it (a line shows where it
@@ -227,7 +230,11 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   window in front they go to the sidebar's Nth team or single terminal.
   A decision's line shows its number (`D#6`) where a task line shows its id, then the question; its tooltip and
   VoiceOver begin with `D#6, ` and the question. A decision's detail has its brief, the answer, and its tasks; a task's detail has its decisions. A waiting decision
-  is your turn too: it is in the menu bar count and the dropdown, and a new one sends a notification that opens it.
+  is answered in its own detail, which `답하기` under it in a task's detail opens. The choice and the words stay while
+  you look at another task or close the window, until my-team has recorded the answer or the app quits. When my-team
+  does not confirm an answer, the reason shows beside 보내기 and, wherever you are by then, on the board window or in a
+  notification, and the board is read again; for a decision answered meanwhile it says yours was not recorded. A
+  waiting decision is your turn too: it is in the menu bar count and the dropdown, and a new one sends a notification that opens it.
   A task's detail reads as a document: where it is (`shop 작업판 › 진행 중 › T5`), the title, a decision that waits
   for you on a pink ground, then its properties in two columns (state and whose move it is, assignee, reviewer, the
   to-do bar, its decisions, findings, the tasks around it). Under them, the goal, the to-do list as check boxes, the

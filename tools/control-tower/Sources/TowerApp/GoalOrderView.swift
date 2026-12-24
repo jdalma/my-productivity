@@ -28,6 +28,10 @@ struct GoalOrderList: View {
     /// this view has just appeared for it (T214 R1 S1). `scrolled` hands it back once done.
     let scrollTo: OrderScroll?
     let scrolled: () -> Void
+    /// A new value gives the list the keyboard and picks the first card the search found; a search that found none
+    /// changes nothing.
+    var keyboardRequest = 0
+    @FocusState private var focused: Bool
     @State private var width: CGFloat = 0
     @Environment(\.boardFontScale) private var scale
 
@@ -66,7 +70,15 @@ struct GoalOrderList: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .focusable()
+            .focused($focused)
             .focusEffectDisabled()
+            .onChange(of: keyboardRequest) {
+                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    guard let first = firstFoundCard(goals, query: query, folds: prefs.goalFolds) else { return }
+                    pick(first.task)
+                }
+                focused = true
+            }
             .onKeyPress(.upArrow) { move(.up, goals) }
             .onKeyPress(.downArrow) { move(.down, goals) }
             .onKeyPress(.leftArrow) { move(.left, goals) }

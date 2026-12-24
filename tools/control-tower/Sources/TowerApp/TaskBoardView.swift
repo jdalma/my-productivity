@@ -386,6 +386,8 @@ struct TaskBoardView: View {
     /// The team's goal order (T214); nil before the first read.
     var goalOrder: GoalOrderRead?
     @State private var query = ""
+    /// A new value gives the list shown the keyboard.
+    @State private var keyboardRequest = 0
     /// A new value scrolls the 순서 view to the picked task's card.
     @State private var orderScrollTo: OrderScroll?
     @State private var doneOpen = false
@@ -500,7 +502,14 @@ struct TaskBoardView: View {
                 Button("다시 읽기", systemImage: "arrow.clockwise", action: reload).help("다시 읽기 (⌘R)")
             }
             ToolbarItem {
-                SearchField(text: $query, prompt: "작업 검색", focusRequest: searchFocus)
+                SearchField(text: $query, prompt: "작업 검색", focusRequest: searchFocus, onReturn: {
+                    guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+                    keyboardRequest += 1
+                    return true
+                }, onDown: {
+                    keyboardRequest += 1
+                    return true
+                })
                     .frame(width: 200)
                     .help("id, 제목, 담당, 리뷰어, 지적에서 찾기 (⌘F)")
             }
@@ -654,13 +663,13 @@ struct TaskBoardView: View {
             if mode == .order {
                 GoalOrderList(read: goalOrder, query: query, selected: selectedTask, pick: pick, prefs: prefs,
                               openGoalFile: openGoalFile, reload: reload,
-                              scrollTo: orderScrollTo, scrolled: { orderScrollTo = nil })
+                              scrollTo: orderScrollTo, scrolled: { orderScrollTo = nil }, keyboardRequest: keyboardRequest)
             } else {
                 TaskPanelList(team: team, status: s, query: query, now: now, selected: selectedTask, pick: pick,
                               prefs: prefs, doneOpen: $doneOpen, pastOpen: $pastOpen, headTarget: $headTarget, arrange: arrange,
                               moveRequest: moveRequest,
                               todoTotals: ticketItems,
-                              workerRow: workerRow, select: select, decisionsRequest: decisionsRequest, columnRoom: $columnRoom)
+                              workerRow: workerRow, select: select, decisionsRequest: decisionsRequest, keyboardRequest: keyboardRequest, columnRoom: $columnRoom)
             }
             Divider()
             DocumentsArea(documents: documents, fileOpens: documentFileOpens, storedEditor: storedEditor, notice: documentNotice,

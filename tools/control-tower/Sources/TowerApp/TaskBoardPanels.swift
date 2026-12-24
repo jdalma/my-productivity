@@ -409,6 +409,9 @@ struct TaskPanelList: View {
     let select: (RowID) -> Void
     /// A new value scrolls to the decisions panel (the toolbar's 결정 button).
     var decisionsRequest = 0
+    /// A new value gives the list the keyboard and picks the first line the search found; a search that found none
+    /// changes nothing.
+    var keyboardRequest = 0
     /// How many columns the list has room for, told to the window for its 보기 › 묶음 menu (T154).
     @Binding var columnRoom: Int
     @FocusState private var focused: Bool
@@ -499,6 +502,13 @@ struct TaskPanelList: View {
                 .focusEffectDisabled()
                 .onKeyPress(.upArrow) { move(ids, -1) }
                 .onKeyPress(.downArrow) { move(ids, 1) }
+                .onChange(of: keyboardRequest) {
+                    if searching {
+                        guard let first = ids.first else { return }
+                        pick(first)
+                    }
+                    focused = true
+                }
                 .onChange(of: decisionsRequest) { withAnimation { proxy.scrollTo(TaskPanel.decisions, anchor: .top) } }
                 .onChange(of: moveRequest) {
                     if let p = headTarget { proxy.scrollTo(p) } else if let id = selected { scroll(proxy, toLine: id) }

@@ -138,17 +138,21 @@ function resolveTmuxBinaryPath() {
  * nobody will ever read.
  */
 /**
- * One pane per line for list-panes -F: pane id and @worker_name first, '|' between, the session name last. Not a
- * tab: without a UTF-8 locale tmux prints a tab as '_' (R70a R2). A pane id and a worker name hold no '|', so a
+ * One pane per line for list-panes -F: pane id, @worker_name and the pane's program, '|' between, the session name last.
+ * Not a tab: without a UTF-8 locale tmux prints a tab as '_' (R70a R2). A pane id and a worker name hold no '|', so a
  * session name with one still reads whole.
  */
-export const PANE_FORMAT = '#{pane_id}|#{@worker_name}|#{session_name}';
+export const PANE_FORMAT = '#{pane_id}|#{@worker_name}|#{pane_current_command}|#{session_name}';
 
 export function parsePaneLine(line) {
-    const a = line.indexOf('|');
-    const b = line.indexOf('|', a + 1);
-    return { session: line.slice(b + 1), paneId: line.slice(0, a), worker: line.slice(a + 1, b).trim() };
+    const [paneId, worker, command, ...session] = line.split('|');
+    return { session: session.join('|'), paneId, worker: worker.trim(), command };
 }
+
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'fish', 'ksh', 'dash', 'csh', 'tcsh']);
+
+/** Whether a pane's program is a shell. A worker's CLI is started from one, so it has then ended, been suspended or not started yet. */
+export const isShell = (command) => SHELLS.has(command);
 
 export async function resolvePaneBySessionWorker(sessionName, workerName) {
     const target = sessionName.split(':')[0];

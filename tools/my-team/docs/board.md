@@ -308,7 +308,9 @@ other input for its form and many boards already hold relative paths.
 
 **Notices.** A write that concerns other workers sends each of them one mailbox line,
 `<ref> <action>`, of kind `board`. The line carries no state: the reader runs `board-inbox`. The pane trigger is typed
-only while the recipient's pane in the manifest is still that worker's pane in the team's session; otherwise
+only while the recipient's pane in the manifest is still that worker's pane in the team's session, its CLI runs, and
+nothing of the user's is open in it: unsent text, a prompt or menu, a scrolled-back screen. For those it waits up to
+20 seconds, at every recipient at once. Otherwise
 the notice waits in the mailbox and the result carries a `warning`. Every write also adds a
 `board` line to `events.jsonl` (see `events-format.md`); `board-wait`, `board-answer` and `board-progress` add
 one with `action` `wait`, `answer` and `progress`. A wait tells pm, the assignee and the reviewer; an answer, the assignee and the

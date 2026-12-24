@@ -455,9 +455,9 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
         if (notice === null) console.log(`[my-team] '${w.name}' resumes with the same AGENTS.md and no mail: no startup notice.`);
         notices.push({ name: w.name, pane_id: w.pane_id, notice });
     }
-    for (const name of await sendStartupNotices(session.sessionName, notices)) {
+    for (const { name, refused } of await sendStartupNotices(session.sessionName, notices)) {
         const { pane_id, notice } = notices.find((n) => n.name === name);
-        console.warn(`[my-team] startup notice NOT delivered to '${name}' (pane ${pane_id}). Check that pane, then type: ${notice}`);
+        console.warn(`[my-team] startup notice NOT delivered to '${name}' (pane ${pane_id}): ${refused}. Check that pane, then type: ${notice}`);
     }
     console.log('[my-team] Startup notices sent. Team is live.');
 

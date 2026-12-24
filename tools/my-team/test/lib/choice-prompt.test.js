@@ -36,6 +36,20 @@ const PERMISSION_MODAL = `
  Esc to cancel · Tab to amend
 `;
 
+const MODEL_MENU = `
+  Select model
+  Your pick is the default for new sessions. For other models, use --model.
+
+    1.  Default (recommended) ✔  Opus 5.6 · For complex work and everyday tasks
+  ❯ 2.  Opus 5.6                 For complex work and everyday tasks
+    3.  Fable 5.2                For your toughest challenges
+    4.  Sonnet 5.6               Most efficient for simpler tasks
+
+  ◉ xHigh effort ←/→ to adjust
+
+  ↑/↓ to navigate · s to use this session only · enter to save · esc to cancel
+`;
+
 const CLAUDE_IDLE = `
 ⏺ 정리했습니다:
   1. 첫 번째 항목
@@ -69,6 +83,17 @@ test('detects a shell y/n prompt on the last line', () => {
 
 test('detects a CLI update menu with a highlighted first option', () => {
     assert.equal(paneHasChoicePrompt(CODEX_UPDATE_MENU), true);
+});
+
+test('detects a menu with the cursor on any option, however long the menu', () => {
+    assert.equal(paneHasChoicePrompt(MODEL_MENU), true);
+    assert.equal(paneHasChoicePrompt(CODEX_UPDATE_MENU.replace('› 1.', '  1.').replace('  3.', '› 3.')), true);
+    const long = `❯ 1. First\n${Array.from({ length: 6 }, (_, i) => `     why, line ${i}\n     more\n  ${i + 2}. Option\n`).join('')}`;
+    assert.equal(paneHasChoicePrompt(long), true);
+});
+
+test('an answered menu above the input line is not a prompt', () => {
+    assert.equal(paneHasChoicePrompt(`${MODEL_MENU}\n❯ \n`), false);
 });
 
 test('permission modal is also a choice prompt (callers check it first)', () => {

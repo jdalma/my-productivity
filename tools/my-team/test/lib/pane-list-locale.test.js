@@ -31,6 +31,6 @@ test('with LC_ALL=C, listPanes and resolvePaneBySessionWorker still read session
     process.env.LC_ALL = 'C';
     delete process.env.LANG;
     delete process.env.LC_CTYPE;
-    assert.deepEqual((await listPanes()).filter((p) => p.session === 'loc-team'), [{ session: 'loc-team', paneId: pane, worker: 'core' }]);
+    assert.deepEqual((await listPanes()).filter((p) => p.session === 'loc-team'), [{ session: 'loc-team', paneId: pane, worker: 'core', command: 'sleep' }]);
     assert.equal(await resolvePaneBySessionWorker('loc-team:0', 'core'), pane);
 });

@@ -119,8 +119,10 @@ export function lastHandoff(team, worker, since, base = join(homedir(), '.my-tea
     return [join(bundles[0].path, 'workers', `${worker}.md`), join(bundles[0].path, 'team.md')].find((f) => existsSync(f)) ?? null;
 }
 
-/** Types each worker's notice into its pane, skipping those with none; returns the names not delivered. */
+/** Types each worker's notice into its pane, skipping those with none; returns {name, refused} of those not delivered. */
 export async function sendStartupNotices(sessionName, workers, send = sendToWorker) {
-    const sent = await Promise.all(workers.map((w) => w.notice === null || send(sessionName, w.pane_id, w.notice)));
-    return workers.filter((_, i) => sent[i] === false).map((w) => w.name);
+    const results = await Promise.all(workers.map(async (w) => ({
+        name: w.name, ...(w.notice === null ? { sent: true } : await send(sessionName, w.pane_id, w.notice)),
+    })));
+    return results.filter((r) => !r.sent).map(({ name, refused }) => ({ name, refused }));
 }

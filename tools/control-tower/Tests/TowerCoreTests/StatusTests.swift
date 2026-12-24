@@ -59,6 +59,18 @@ let trustScreen = """
     #expect(!permissionPromptIn(nil))
 }
 
+@Test func permissionPromptInKnowsCodexsMarkerAndACursorOnAnyAnswer() {
+    #expect(permissionPromptIn("""
+     Would you like to run the following command?
+
+    › 1. Yes, proceed (y)
+      2. No, and tell Codex what to do differently (esc)
+    """))
+    #expect(permissionPromptIn(footerScreen.replacingOccurrences(of: "❯", with: "›")))
+    #expect(permissionPromptIn(questionScreen.replacingOccurrences(of: "❯ 1.", with: "  1.").replacingOccurrences(of: "  3.", with: "❯ 3.")))
+    #expect(!permissionPromptIn("› Ask Codex to do anything"))
+}
+
 func session(handle: String = "pid:1", status: Status = .busy, myTurn: Bool = false, permissionPrompt: Bool = false) -> Session {
     Session(handle: handle, agent: .claude, pid: 1, cwd: "", startedAt: nil, status: status, myTurn: myTurn, since: nil,
             permissionPrompt: permissionPrompt, title: "", tmux: nil, transcript: nil, lastUser: "", lastAssistant: "",

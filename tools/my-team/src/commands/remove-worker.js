@@ -98,7 +98,8 @@ export async function runRemoveWorker(opts, deps = {}) {
         `Worker '${opts.name}' finished its assignment and has LEFT team '${opts.team}'. `
         + 'Do not send it messages; if you were waiting on a reply from it, stop waiting and proceed.';
     for (const w of recipients.filter((r) => alive[r.name])) {
-        try { await _sendToWorker(fresh.session_name, w.pane_id, notice); } catch { /* best effort */ }
+        const sent = await _sendToWorker(fresh.session_name, w.pane_id, notice).catch((err) => ({ sent: false, refused: err.message }));
+        if (!sent.sent) console.warn(`[my-team] '${w.name}' was not told that '${opts.name}' left (pane ${w.pane_id}): ${sent.refused}`);
     }
 
     const paneNote = killable ? `pane ${removed.pane_id} killed`

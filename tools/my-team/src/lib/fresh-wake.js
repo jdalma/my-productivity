@@ -197,15 +197,16 @@ export function lockPane(paneId, dir = join(homedir(), '.my-team', 'locks', 'fre
 /**
  * Wake `recipient` (wakeTarget's {role, long_lived, resume}, or null) for a message: type `trigger` as before, or, for
  * a role-worker idle past IDLE_LIMIT_MS that nobody typed to since its last board-land, start a new conversation in
- * its pane and type its `resume` line. `send(text)` types a line into the pane and resolves to whether it did. Returns
- * {sent} and, when the recipient was a candidate, `wake` {result, reason}.
+ * its pane and type its `resume` line. `send(text)` types a line into the pane and resolves to
+ * sendToWorker's answer. Returns the answer for the last line typed ({sent: false} when another sender is waking the
+ * pane) and, when the recipient was a candidate, `wake` {result, reason}.
  */
 export async function wakeRecipient(trigger, recipient, deps) {
     const {
         send, paneId, readSession = (pane, known) => readPaneSession(pane, undefined, known?.pid),
         readTranscript: read = readTranscript, lock = lockPane, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), clearWaitMs = 10_000,
     } = deps;
-    const plain = async (wake) => ({ sent: await send(trigger), ...(wake ? { wake } : {}) });
+    const plain = async (wake) => ({ ...await send(trigger), ...(wake ? { wake } : {}) });
 
     if (!mayStartFresh(recipient)) return plain();
     const session = readSession(paneId);
@@ -226,9 +227,10 @@ export async function wakeRecipient(trigger, recipient, deps) {
         const again = readSession(paneId, session);
         if (again?.sessionId !== session.sessionId || decideWake(recipient, again, now()).result !== 'idle') return plain();
 
-        // From here the pane may be in a new conversation that knows nothing of my-team, where the trigger means
-        // nothing: every way out types the resume line, which also works in the old conversation.
+        // Once /clear is in the pane it may be in a new conversation that knows nothing of my-team, where the trigger
+        // means nothing: every way out tries the resume line, which also works in the old conversation.
         const cleared = await send('/clear');
+        if (!cleared.sent && !cleared.typed) return { ...cleared, wake: { result: 'failed', reason: '/clear was not typed' } };
         let changed = false;
         for (let waited = 0; waited < clearWaitMs && !changed; waited += 250) {
             await sleep(250);
@@ -236,9 +238,9 @@ export async function wakeRecipient(trigger, recipient, deps) {
             changed = Boolean(after && after.sessionId !== session.sessionId);
         }
         const sent = await send(recipient.resume);
-        if (!sent) return { sent, wake: { result: 'failed', reason: 'the resume line was not typed' } };
-        if (changed) return { sent, wake: { result: 'fresh' } };
-        return { sent, wake: { result: 'failed', reason: cleared ? `its session id did not change within ${clearWaitMs / 1000}s of /clear` : '/clear was not typed' } };
+        if (!sent.sent) return { ...sent, wake: { result: 'failed', reason: 'the resume line was not typed' } };
+        if (changed) return { ...sent, wake: { result: 'fresh' } };
+        return { ...sent, wake: { result: 'failed', reason: cleared.sent ? `its session id did not change within ${clearWaitMs / 1000}s of /clear` : '/clear was not submitted' } };
     } finally {
         release();
     }

@@ -13,6 +13,7 @@ import { join } from 'path';
 
 import { continuesConversation, lastHandoff, sectionChanges, sendStartupNotices, startupNotice } from '../../src/lib/startup-notice.js';
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
+import { fakeCli, waitForFakeCli } from './fake-cli.js';
 
 if (process.env.MY_TEAM_TEST_TMUX) {
     const own = `${process.env.MY_TEAM_TEST_TMUX}-notice`;
@@ -118,11 +119,11 @@ test('sendStartupNotices types each notice into its pane and nothing into a pane
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'mt-notice-')));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const session = `notice-${process.pid}`;
-    const sink = (log) => `while IFS= read -r l; do printf '%s\\n' "$l" >> '${log}'; printf '\\033[1A\\033[2K'; done`;
-    tmuxExec(['new-session', '-d', '-s', session, sink(join(dir, 'a'))], { stdio: 'pipe' });
+    tmuxExec(['new-session', '-d', '-s', session, fakeCli(join(dir, 'a'))], { stdio: 'pipe' });
     t.after(() => { try { tmuxExec(['kill-session', '-t', session], { stdio: 'pipe' }); } catch { /* gone */ } });
     const a = tmuxExec(['display-message', '-p', '-t', session, '#{pane_id}'], { stdio: 'pipe' }).trim();
-    const b = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', session, sink(join(dir, 'b'))], { stdio: 'pipe' }).trim();
+    const b = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', session, fakeCli(join(dir, 'b'))], { stdio: 'pipe' }).trim();
+    waitForFakeCli([a, b]);
     const lines = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf-8').split('\n').filter(Boolean) : []);
 
     const undelivered = await sendStartupNotices(session, [{ name: 'a', pane_id: a, notice: 'hello a' }, { name: 'b', pane_id: b, notice: null }]);
@@ -138,10 +139,10 @@ test('sendStartupNotices types into every pane at once: a slow pane holds up no 
     const send = async (_session, pane) => {
         if (++started === 3) release();
         await allStarted;
-        return pane === '%2';
+        return pane === '%2' ? { sent: true } : { sent: false, refused: `${pane} is busy` };
     };
     const workers = ['a', 'b', 'c', 'd'].map((name, i) => ({ name, pane_id: `%${i + 1}`, notice: name === 'd' ? null : 'hi' }));
-    assert.deepEqual(await sendStartupNotices('s', workers, send), ['a', 'c']);
+    assert.deepEqual(await sendStartupNotices('s', workers, send), [{ name: 'a', refused: '%1 is busy' }, { name: 'c', refused: '%3 is busy' }]);
 });
 
 test('(T66a, R2 L2) many changed sections still make one line within the send limit, and it reaches the pane', async (t) => {
@@ -158,9 +159,10 @@ test('(T66a, R2 L2) many changed sections still make one line within the send li
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const session = `notice-long-${process.pid}`;
     const log = join(dir, 'typed');
-    tmuxExec(['new-session', '-d', '-s', session, `while IFS= read -r l; do printf '%s\\n' "$l" >> '${log}'; printf '\\033[1A\\033[2K'; done`], { stdio: 'pipe' });
+    tmuxExec(['new-session', '-d', '-s', session, fakeCli(log)], { stdio: 'pipe' });
     t.after(() => { try { tmuxExec(['kill-session', '-t', session], { stdio: 'pipe' }); } catch { /* gone */ } });
     const pane = tmuxExec(['display-message', '-p', '-t', session, '#{pane_id}'], { stdio: 'pipe' }).trim();
+    waitForFakeCli([pane]);
     assert.deepEqual(await sendStartupNotices(session, [{ name: 'core', pane_id: pane, notice: line }]), []);
     assert.deepEqual(readFileSync(log, 'utf-8').split('\n').filter(Boolean), [line]);
 });

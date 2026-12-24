@@ -666,7 +666,7 @@ struct TaskBoardView: View {
             DocumentsArea(documents: documents, fileOpens: documentFileOpens, storedEditor: storedEditor, notice: documentNotice,
                           shownPagePath: shownPage?.path, maxHeight: listHeight * DocumentsArea.listShare) { row in
                 guard let folder = documents?.folder else { return }
-                documentNotice = openDocument(row, folder: folder, index: documents?.rows ?? [], stored: storedEditor,
+                documentNotice = openDocument(row, folder: folder, stored: storedEditor,
                                               failed: { why in Task { @MainActor in documentNotice = why } }) { path in
                     pick(nil)
                     overviewShown = false
@@ -693,7 +693,7 @@ struct TaskBoardView: View {
     @ViewBuilder
     private func detailContent(_ s: TaskBoardStatus, line: TaskLine?, decision: BoardDecision?, now: Date) -> some View {
         if let page = shownPage {
-            DocumentPageView(title: page.title, path: page.path, folder: page.folder) { shownPage = nil }
+            DocumentViewer(page: page, storedEditor: storedEditor) { shownPage = nil }.id(page.path)
         } else if let decision {
             // its own view for each decision: a choice and words made for one never go with another's answer (R161 S2)
             DecisionDetailView(decision: decision, tasks: s.tasks, team: team, now: now, pick: pick)

@@ -3,12 +3,6 @@ import SwiftUI
 import TowerCore
 import UniformTypeIdentifiers
 
-struct DocumentPage: Equatable {
-    var title: String
-    var path: String
-    var folder: String
-}
-
 enum DocumentAction: Equatable {
     case showPage(String)
     case openURL(URL)
@@ -16,31 +10,19 @@ enum DocumentAction: Equatable {
     case none
 }
 
-func pickedPaths(_ index: [DocumentRow], folder: String) -> Set<String> {
-    Set(index.compactMap { r in
-        if case .file(let path) = documentTarget(r.line.link, folder: folder) { path } else { nil }
-    })
-}
-
 /// `TOWER_DOCS_FILTER=<words>`: what 문서 걸러 보기 holds when the app starts. Typing does not reach the test instance.
 let documentsFilterAtStart = ProcessInfo.processInfo.environment["TOWER_DOCS_FILTER"] ?? ""
 
-/// What a click on the line does, judged again at the click. A file of the folder's own list opens only as one of
-/// its kinds, and its `.html` only when a line of `index` opens the same file: the exception for `.html` (D#12) was
-/// decided for what someone picked, not for every file a worker leaves in the folder.
-func actionOnOpen(_ row: DocumentRow, folder: String, index: [DocumentRow] = []) -> DocumentAction {
-    guard row.isFromFolder else {
-        switch documentTarget(row.line.link, folder: folder) {
-        case .web(let url): return .openURL(url)
-        case .file(let path): return previewsAsMarkdown(path) ? .showPage(path) : .openFile(path)
-        case .missing, .blocked: return .none
-        }
+/// What a click on the line does, judged again at the click. A file of a `DocumentKind` opens in the viewer. A line of
+/// the index may name any other file, which leaves the app; the folder's own list has none.
+func actionOnOpen(_ row: DocumentRow, folder: String) -> DocumentAction {
+    let target = if row.isFromFolder, case .file(let listed) = row.target { documentTarget(path: listed, folder: folder) }
+        else { documentTarget(row.line.link, folder: folder) }
+    switch target {
+    case .web(let url): return .openURL(url)
+    case .file(let path): return DocumentKind(path: path) != nil ? .showPage(path) : row.isFromFolder ? .none : .openFile(path)
+    case .missing, .blocked: return .none
     }
-    guard case .file(let listed) = row.target, case .file(let path) = documentTarget(path: listed, folder: folder),
-          DocumentKind(path: path) != nil else { return .none }
-    if previewsAsMarkdown(path) { return .showPage(path) }
-    if opensInBrowser(path), !pickedPaths(index, folder: folder).contains(path) { return .none }
-    return .openFile(path)
 }
 
 /// The one kind of file the documents hand to the macOS default app that `defaultAppRefusal` keeps from it (D#12):
@@ -50,31 +32,16 @@ func opensInBrowser(_ path: String) -> Bool { ["html", "htm"].contains((path as 
 
 enum DocumentFileOpen: Equatable {
     case refused(String)
-    /// No app opens it on this Mac: Finder shows the file selected (an Excalidraw drawing, T218).
-    case reveal
     case needsEditor(notInstalled: String?)
-    case unpickedFolderHTML
     case app(String)
     case defaultApp
+    /// In the viewer.
     case window
 }
 
-func documentFileOpen(_ row: DocumentRow, stored: String, picked: Set<String> = [],
-                      appURL: (String) -> URL? = { installedApp($0) },
-                      drawingApp: (URL) -> URL? = defaultApp) -> DocumentFileOpen? {
+func documentFileOpen(_ row: DocumentRow, stored: String, appURL: (String) -> URL? = { installedApp($0) }) -> DocumentFileOpen? {
     guard case .file(let path) = row.target else { return nil }
-    if previewsAsMarkdown(path) { return .window }
-    if isDrawing(path) {
-        switch drawingOpen(path, app: drawingApp) {
-        case .refused(let why): return .refused(why)
-        case .app(let app): return .app(app.deletingPathExtension().lastPathComponent)
-        case .reveal: return .reveal
-        }
-    }
-    if opensInBrowser(path) {
-        if row.isFromFolder, !picked.contains(path) { return .unpickedFolderHTML }
-        return openRefusal(path).map { .refused($0) } ?? .defaultApp
-    }
+    if DocumentKind(path: path) != nil { return .window }
     var keptFromDefaultApp = false
     let plan = fileOpenPlan(path, stored: stored, defaultCheck: {
         let why = defaultAppRefusal($0)
@@ -155,26 +122,35 @@ func fileOpensByRow(_ d: TeamDocuments, stored: String) -> [Int: DocumentFileOpe
     fileOpensByRow(d.rows, stored: stored)
 }
 
-func fileOpensByRow(_ rows: [DocumentRow], stored: String, picked: Set<String> = []) -> [Int: DocumentFileOpen] {
-    Dictionary(rows.compactMap { r in documentFileOpen(r, stored: stored, picked: picked).map { (r.id, $0) } }, uniquingKeysWith: { a, _ in a })
+func fileOpensByRow(_ rows: [DocumentRow], stored: String) -> [Int: DocumentFileOpen] {
+    Dictionary(rows.compactMap { r in documentFileOpen(r, stored: stored).map { (r.id, $0) } }, uniquingKeysWith: { a, _ in a })
 }
 
-/// Opens a line; `show` takes a Markdown file's path. The line to show the user, nil when it went as asked. Under
-/// `TOWER_DRY_RUN` what would leave the app is a line in the log instead.
-@MainActor func openDocument(_ row: DocumentRow, folder: String, index: [DocumentRow] = [], stored: String, dryRun: String? = towerDryRun,
-                             appURL: (String) -> URL? = { installedApp($0) }, drawingApp: (URL) -> URL? = defaultApp,
+/// Opens a line; `show` takes the path of a file for the viewer. The line to show the user, nil when it went as asked.
+/// Under `TOWER_DRY_RUN` what would leave the app is a line in the log instead.
+@MainActor func openDocument(_ row: DocumentRow, folder: String, stored: String, dryRun: String? = towerDryRun,
+                             appURL: (String) -> URL? = { installedApp($0) },
                              failed: @escaping @Sendable (String) -> Void = { _ in }, show: (String) -> Void) -> String? {
-    switch actionOnOpen(row, folder: folder, index: index) {
+    switch actionOnOpen(row, folder: folder) {
     case .showPage(let path): show(path)
-    case .openURL(let url):
-        if let dryRun { recordDryRun("open-url \(url.absoluteString)", to: dryRun) } else { NSWorkspace.shared.open(url) }
-    case .openFile(let path):
-        if isDrawing(path) { return openDrawing(path, dryRun: dryRun, app: drawingApp, failed: failed) }
-        return opensInBrowser(path) ? openInBrowser(path, dryRun: dryRun, failed: failed)
-            : openFile(path, stored: stored, dryRun: dryRun, appURL: appURL, failed: failed)
+    case .openURL(let url): openInWebBrowser(url, dryRun: dryRun)
+    case .openFile(let path): return openFile(path, stored: stored, dryRun: dryRun, appURL: appURL, failed: failed)
     case .none: break
     }
     return nil
+}
+
+func openInWebBrowser(_ url: URL, dryRun: String? = towerDryRun) {
+    if let dryRun { recordDryRun("open-url \(url.absoluteString)", to: dryRun) } else { NSWorkspace.shared.open(url) }
+}
+
+/// The viewer's 다른 앱으로 열기: an `.html` file in the macOS default app for it, a drawing in its own app or in Finder,
+/// any other in the editor the settings name. As `openDocument`, the line to show the user.
+func openElsewhere(_ path: String, stored: String, dryRun: String? = towerDryRun, appURL: (String) -> URL? = { installedApp($0) },
+                   drawingApp: (URL) -> URL? = defaultApp, failed: @escaping @Sendable (String) -> Void) -> String? {
+    if isDrawing(path) { return openDrawing(path, dryRun: dryRun, app: drawingApp, failed: failed) }
+    return opensInBrowser(path) ? openInBrowser(path, dryRun: dryRun, failed: failed)
+        : openFile(path, stored: stored, dryRun: dryRun, appURL: appURL, failed: failed)
 }
 
 enum DocumentMenuItem: Hashable {
@@ -238,16 +214,10 @@ struct DocumentRowStyle: Equatable {
                     ?? "\(rule). 설정에서 에디터를 고르면 열 수 있습니다"
                 return DocumentRowStyle(symbol: "nosign", kind: .document, state: "열 수 없음",
                                         reason: notInstalled == nil ? "에디터를 골라야 엽니다" : "고른 에디터를 찾지 못했습니다", help: "\(help): \(path)")
-            case .unpickedFolderHTML:
-                return DocumentRowStyle(symbol: "nosign", kind: .document, state: "열 수 없음", reason: "목록 파일에 올린 HTML만 엽니다",
-                                        help: "모든 문서의 HTML은 클릭으로 열지 않습니다. 목록 파일(index.md)에 올리면 열립니다: \(path)")
             case .app(let name):
                 return DocumentRowStyle(symbol: "doc", kind: .document, help: "\(name) 앱으로 열기: \(path)")
-            case .reveal:
-                return DocumentRowStyle(symbol: "doc", kind: .document, help: "이 파일을 여는 앱이 없어 Finder에서 보여 줍니다: \(path)")
             case .defaultApp:
-                let by = opensInBrowser(path) ? "macOS 기본 앱(보통 브라우저)으로 열기" : "macOS 기본 앱으로 열기"
-                return DocumentRowStyle(symbol: "doc", kind: .document, help: "\(by): \(path)")
+                return DocumentRowStyle(symbol: "doc", kind: .document, help: "macOS 기본 앱으로 열기: \(path)")
             }
         case .missing(let path):
             return DocumentRowStyle(symbol: "doc.badge.ellipsis", kind: .document, state: "파일 없음", help: "파일이 없습니다: \(path)")
@@ -266,47 +236,5 @@ func documentsSummary(_ d: TeamDocuments?) -> String {
     case .missing: return "목록 파일 없음"
     case .unreadable: return "읽지 못함"
     case .groups: return d.rows.isEmpty ? "없음" : "\(d.rows.count)"
-    }
-}
-
-struct DocumentPageView: View {
-    let title: String
-    let path: String
-    let folder: String
-    let close: () -> Void
-    @State private var blocks: [MarkdownBlock]?
-    @State private var failure: String?
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(title).scaledFont(.title3, weight: .bold).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 8)
-                    Button("문서 닫기", systemImage: "xmark", action: close).labelStyle(.iconOnly).buttonStyle(.borderless)
-                        .help("문서 닫기 (Esc)")
-                }
-                Text(path).scaledFont(.callout, design: .monospaced).foregroundStyle(.secondaryText).textSelection(.enabled)
-                Divider()
-                if let failure {
-                    Text(failure).scaledFont(.callout).foregroundStyle(.secondaryText).textSelection(.enabled)
-                } else if let blocks {
-                    MarkdownView(blocks: blocks)
-                } else {
-                    ProgressView().controlSize(.small)
-                }
-            }
-            .padding(16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .task(id: path) {
-            let (path, folder) = (path, folder)
-            (blocks, failure) = await Task.detached {
-                switch readDocumentFile(path, folder: folder, what: "문서") {
-                case .read(let text): (markdownBlocks(text), nil)
-                case .unreadable(let why): (nil, why)
-                }
-            }.value
-        }
     }
 }

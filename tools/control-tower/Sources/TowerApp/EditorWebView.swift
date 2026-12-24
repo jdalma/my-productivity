@@ -234,9 +234,9 @@ final class EditorPageView: WKWebView {
         case .saveKey: onSaveKey?()
         case .log(let text): Self.log.error("editor page: \(text, privacy: .public)")
         case .lspSend(let channel, let message):
-            // answered here, not in a Task: the client's messages reach the server in the order it sent them
-            let sent = channels[channel].map { servers.send($0, message) } ?? false
-            replyHandler(Self.object(sent ? .ok : .refused(.noChannel)), nil)
+            // handed over here, not in a Task: the client's messages reach the server in the order it sent them
+            guard let key = channels[channel] else { return replyHandler(Self.object(.refused(.noChannel)), nil) }
+            servers.send(key, message) { sent in replyHandler(Self.object(sent ? .ok : .refused(.noChannel)), nil) }
             return
         case .lspStart(let languageId, let path):
             Task { replyHandler(Self.object(await startLanguageServer(languageId, path)), nil) }

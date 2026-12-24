@@ -153,6 +153,11 @@ final class EditorPageView: WKWebView {
         return (real, hash, readOnly)
     }
 
+    func show(buffer path: String) async {
+        shown = .file(path: path, line: nil)
+        await send(.showBuffer(path: path))
+    }
+
     /// Shows a file Swift read outside `EditorFiles` (`targetOpen`): read-only, never saved, a document of its own in
     /// the page (R34a L3).
     func show(_ command: EditorCommand) async {

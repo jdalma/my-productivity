@@ -118,6 +118,8 @@ public enum EditorCommand: Equatable, Sendable, Encodable {
     /// A file Swift read itself (a task board link's, D#17): a read-only document of its own in the page, apart from
     /// any buffer of the same path, so nothing done to that buffer reaches it (R34a L3).
     case showFile(path: String, text: String, line: Int?)
+    /// An open file Swift can no longer read as text: the page shows the buffer it holds.
+    case showBuffer(path: String)
     /// The disk's text for a buffer held clean: the page takes it unless the buffer was edited meanwhile, and says
     /// which (`applied`).
     case fileChangedOnDisk(path: String, text: String?, hash: String?)
@@ -164,6 +166,9 @@ public enum EditorCommand: Equatable, Sendable, Encodable {
             try c.encode(path, forKey: .path)
             try c.encode(text, forKey: .text)
             try c.encodeIfPresent(line, forKey: .line)
+        case .showBuffer(let path):
+            try c.encode("showBuffer", forKey: .kind)
+            try c.encode(path, forKey: .path)
         case .fileChangedOnDisk(let path, let text, let hash):
             try c.encode("fileChangedOnDisk", forKey: .kind)
             try c.encode(path, forKey: .path)

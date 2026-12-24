@@ -20,6 +20,8 @@ import TowerCore
     #expect(IdeBanner.text(.changed(path: "/w/a")).contains("바뀌었습니다"))
     #expect(!IdeBanner.text(.deleted(path: "/w/a", dirty: false)).contains("저장하지 않은 편집"))
     #expect(IdeBanner.text(.deleted(path: "/w/a", dirty: true)).contains("저장하지 않은 편집"))
+    #expect(IdeBanner.text(.changed(path: "/w/src/a.swift")).contains("a.swift"))
+    #expect(IdeBanner.text(.deleted(path: "/w/src/a.swift", dirty: false)).contains("a.swift"))
 }
 
 @Test func aRefusedSaveSaysWhyInWords() {

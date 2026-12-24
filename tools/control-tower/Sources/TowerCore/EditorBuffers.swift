@@ -59,6 +59,9 @@ public enum BufferEffect: Equatable, Sendable {
     case reload(path: String, force: Bool)
     /// Tell the page the file is gone.
     case deleted(path: String)
+    /// A deleted file is there again with other bytes, under an edit. The page locked it when it was deleted: send it
+    /// the buffer's lock.
+    case returned(path: String)
     /// Save the buffer over the disk bytes that hash to `diskHash`, and over no others.
     case overwrite(path: String, diskHash: String)
     case compare(path: String)
@@ -103,6 +106,11 @@ public struct EditorBuffers: Equatable, Sendable {
         shown = path
     }
 
+    /// The page shows the buffer it holds for `path`, not read from the disk again.
+    public mutating func show(_ path: String) {
+        if files[path] != nil { shown = path }
+    }
+
     public mutating func setReadOnly(_ path: String, _ readOnly: Bool) {
         files[path]?.readOnly = readOnly
     }
@@ -128,15 +136,15 @@ public struct EditorBuffers: Equatable, Sendable {
             (f.disk, f.kept) = (.deleted, false)
             return .deleted(path: path)
         }
+        let wasDeleted = f.disk == .deleted
         if hash == f.base {
             // back from deleted with the same bytes: the page still holds them, but it locked the file
-            let wasDeleted = f.disk == .deleted
             (f.disk, f.kept) = (.same, false)
             return wasDeleted ? .reload(path: path, force: false) : nil
         }
         if f.dirty {
             if f.disk != .changed(hash: hash) { (f.disk, f.kept) = (.changed(hash: hash), false) }
-            return nil
+            return wasDeleted ? .returned(path: path) : nil
         }
         f.disk = .changed(hash: hash)
         return .reload(path: path, force: false)

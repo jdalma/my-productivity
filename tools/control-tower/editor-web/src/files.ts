@@ -1,5 +1,5 @@
 // The commands about files (EditorBridge.swift's EditorCommand). Monaco and the bridge come in as Page, not as imports:
-// both need a browser to load.
+// both need a browser to load, and `npm test` runs these commands in node.
 import type { editor as monacoEditor, MarkerSeverity, Uri } from '@codingame/monaco-vscode-editor-api'
 import type { createModelReference } from '@codingame/monaco-vscode-api/monaco'
 import type { call, fire, Reply } from './bridge'
@@ -7,7 +7,7 @@ import type { connectLanguageServer } from './lsp-transport'
 
 type Page = {
   editor: monacoEditor.IStandaloneCodeEditor
-  monacoEditor: Pick<typeof monacoEditor, 'createModel' | 'setModelMarkers'>
+  monacoEditor: Pick<typeof monacoEditor, 'createModel' | 'getModelMarkers' | 'setModelMarkers'>
   MarkerSeverity: typeof MarkerSeverity
   Uri: typeof Uri
   createModelReference: typeof createModelReference
@@ -25,6 +25,9 @@ type OpenFile = {
   reportedDirty: boolean
 }
 
+/** A savedVersion no model version equals: the buffer counts as edited whatever its text. */
+const notSaved = -1
+
 export function fileCommands({ editor, monacoEditor, MarkerSeverity, Uri, createModelReference, call, fire, connectLanguageServer }: Page) {
   const files = new Map<string, OpenFile>()
   /** Files Swift read itself (a task board link's), by path: read-only models of their own, apart from the buffers
@@ -35,6 +38,15 @@ export function fileCommands({ editor, monacoEditor, MarkerSeverity, Uri, create
   const isDirty = (f: OpenFile) => model(f).getAlternativeVersionId() !== f.savedVersion
   const showReadOnly = (f: OpenFile) =>
     editor.updateOptions({ readOnly: f.readOnly, readOnlyMessage: { value: '읽기 전용입니다. 잠금을 풀어야 편집할 수 있습니다.' } })
+  const show = (path: string, f: OpenFile, line?: number) => {
+    editor.setModel(model(f))
+    shown = path
+    showReadOnly(f)
+    if (line) {
+      editor.revealLineInCenter(line)
+      editor.setPosition({ lineNumber: line, column: 1 })
+    }
+  }
   const reportDirty = (path: string, f: OpenFile) => {
     const dirty = isDirty(f)
     if (dirty !== f.reportedDirty) {
@@ -52,15 +64,26 @@ export function fileCommands({ editor, monacoEditor, MarkerSeverity, Uri, create
     return true
   }
 
+  /** Lets go of a file's model. monaco-vscode-api keeps a model it holds dirty, and gives it again for its path: the
+   *  soft revert clears that flag and leaves the text. */
+  const release = async (f?: OpenFile) => {
+    await f?.ref.object.revert({ soft: true })
+    f?.ref.dispose()
+  }
+
   async function save(path = shown): Promise<Reply> {
     const f = path === undefined ? undefined : files.get(path)
     if (path === undefined || !f) return { result: 'refused', reason: 'notOpen' }
     if (f.readOnly) return { result: 'refused', reason: 'readOnly' }
-    const version = model(f).getAlternativeVersionId()
-    const r = await call('writeFile', { path, text: model(f).getValue(), baseHash: f.hash })
+    const saved = model(f)
+    const version = saved.getAlternativeVersionId()
+    const r = await call('writeFile', { path, text: saved.getValue(), baseHash: f.hash })
     if (r.result === 'ok') {
       f.hash = r.hash as string
-      f.savedVersion = version
+      // renamed meanwhile, the file has a new model, whose versions are its own
+      f.savedVersion = model(f) === saved ? version : notSaved
+      // Swift took the buffer for saved as it answered: what was typed since is news to it
+      f.reportedDirty = false
       reportDirty(path, f)
     }
     return r
@@ -85,16 +108,16 @@ export function fileCommands({ editor, monacoEditor, MarkerSeverity, Uri, create
         reload(m.path, f, m.text, m.hash)
         f.readOnly = m.readOnly
       }
-      editor.setModel(model(f))
-      shown = m.path
-      showReadOnly(f)
-      if (m.line) {
-        editor.revealLineInCenter(m.line)
-        editor.setPosition({ lineNumber: m.line, column: 1 })
-      }
+      show(m.path, f, m.line)
       // completion, definitions and diagnostics, if the app has a server for this language (not awaited: the file shows now)
       void connectLanguageServer(model(f).getLanguageId(), m.path)
       return { result: 'ok', language: model(f).getLanguageId() }
+    },
+    showBuffer(m) {
+      const f = files.get(m.path)
+      if (!f) return { result: 'refused', reason: 'notOpen' }
+      show(m.path, f)
+      return { result: 'ok' }
     },
     showFile(m) {
       let text = links.get(m.path)
@@ -141,13 +164,29 @@ export function fileCommands({ editor, monacoEditor, MarkerSeverity, Uri, create
       f.hash = m.diskHash
       return save(m.path)
     },
-    /** The tree renamed an open file: its buffer stays, under the new path (the language stays the old name's until it is opened again). */
-    renameFile(m) {
+    /** The buffer moves to a model of the new name: one left under the old name would be given to a new file of that
+     *  name, and the two would share one text. */
+    async renameFile(m) {
       const f = files.get(m.from)
       if (!f) return { result: 'refused', reason: 'notOpen' }
+      await release(files.get(m.to))
       files.delete(m.from)
       files.set(m.to, f)
       if (shown === m.from) shown = m.to
+      const ref = await createModelReference(Uri.file(m.to) as any, model(f).getValue())
+      const old = { ...f }
+      const text = model(old).getValue()
+      const dirty = isDirty(old)
+      f.ref = ref
+      if (model(f).getValue() !== text) model(f).setValue(text)
+      f.savedVersion = dirty ? notSaved : model(f).getAlternativeVersionId()
+      monacoEditor.setModelMarkers(model(f), 'findings', monacoEditor.getModelMarkers({ owner: 'findings', resource: model(old).uri }))
+      if (shown === m.to) {
+        const view = editor.saveViewState()
+        editor.setModel(model(f))
+        editor.restoreViewState(view)
+      }
+      await release(old)
       return { result: 'ok' }
     },
     getText(m) {

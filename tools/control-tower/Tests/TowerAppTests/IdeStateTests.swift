@@ -17,9 +17,9 @@ private func folder() throws -> String {
 }
 
 /// A stand-in for the built editor page: the page never says ready, so commands wait, as they do while Monaco loads.
-private func page() throws -> URL {
+private func page(_ html: String = "<html></html>") throws -> URL {
     let dir = try folder()
-    try "<html></html>".write(toFile: dir + "/index.html", atomically: true, encoding: .utf8)
+    try html.write(toFile: dir + "/index.html", atomically: true, encoding: .utf8)
     return URL(fileURLWithPath: dir)
 }
 
@@ -135,6 +135,110 @@ private func until(_ done: () -> Bool) async throws {
     // a link's document is no buffer: the lock does nothing to it
     await state.session?.toggleLock()
     #expect(state.readOnly)
+}
+
+@MainActor @Test func aDeletedFilesTabShowsItsBufferAgain() async throws {
+    let state = IdeState(page: try page())
+    let work = try folder(), edited = work + "/a.swift", other = work + "/b.swift"
+    for f in [edited, other] { try "x\n".write(toFile: f, atomically: true, encoding: .utf8) }
+    state.show(root: work)
+    await state.session?.open(edited)
+    state.editor?.onDirty?(edited, true)
+    await state.session?.open(other)
+    try FileManager.default.removeItem(atPath: edited)
+
+    await state.session?.open(edited)
+    #expect(state.shown == edited && state.status == "")
+    #expect(state.editor?.waiting.last { if case .setMarkers = $0 { false } else { true } } == .showBuffer(path: edited))
+    try await until { state.banner == .deleted(path: edited, dirty: true) }
+    #expect(state.banner == .deleted(path: edited, dirty: true))
+
+    await state.session?.open(work + "/never.swift")
+    #expect(state.shown == edited && state.status == "열 수 없음")
+    state.areaGone()
+}
+
+/// The page locks a file it hears is deleted, so one that comes back needs its lock sent again.
+@MainActor @Test func anUnlockedFileThatComesBackIsUnlockedInThePageToo() async throws {
+    let state = IdeState(page: try page())
+    let work = try folder(), file = work + "/a.swift"
+    try "x\n".write(toFile: file, atomically: true, encoding: .utf8)
+    state.show(root: work)
+    await state.session?.open(file)
+    await state.session?.toggleLock()
+    state.editor?.onDirty?(file, true)
+    try FileManager.default.removeItem(atPath: file)
+    try await until { state.editor?.waiting.last == .fileDeleted(path: file) }
+    try "other\n".write(toFile: file, atomically: true, encoding: .utf8)
+    try await until { state.banner == .changed(path: file) }
+    try await until { state.editor?.waiting.last == .setReadOnly(path: file, readOnly: false) }
+    #expect(state.editor?.waiting.last == .setReadOnly(path: file, readOnly: false))
+    #expect(!state.readOnly)
+    state.areaGone()
+}
+
+@MainActor @Test func aLinksFileShowsNoWarningOfTheBufferBehindIt() async throws {
+    let state = IdeState(page: try page())
+    let work = try folder(), edited = work + "/a.swift", linked = work + "/b.swift"
+    for f in [edited, linked] { try "x\n".write(toFile: f, atomically: true, encoding: .utf8) }
+    state.show(root: work)
+    await state.session?.open(edited)
+    #expect(!state.showsTabs, "one file, no tabs")
+    state.editor?.onDirty?(edited, true)
+    state.editor?.onWrite?(edited, .conflict(diskHash: "other"))
+    #expect(state.banner == .changed(path: edited))
+
+    await state.take(IdeOpenRequest(root: work, target: .file(path: linked, line: 1), findings: []))
+    #expect(state.shown == linked)
+    #expect(state.banner == nil && state.shownBuffer == nil)
+    #expect(state.showsTabs)
+
+    await state.session?.open(edited)
+    #expect(state.banner == .changed(path: edited))
+    state.areaGone()
+}
+
+/// The page answers a save only once another file shows: the warning is the saved file's.
+@MainActor @Test func aRefusedSaveWarnsOnTheFileThatWasSaved() async throws {
+    let answering = try page("""
+        <script>
+        let refuse
+        window.ctBridge = { receive: (m) => {
+          if (m.kind === 'save') return new Promise((r) => { refuse = () => r({ result: 'refused', reason: 'readOnly' }) })
+          if (m.kind === 'setReadOnly') refuse?.()
+          return { result: 'ok' }
+        } }
+        webkit.messageHandlers.ct.postMessage({ kind: 'ready' })
+        </script>
+        """)
+    let state = IdeState(page: answering)
+    let work = try folder(), saved = work + "/a.swift", other = work + "/b.swift", linked = work + "/c.swift"
+    for f in [saved, other, linked] { try "x\n".write(toFile: f, atomically: true, encoding: .utf8) }
+    state.show(root: work)
+    let session = try #require(state.session), web = try #require(state.editor?.web)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = web
+    await session.open(saved)
+    try await until { state.editor?.waiting.isEmpty == true }
+
+    async let first: Void = session.save()
+    await session.open(other)
+    await session.toggleLock()
+    await first
+    #expect(state.status == "저장 안 함: 잠겨 있음 (잠금 해제 뒤 저장)")
+    #expect(session.buffers.files[saved]?.saveProblem != nil)
+    #expect(session.buffers.files[other]?.saveProblem == nil)
+
+    // ⌘S on a link's file is refused, and not on the account of the buffer behind it
+    await state.take(IdeOpenRequest(root: work, target: .file(path: linked, line: 1), findings: []))
+    async let second: Void = session.save()
+    try await Task.sleep(for: .milliseconds(100))
+    await state.editor?.setReadOnly(other, true)
+    await second
+    #expect(session.buffers.files[other]?.saveProblem == nil)
+    state.areaGone()
+    window.close()
 }
 
 /// T39: ⌘P and ⌘⇧F open the search panel of the worktree the area shows; a result opens its file read-only (D#5 b)

@@ -84,11 +84,15 @@ final class IdeSession {
         guard let editor else { return }
         if let opened = await editor.open(path, line: line) {
             buffers.open(opened.path, hash: opened.hash, readOnly: opened.readOnly)
-            outside = nil
-            status = ""
+        } else if buffers.files[path] != nil {
+            // the disk no longer gives its text: the page still holds the buffer, edit and all
+            await editor.show(buffer: path)
+            buffers.show(path)
         } else {
-            status = "열 수 없음"
+            return status = "열 수 없음"
         }
+        outside = nil
+        status = ""
     }
 
     /// Shows a file Swift read itself (a task board link's, D#17): read-only, no buffer of this editor's.
@@ -110,7 +114,8 @@ final class IdeSession {
     /// locked or not open.
     func save() async {
         guard let editor else { return }
-        say(refusal: await editor.send(.save))
+        let saved = outside == nil ? buffers.shown : nil
+        say(refusal: await editor.send(.save), of: saved)
     }
 
     func toggleFileOps() async {
@@ -156,6 +161,13 @@ final class IdeSession {
         }
     }
 
+    func copyShown() async {
+        guard let editor, let shown = buffers.shown,
+              let text = (await editor.send(.getText(path: shown)))?["text"] as? String else { return status = "복사하지 못함" }
+        copy(text)
+        status = "내용을 복사함"
+    }
+
     func choose(_ choice: BannerChoice) async {
         guard let shown = buffers.shown else { return }
         await run(buffers.choose(choice, shown))
@@ -189,8 +201,10 @@ final class IdeSession {
             status = "디스크의 내용으로 바꿈 (편집기에서 ⌘Z로 되돌림)"
         case .deleted(let path):
             await editor.send(.fileDeleted(path: path))
+        case .returned(let path):
+            if let f = buffers.files[path] { await editor.setReadOnly(path, f.readOnly) }
         case .overwrite(let path, let diskHash):
-            say(refusal: await editor.send(.overwrite(path: path, diskHash: diskHash)))
+            say(refusal: await editor.send(.overwrite(path: path, diskHash: diskHash)), of: path)
         case .compare(let path):
             guard let text = (await editor.send(.getText(path: path)))?["text"] as? String else { return status = "비교하지 못함" }
             comparing = await Task.detached { bufferDiff(path: path, text: text) }.value
@@ -216,11 +230,11 @@ final class IdeSession {
     }
 
     /// A save the page refused before asking Swift. It locks a file it heard is deleted: that is the reason then.
-    private func say(refusal reply: [String: Any]?) {
+    private func say(refusal reply: [String: Any]?, of path: String?) {
         guard reply?["result"] as? String == "refused" else { return }
-        let gone = buffers.shown.flatMap { buffers.files[$0]?.disk } == .deleted
+        let gone = path.flatMap { buffers.files[$0]?.disk } == .deleted
         status = "저장 안 함: " + saveRefusalText(gone ? "missing" : reply?["reason"] as? String ?? "")
-        if let shown = buffers.shown { buffers.saveFailed(shown, status) }
+        if let path { buffers.saveFailed(path, status) }
     }
 
     func dismissSaveProblem(_ path: String) { buffers.dismissSaveProblem(path) }
@@ -342,6 +356,7 @@ func unsavedQuitMessage(_ paths: [String], home: String) -> String? {
 /// under it or the file is gone.
 struct IdeTabs: View {
     let buffers: EditorBuffers
+    let shown: String?
     /// The files a worker wrote lately (W3), marked with ✎.
     var written: Set<String> = []
     let show: (String) -> Void
@@ -354,14 +369,14 @@ struct IdeTabs: View {
                         Text(Self.label(path, buffers.files[path]) + (written.contains(path) ? " ✎" : ""))
                             .scaledFont(.caption1, design: .monospaced).lineLimit(1)
                             .padding(.horizontal, 8).padding(.vertical, 3)
-                            .background(path == buffers.shown ? Color.accentColor.opacity(0.2) : .clear, in: .rect(cornerRadius: 4))
+                            .background(path == shown ? Color.accentColor.opacity(0.2) : .clear, in: .rect(cornerRadius: 4))
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
                     .help(([path] + [Self.spoken(buffers.files[path], written: written.contains(path))].filter { !$0.isEmpty })
                         .joined(separator: "\n"))
                     .accessibilityValue(Self.spoken(buffers.files[path], written: written.contains(path)))
-                    .accessibilityAddTraits(path == buffers.shown ? .isSelected : [])
+                    .accessibilityAddTraits(path == shown ? .isSelected : [])
                 }
             }
             .padding(.horizontal, 6).padding(.vertical, 3)
@@ -387,6 +402,7 @@ struct IdeTabs: View {
 /// The shown file's banner: the disk changed under an edit (four choices, nothing merges by itself), or the file is gone.
 struct IdeBanner: View {
     let banner: EditorBanner
+    let copy: () -> Void
     let choose: (BannerChoice) -> Void
 
     static func title(_ choice: BannerChoice) -> String {
@@ -409,9 +425,9 @@ struct IdeBanner: View {
 
     static func text(_ banner: EditorBanner) -> String {
         switch banner {
-        case .changed: "디스크의 파일이 바뀌었습니다. 저장하지 않은 편집이 있습니다."
-        case .deleted(_, let dirty):
-            "디스크에서 이 파일이 삭제됐습니다. 내용은 여기 남아 있고 저장할 수 없습니다." + (dirty ? " 저장하지 않은 편집이 있습니다." : "")
+        case .changed(let path): "디스크에서 \(splitPath(path).name) 파일이 바뀌었습니다. 저장하지 않은 편집이 있습니다."
+        case .deleted(let path, let dirty):
+            "디스크에서 \(splitPath(path).name) 파일이 삭제됐습니다. 내용은 여기 남아 있고 저장할 수 없습니다." + (dirty ? " 저장하지 않은 편집이 있습니다." : "")
         }
     }
 
@@ -420,10 +436,13 @@ struct IdeBanner: View {
             Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
             Text(Self.text(banner)).scaledFont(.callout).lineLimit(2)
             Spacer(minLength: 8)
-            if case .changed = banner {
+            switch banner {
+            case .changed:
                 ForEach(BannerChoice.allCases, id: \.self) { choice in
                     Button(Self.title(choice)) { choose(choice) }.help(Self.help(choice))
                 }
+            case .deleted:
+                Button("내용 복사", action: copy).help("여기 남아 있는 내용을 클립보드에 복사합니다")
             }
         }
         .controlSize(.small)

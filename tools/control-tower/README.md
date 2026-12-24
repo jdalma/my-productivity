@@ -2,7 +2,7 @@
 
 One view of every my-team worker and every Claude Code / Codex session on this Mac: who is waiting for you, for how long, and a click to jump to that tmux pane.
 
-Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a new Ghostty window runs `claude --resume <id>` or `codex resume <id>` in that session's directory); starting a team in the background (팀 실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); and writing the `아주 자세히` version of a report, ticket or decision when they press that button. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session, and never reads a my-team mailbox in a way that consumes it.
+Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a tmux session of its own runs `claude --resume <id>` or `codex resume <id>` in that session's directory, and the app's terminal shows it); starting a team in the background (팀 실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); and writing the `아주 자세히` version of a report, ticket or decision when they press that button. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session (only the tmux session of a resume that failed), and never reads a my-team mailbox in a way that consumes it.
 
 A Swift package for macOS 14+. `TowerCore` collects and judges, `TowerApp` is the menu bar app, and `tower-cli` prints the same data for scripts.
 
@@ -242,6 +242,17 @@ Clicking a card:
 - tmux session nobody is attached to: select the pane, then open a new Ghostty window running `tmux attach`.
 - session outside tmux: bring its terminal app forward.
 
+Double-clicking an ended session (or its ▶, or 이어서 실행) resumes it inside the app:
+
+1. The app makes a detached tmux session, `claude-<id>-<time>` or `codex-<id>-<time>`, in the session's directory, on the
+   user's tmux server.
+2. The row's screen shows that tmux session in the app's terminal at once, a question asked at startup included.
+3. When the board has the running session, the screen moves on to that session's own, unless the user went elsewhere.
+
+A resume that ends in an error is reported with what its terminal showed, and its tmux session is removed. The app
+quitting leaves a resumed session running. A session running outside tmux cannot be shown in the app: end it, then
+resume it.
+
 ## tower-cli
 
 ```bash
@@ -335,9 +346,9 @@ width and scale, and the bar hover in every size, and writes each as a PNG in th
 
 A second Control Tower, with its own home, my-team state, tmux server, task board and settings, can be driven
 through accessibility while the installed one keeps running. It touches none of the user's apps, tmux server or
-files: outward actions (focus, resume, notifications, the login item) are lines in `$T/actions.log`
-(`TOWER_DRY_RUN`), tmux calls go to the test server's socket (`TOWER_TMUX_SOCKET`), and the task board comes from a
-fake `my-team` that answers `board-status` from a fixture.
+files: outward actions (focus, notifications, the login item) are lines in `$T/actions.log`
+(`TOWER_DRY_RUN`), tmux calls go to the test server's socket (`TOWER_TMUX_SOCKET`), a resume runs there with a fake
+`claude`, and the task board comes from a fake `my-team` that answers `board-status` from a fixture.
 
 ```bash
 # 1. build the test bundle from a copy of the commit under test, not the working tree
@@ -369,7 +380,7 @@ kill -TERM <test-instance.sh pid>             # not INT: a bash started with & f
 Fixture (`scripts/test-instance/fixture.py`): team `example-team` with a worker in each state (alpha 답 기다림,
 who asked the open decision D#2 and so has the hand; beta 작업 중, gamma 권한 요청, delta 완료, epsilon 쉬는 중 on a 220-column pane), most in a tmux window of their own;
 team `example-panes` (eta, theta, iota) with its workers as panes of one window, as my-team lays a team out; a
-loose session; an ended session and a worker of an ended team in history; git repositories in `work/alpha` and
+loose session; in history an ended session, one whose resume fails (`example: resume fails`) and a worker of an ended team; git repositories in `work/alpha` and
 `work/beta` with different committed and uncommitted changes; and a task board for `example-team` with a task in
 every group, T5's ticket, T12's decision brief and every report holding each Markdown block the app draws (`fake-my-team.py` answers it; `TestInstanceTests` checks these against the app's parsers).
 `scripts/test-instance/docs-fixture.py` writes `example-team`'s documents: an index with Markdown files, an `.html`

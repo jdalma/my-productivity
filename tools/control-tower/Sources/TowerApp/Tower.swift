@@ -26,6 +26,10 @@ final class Tower {
     private(set) var launches = TeamLaunches()
     /// The 팀 종료 dialog and the teams being shut down.
     private(set) var shutdowns = TeamShutdowns()
+    /// The sessions being resumed and not on the board yet.
+    private(set) var resumes = SessionResumes()
+    /// Resumed sessions the board now has, by transcript path: each one's screen takes the place of its history row's.
+    var resumedRows: [String: RowID] = [:]
     /// The team configs in `~/teams` the 팀 실행 menu offers, read with each collection.
     private(set) var teamConfigList = TeamConfigList()
     /// What each 팀 실행 line would start, by team (`launchWorkerCounts`).
@@ -121,6 +125,7 @@ final class Tower {
             show(teamNeverShowedFailure(team: late.team, config: late.config))
         }
         shutdowns.settle(running: runningTeams(next))
+        await settleResumes(next)
         let list = await Task.detached { teamConfigs(in: teamsDir) }.value
         let read = history
         launchWorkers = await Task.detached { launchWorkerCounts(list.configs, history: read) }.value
@@ -223,23 +228,53 @@ final class Tower {
         }
     }
 
-    /// Double click on a history row: show the running session that reads it (`show`), else resume it in a new Ghostty
-    /// window.
+    /// Double click on a history row: show the running session that reads it (`show`), else resume it in a tmux session
+    /// of its own, which the row's screen shows until the board has the session.
     func open(_ h: HistorySession) {
         if let s = sessions(board ?? Board(at: "", teams: [], loose: [])).first(where: { $0.transcript == h.transcriptPath }) {
             show(s.handle)
             return
         }
+        guard resumes.begin(h.transcriptPath) else { return }
         var ended = h
         ended.live = false
         logAction(.terminalResumed)
+        let name = resumeSessionName(ended)
         Task {
             do {
-                guard let argv = planResume(ended) else { throw FocusError.noWorkspace(h.workspace) }
-                try await FocusRunner.run([argv])
+                // tmux starts a session whose folder is gone in the home folder, without a word
+                guard let argv = planResume(ended, name: name), !folderIsGone(h.workspace) else {
+                    throw FocusError.noWorkspace(h.workspace)
+                }
+                try await FocusRunner.run([argv], env: myTeamEnvironment(), dryRun: attachDryRun())
+                resumes.made(h.transcriptPath, name: name)
+                // anything else is the next refresh's to settle
+                if case .running(let target)? = await Task.detached(operation: { readResume(name) }).value {
+                    resumes.found(h.transcriptPath, target)
+                }
             } catch {
+                resumes.end(h.transcriptPath)
                 showAlert("세션을 resume하지 못함", error)
             }
+        }
+    }
+
+    /// Hands each resume the board now has to its own row, and says why one failed.
+    private func settleResumes(_ board: Board) async {
+        for (path, name) in resumes.names {
+            guard let state = await Task.detached(operation: { readResume(name) }).value else { continue }
+            switch state {
+            case .running(let target):
+                resumes.found(path, target)
+                guard let row = resumedScreen(target, in: board, home: homeDirectory()) else { continue }
+                try? await FocusRunner.run([keepNoFailedPane(name)], dryRun: attachDryRun())
+                resumedRows[path] = row
+            case .failed(let reason):
+                try? await FocusRunner.run([towerTmux + ["kill-session", "-t", "=" + name]], dryRun: attachDryRun())
+                show(Failure(title: "세션을 resume하지 못함", reason: reason))
+            case .ended: break
+            }
+            resumes.end(path)
         }
     }
 
@@ -405,6 +440,40 @@ struct OpenWindows: Equatable {
         open()
         if activates { NSApp.activate() }
     }
+}
+
+/// The history rows being resumed, by transcript path, until the board has their sessions.
+struct SessionResumes: Equatable {
+    private struct Resume: Equatable {
+        /// Its tmux session, once made.
+        var name: String?
+        var target: AttachTarget?
+    }
+    private var started: [String: Resume] = [:]
+
+    var names: [String: String] { started.compactMapValues(\.name) }
+
+    /// What each resume's terminal attaches to, once tmux has told.
+    var targets: [String: AttachTarget] { started.compactMapValues(\.target) }
+
+    /// false while the row is already being resumed: a second click starts no second process on the conversation.
+    mutating func begin(_ transcript: String) -> Bool {
+        guard started[transcript] == nil else { return false }
+        started[transcript] = Resume()
+        return true
+    }
+
+    mutating func made(_ transcript: String, name: String) { started[transcript]?.name = name }
+
+    /// Nothing for a resume that has ended meanwhile.
+    mutating func found(_ transcript: String, _ target: AttachTarget) { started[transcript]?.target = target }
+
+    mutating func end(_ transcript: String) { started[transcript] = nil }
+}
+
+/// The row of the session a resume's pane runs, once the board has it.
+func resumedScreen(_ target: AttachTarget, in board: Board, home: String) -> RowID? {
+    target.pane.flatMap { appScreen(of: handleOf(TmuxRef(session: target.session, window: target.window, pane: $0), pid: 0), in: board, home: home) }
 }
 
 /// What did not work, and why.

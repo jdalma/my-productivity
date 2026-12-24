@@ -294,22 +294,16 @@ private func ended(_ agent: AgentKind, live: Bool = false, workspace: String = "
                    resumeCommand: agent == .claude ? ["claude", "--resume", "S"] : ["codex", "resume", "S"])
 }
 
-/// Ghostty 1.3 takes `open -na Ghostty.app --args -e <argv>` as files to open, one window each, and drops the rest,
-/// and its AppleScript `command` runs as `bash -c "exec -l <command>"` (user reports, 2026-11-06 and 11-07), so a
-/// resume asks Ghostty for a window over AppleScript with each argument single-quoted for that shell.
-@Test func planResumeOpensANewGhosttyWindowInTheWorkspace() {
+@Test func aResumeRunsInADetachedTmuxSessionInTheWorkspace() throws {
     let bins: [AgentKind: String] = [.claude: "/bin/claude", .codex: "/my bin/codex"]
-    let claude = planResume(ended(.claude), bins: bins, path: "/opt/homebrew/bin:/usr/bin") ?? []
-    #expect(claude.first == "osascript")
-    #expect(Array(claude.suffix(3)) == ["/w/my app", "'/bin/claude' '--resume' 'S'", "PATH=/opt/homebrew/bin:/usr/bin"])
-    let script = claude.dropLast(3).joined(separator: "\n")
-    #expect(script.contains("tell application \"Ghostty\""))
-    #expect(script.contains("new window with configuration {initial working directory:(item 1 of argv), "
-        + "command:(item 2 of argv), environment variables:{item 3 of argv}, wait after command:true}"))
-    let codex = planResume(ended(.codex), ghosttyApp: "G", bins: bins, path: "/p") ?? []
-    #expect(codex.dropLast(3).joined().contains("tell application \"G\""))
-    #expect(codex[codex.count - 2] == "'/my bin/codex' 'resume' 'S'")  // a space in a path is fine quoted
-    #expect(!claude.joined().contains("direct:"))  // the AppleScript command is not the config's: no `direct:`
+    let claude = try #require(planResume(ended(.claude), name: "claude-x", bins: bins))
+    #expect(Array(claude.dropFirst(towerTmux.count).prefix(2)) == ["new-session", "-d"])
+    #expect(claude.contains("/w/my app"))
+    #expect(!claude.contains("osascript"), "no Ghostty window")
+    let at = try #require(claude.firstIndex(of: "/bin/claude"))
+    #expect(Array(claude[at...].prefix(4)) == ["/bin/claude", "--resume", "S", ";"])
+    let codex = try #require(planResume(ended(.codex), name: "codex-x", bins: bins))
+    #expect(codex.contains("/my bin/codex"))
 }
 
 @Test func theResumePathReachesHomebrewWhereNodeLives() {
@@ -318,8 +312,8 @@ private func ended(_ agent: AgentKind, live: Bool = false, workspace: String = "
 }
 
 @Test func aLiveOrPlacelessSessionIsNotResumed() {
-    #expect(planResume(ended(.claude, live: true)) == nil)
-    #expect(planResume(ended(.claude, workspace: "")) == nil)
+    #expect(planResume(ended(.claude, live: true), name: "x") == nil)
+    #expect(planResume(ended(.claude, workspace: ""), name: "x") == nil)
 }
 
 @Test func aPermissionPromptOutranksDone() {

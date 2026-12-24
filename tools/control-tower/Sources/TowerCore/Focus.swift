@@ -108,14 +108,50 @@ public func pathWithClaude(_ path: String, home: String) -> String {
     ([path, "\(home)/.local/bin"]).filter { !$0.isEmpty }.joined(separator: ":")
 }
 
-/// The argv that opens a new Ghostty window in the session's workspace and resumes it there,
-/// through `/usr/bin/env PATH=…` so no shell is involved.
+/// A new tmux session's name for resuming `s`. Not the id alone: the session made by an earlier resume may still run,
+/// on another conversation since (`/clear`).
+public func resumeSessionName(_ s: HistorySession, at now: Date = Date()) -> String {
+    "\(s.agent.rawValue)-\(s.id.prefix(8))-\(String(Int(now.timeIntervalSince1970), radix: 36))"
+}
+
+/// The argv that resumes the session in a tmux session `name` of its own, in its workspace, with no client: the app's
+/// terminal attaches to it. Run it with claude's folder on PATH (`myTeamEnvironment`): tmux gives a new session's
+/// program its client's PATH, not `-e`'s. The program is run as it is, no shell between. A resume that fails keeps its
+/// pane, so its reason can be read (`readResume`), until `keepNoFailedPane`.
 /// nil for a live session (resuming would start a second process on it) or one without a workspace.
-public func planResume(_ s: HistorySession, ghosttyApp: String = "Ghostty",
-                       bins: [AgentKind: String] = resumeBins, path: String = resumePath) -> [String]? {
+public func planResume(_ s: HistorySession, name: String, bins: [AgentKind: String] = resumeBins,
+                       tmux: [String] = towerTmux) -> [String]? {
     guard !s.live, !s.workspace.isEmpty, let program = s.resumeCommand.first else { return nil }
-    return planTerminal(in: s.workspace, commandLine: shellCommandLine([bins[s.agent] ?? program] + s.resumeCommand.dropFirst()),
-                        ghosttyApp: ghosttyApp, path: path)
+    // tmux reads `-c` as a format, where `##` is a `#`
+    return tmux + ["new-session", "-d", "-s", name, "-c", s.workspace.replacingOccurrences(of: "#", with: "##"),
+                   bins[s.agent] ?? program] + s.resumeCommand.dropFirst()
+        + [";", "set-option", "-w", "-t", "=\(name):", "remain-on-exit", "failed"]
+}
+
+/// Takes the `remain-on-exit` off the window of the resume in the tmux session `name`: a session that has started ends
+/// with its program, however it ends.
+public func keepNoFailedPane(_ name: String, tmux: [String] = towerTmux) -> [String] {
+    tmux + ["set-option", "-w", "-u", "-t", "=\(name):", "remain-on-exit"]
+}
+
+public enum ResumeState: Equatable, Sendable {
+    /// What the app's terminal attaches to.
+    case running(AttachTarget)
+    /// The program ended with an error; what its pane shows.
+    case failed(String)
+    /// The program ended without one, or its session was closed.
+    case ended
+}
+
+/// How the resume in the tmux session `name` is; nil when tmux did not answer, which says nothing about the resume.
+public func readResume(_ name: String, tmux: [String] = towerTmux) -> ResumeState? {
+    guard let panes = listPanes(tmux: tmux) else { return nil }
+    guard let pane = panes.first(where: { $0.session == name }) else { return .ended }
+    guard pane.dead else {
+        return .running(AttachTarget(session: name, window: pane.window, pane: pane.pane, othersAttached: false))
+    }
+    guard let r = try? runCommand(tmux + ["capture-pane", "-p", "-S", "-40", "-t", pane.pane], timeout: 2), r.status == 0 else { return nil }
+    return .failed(r.stdout.trimmed)
 }
 
 /// The argv that opens a new Ghostty window in `cwd` running `commandLine` with our PATH; with `keepOpen` the window

@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 import Testing
-import TowerCore
+@testable import TowerCore
 @testable import TowerApp
 import TowerTestSupport
 
@@ -228,7 +228,8 @@ private func until(_ done: () -> Bool) async throws {
     await state.session?.open(edited)
     #expect(!state.showsTabs, "one file, no tabs")
     state.editor?.onDirty?(edited, true)
-    state.editor?.onWrite?(edited, .conflict(diskHash: "other"))
+    try "other\n".write(toFile: edited, atomically: true, encoding: .utf8)
+    state.editor?.onWrite?(edited, .conflict(diskHash: sha256(Data("other\n".utf8))))
     #expect(state.banner == .changed(path: edited))
 
     await state.take(IdeOpenRequest(root: work, target: .file(path: linked, line: 1), findings: []))
@@ -239,6 +240,42 @@ private func until(_ done: () -> Bool) async throws {
     await state.session?.open(edited)
     #expect(state.banner == .changed(path: edited))
     state.areaGone()
+}
+
+@MainActor @Test func aFileThatChangesWhileItsBatchIsTakenKeepsItsWarning() async throws {
+    let slow = try page("""
+        <script>
+        const released = new Promise((r) => { window.release = r })
+        window.ctBridge = { receive: async (m) => {
+          if (m.kind === 'fileChangedOnDisk' && m.path.endsWith('/a.txt')) await released
+          return { result: 'ok' }
+        } }
+        webkit.messageHandlers.ct.postMessage({ kind: 'ready' })
+        </script>
+        """)
+    let state = IdeState(page: slow)
+    let work = try folder(), a = work + "/a.txt", edited = work + "/b.txt", last = work + "/c.txt"
+    for f in [a, last, edited] { try "base\n".write(toFile: f, atomically: true, encoding: .utf8) }
+    state.show(root: work)
+    let session = try #require(state.session), web = try #require(state.editor?.web)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = web
+    for f in [a, last, edited] { await session.open(f) }
+    try await until { state.editor?.waiting.isEmpty == true }
+    state.editor?.onDirty?(edited, true)
+
+    // in one batch a.txt is taken first and held. `edited` gets the bytes its edit started from: read ahead and
+    // taken after the worker's write, they would clear the warning
+    for (f, text) in [(a, "new\n"), (edited, "base\n"), (last, "new\n")] { try text.write(toFile: f, atomically: true, encoding: .utf8) }
+    try await until { session.buffers.files[a]?.disk != .same }
+    try "worker\n".write(toFile: edited, atomically: true, encoding: .utf8)
+    try await until { state.banner == .changed(path: edited) }
+    _ = try await web.callAsyncJavaScript("window.release()", contentWorld: .page)
+    try await until { session.buffers.files[last]?.base == sha256(Data("new\n".utf8)) }
+    #expect(state.banner == .changed(path: edited))
+    state.areaGone()
+    window.close()
 }
 
 /// The page answers a save only once another file shows: the warning is the saved file's.

@@ -249,12 +249,13 @@ public actor EditorFiles {
         return .setReadOnly(path: real, readOnly: readOnly)
     }
 
-    /// What the page must hear of a watch batch under `root` (the folder the watch was given): each file it has open
-    /// that changed on disk, with its text now, or that cannot be read any more. A rescan looks at every open file. By path.
-    public func diskChanged(_ batch: FileWatchBatch, root: String) -> [EditorCommand] {
+    /// The open files that a watch batch under `root` (the folder the watch was given) names, sorted; on a rescan,
+    /// every one. Read each with `changed` only when its turn to go to the page comes: the page can be slow over the
+    /// one before, and text read ahead can then be older than what a later batch has said.
+    public func openFiles(in batch: FileWatchBatch, root: String) -> [String] {
         let base = realPath(root) ?? root
         let paths = batch.rescan ? Set(opened.keys) : Set(batch.changed.union(batch.deleted).map { base + "/" + $0 }).filter { opened[$0] != nil }
-        return paths.sorted().map(changed)
+        return paths.sorted()
     }
 
     /// An open file as the disk holds it now: its text, or that it cannot be read any more.

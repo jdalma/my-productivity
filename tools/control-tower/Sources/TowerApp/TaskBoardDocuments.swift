@@ -142,9 +142,16 @@ func openInWebBrowser(_ url: URL, dryRun: String? = towerDryRun) {
     if let dryRun { recordDryRun("open-url \(url.absoluteString)", to: dryRun) } else { NSWorkspace.shared.open(url) }
 }
 
-/// The line to show the user, nil when it went as asked.
-func openElsewhere(_ path: String, stored: String, dryRun: String? = towerDryRun, appURL: (String) -> URL? = { installedApp($0) },
+/// Judged again at the press, as a click on a line is: the file may have become a link out of the folder since the
+/// viewer opened it. The line to show the user, nil when it went as asked.
+func openElsewhere(_ page: DocumentPage, stored: String, dryRun: String? = towerDryRun, appURL: (String) -> URL? = { installedApp($0) },
                    drawingApp: (URL) -> URL? = defaultApp, failed: @escaping @Sendable (String) -> Void) -> String? {
+    let path: String
+    switch documentTarget(path: page.path, folder: page.allowedFolder) {
+    case .file(let real): path = real
+    case .blocked(let why): return "열지 않았습니다: \(why.reason): \(page.path)"
+    case .missing, .web: return "파일이 없습니다: \(page.path)"
+    }
     if isDrawing(path) { return openDrawing(path, dryRun: dryRun, app: drawingApp, failed: failed) }
     return opensInBrowser(path) ? openInBrowser(path, dryRun: dryRun, failed: failed)
         : openFile(path, stored: stored, dryRun: dryRun, appURL: appURL, failed: failed)

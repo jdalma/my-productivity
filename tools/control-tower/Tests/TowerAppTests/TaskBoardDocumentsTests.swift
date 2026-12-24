@@ -247,7 +247,8 @@ private func lines(_ path: String) -> [String] {
     let editor = URL(fileURLWithPath: "/Applications/Example Editor.app"), draw = URL(fileURLWithPath: "/Applications/Example Draw.app")
     for name in ["flow.excalidraw", "run.html"] { try "{}".write(toFile: "\(folder)/\(name)", atomically: true, encoding: .utf8) }
     func press(_ name: String, stored: String = "com.example.editor", drawingApp: URL? = draw) -> String? {
-        openElsewhere("\(folder)/\(name)", stored: stored, dryRun: log, appURL: { _ in editor }, drawingApp: { _ in drawingApp }) { _ in }
+        openElsewhere(DocumentPage(title: name, path: "\(folder)/\(name)", allowedFolder: folder), stored: stored, dryRun: log,
+                      appURL: { _ in editor }, drawingApp: { _ in drawingApp }) { _ in }
     }
     for name in ["notes.txt", "mock.html", "flow.excalidraw"] { #expect(press(name) == nil, "\(name)") }
     #expect(press("flow.excalidraw", drawingApp: nil) == nil)
@@ -258,6 +259,11 @@ private func lines(_ path: String) -> [String] {
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(folder)/\(name)")
         #expect(press(name)?.contains("실행 권한") == true, "\(name)")
     }
+    try FileManager.default.removeItem(atPath: "\(folder)/mock.html")
+    #expect(press("mock.html")?.contains("파일이 없습니다") == true)
+    try "x".write(toFile: "\(root)/away.html", atomically: true, encoding: .utf8)
+    try FileManager.default.createSymbolicLink(atPath: "\(folder)/mock.html", withDestinationPath: "\(root)/away.html")
+    #expect(press("mock.html")?.contains("폴더 밖") == true, "judged again at the press, as a click on the line is")
     #expect(lines(log).count == 4)
     openInWebBrowser(URL(string: "https://example.com/a")!, dryRun: log)
     #expect(lines(log).last == "open-url https://example.com/a")

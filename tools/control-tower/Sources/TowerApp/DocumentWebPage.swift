@@ -18,7 +18,8 @@ enum WebDocument: Sendable {
     func answer(_ path: String) -> PageAnswer? {
         switch (self, path) {
         case (.html(let data), "/"):
-            PageAnswer(data: data, type: "text/html; charset=utf-8", policy: """
+            // the header beats the document's own <meta charset>, which only one that is not UTF-8 needs
+            PageAnswer(data: data, type: String(data: data, encoding: .utf8) == nil ? "text/html" : "text/html; charset=utf-8", policy: """
                 default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; \
                 font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'
                 """)

@@ -190,6 +190,15 @@ private func why(_ content: DocumentContent) -> String? {
     #expect(await eventually { shows() })
 }
 
+@MainActor @Test(.timeLimit(.minutes(testPatienceMinutes))) func aPageReadsInTheEncodingItIsWrittenIn() async throws {
+    let korean = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.EUC_KR.rawValue)))
+    for data in [Data("<p id=p>한글</p>".utf8), try #require("<meta charset='euc-kr'><p id=p>한글</p>".data(using: korean))] {
+        let page = DocumentWebPage(.html(data))
+        #expect(await settled(page) == .shown)
+        #expect(try await page.evaluateJavaScript("document.getElementById('p').textContent") as? String == "한글")
+    }
+}
+
 @MainActor @Test(.timeLimit(.minutes(testPatienceMinutes))) func aLinkInAPageStaysInTheViewer() async throws {
     let reader = DocumentReader(DocumentPage(title: "", path: "/a.html", allowedFolder: "/"))
     reader.show(.web(.html(Data("<a id=in href='#part'>in</a><a id=out href='https://example.com/out'>out</a><p id=part>한글</p>".utf8))))

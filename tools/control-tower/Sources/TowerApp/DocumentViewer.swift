@@ -239,7 +239,7 @@ struct DocumentViewer: View {
             HStack(spacing: 8) {
                 Button("Finder에서 보기") { run(.reveal(page.path)) }
                 Button("다른 앱으로 열기") {
-                    notice = openElsewhere(page.path, stored: storedEditor) { why in Task { @MainActor in notice = why } }
+                    notice = openElsewhere(page, stored: storedEditor) { why in Task { @MainActor in notice = why } }
                 }
                 if let address = page.webAddress {
                     Button("브라우저에서 열기") { openInWebBrowser(address) }.help(address.absoluteString)

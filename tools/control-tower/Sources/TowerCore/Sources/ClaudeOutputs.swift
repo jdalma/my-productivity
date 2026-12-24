@@ -16,7 +16,7 @@ enum OutputAction {
     case wrote(path: String, text: String?)
     case edited(path: String, edits: [(old: String, new: String, all: Bool)])
     /// A shell command that names HTML files: absolute paths, and for any other path the file's name alone, since a
-    /// variable or a `cd` may stand before it; `*` for a pattern.
+    /// variable may stand before it, and the path in each folder the command names or ran in; `*` for a pattern.
     case shellNamed(Set<String>)
     case published(address: String, title: String?, page: PublishedPage)
 }
@@ -107,7 +107,8 @@ struct OutputScanner {
                let input = b["input"] as? [String: Any] {
                 open[id] = OutputCall(tool: tool, input: input, cwd: record["cwd"] as? String ?? "/", at: at)
             } else if b["type"] as? String == "tool_result", let id = b["tool_use_id"] as? String, let call = open.removeValue(forKey: id),
-                      b["is_error"] as? Bool != true {
+                      // a command that ends in an error may have changed files before that
+                      call.tool == "Bash" || b["is_error"] as? Bool != true {
                 let text = b["content"] as? String
                     ?? (b["content"] as? [[String: Any]] ?? []).compactMap { $0["text"] as? String }.first ?? ""
                 events += actions(call, answer: text, details: record["toolUseResult"] as? [String: Any], end: at)
@@ -146,7 +147,8 @@ private func endsPath(_ c: UInt8) -> Bool { c <= 0x20 || pathEnds.contains(c) }
 // seen. Compare the workers' folders before and after each command if those are ever worth it.
 private func shellActions(_ command: String, cwd: String, from: Date, to: Date) -> [OutputAction] {
     // split by hand: a regular expression over every command took most of the first reading
-    let named = Set(Array(command.utf8).split(whereSeparator: endsPath).map { String(decoding: $0, as: UTF8.self) }.filter { DocumentKind(path: $0) != nil })
+    let words = Set(Array(command.utf8).split(whereSeparator: endsPath).map { String(decoding: $0, as: UTF8.self) })
+    let named = words.filter { DocumentKind(path: $0) != nil }
     let ran = from.addingTimeInterval(-1)...max(from, to).addingTimeInterval(1)
     var out: [OutputAction] = named.sorted().compactMap { name in
         let whole = (name as NSString).expandingTildeInPath
@@ -155,12 +157,19 @@ private func shellActions(_ command: String, cwd: String, from: Date, to: Date) 
               [a[.creationDate], a[.modificationDate]].contains(where: { ($0 as? Date).map(ran.contains) == true }) else { return nil }
         return .wrote(path: URL(fileURLWithPath: path).standardizedFileURL.path, text: nil)
     }
-    var html = Set(named.filter(isHTML).map { name in
+    var html: Set<String> = []
+    let folders = [cwd] + words.map { ($0 as NSString).expandingTildeInPath }.filter { $0.hasPrefix("/") && !isHTML($0) }
+    for name in named where isHTML(name) {
         let whole = (name as NSString).expandingTildeInPath
         // `"$D"/a.html` leaves `/a.html`, which is no absolute path
-        let isAbsolute = whole.hasPrefix("/") && FileManager.default.fileExists(atPath: "/" + whole.split(separator: "/")[0])
-        return isAbsolute ? whole : (name as NSString).lastPathComponent
-    })
+        if whole.hasPrefix("/"), FileManager.default.fileExists(atPath: "/" + whole.split(separator: "/")[0]) {
+            html.insert(whole)
+        } else {
+            html.insert((name as NSString).lastPathComponent)
+            // `standardized`, and not `standardizedFileURL`, which drops `/private` from the path of a file that is there
+            html.formUnion(folders.map { URL(fileURLWithPath: $0 + "/" + name).standardized.path })
+        }
+    }
     if command.contains("*.htm") { html.insert("*") }
     if !html.isEmpty { out.append(.shellNamed(html)) }
     return out

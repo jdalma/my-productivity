@@ -266,9 +266,11 @@ swift build -c release --product tower-cli
 ```
 
 `--outputs` reads the Claude Code transcripts of the team's workers and the files its task board points to. What it
-found is kept under `~/Library/Application Support/ControlTower/outputs/v1/<team>/`, with a copy of each artifact's
-page, so the list stays after Claude Code deletes its transcripts. The folder goes once the team's state and its
-documents folder are both gone. `matches` is false for a page that may differ from the published one. Not listed: what
+found is kept under `~/Library/Application Support/ControlTower/outputs/v1/<state root>/<team>/`, with a copy of
+each artifact's page, so the list stays after Claude Code deletes its transcripts. `<state root>` is the folder of the
+teams' state, each `/` written as `%2F`. The team's folder goes once its state and its documents folder are both gone.
+A document that was there before is listed when a worker wrote it anew or changed it with a shell command, which look
+the same afterwards, and not when it was only changed with the `Edit` tool. `matches` is false for a page that may differ from the published one. Not listed: what
 Codex workers made, and a document a shell command made without naming its path (a script's own output, a copied folder).
 
 The app also notes what the user did, one line each, in

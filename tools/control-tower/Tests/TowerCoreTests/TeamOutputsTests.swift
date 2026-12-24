@@ -153,14 +153,15 @@ private let samePageOldForm = "https://claude.ai/code/artifact/c307bdc1-7fad-459
     let t = try Team()
     let path = "\(t.work)/a.html"
     try t.boot("dev")
-    try t.run("dev", "Artifact", ["file_path": path], says: "Published \(path) at \(page)", at: 10)
+    let now = Date().timeIntervalSince(start)
     try t.file(path, "<title>From the page</title>v1", modified: 5)
+    try t.run("dev", "Artifact", ["file_path": path], says: "Published \(path) at \(page)", at: now + 10)
     let ledger = t.ledger()
     let first = await ledger.outputs(team: "alpha", board: nil).artifacts
     #expect(first.map(\.source) == [ArtifactSource(path: path, matchesPublished: true)])
     #expect(first.map(\.title) == ["From the page"])
 
-    try t.file(path, "v2", modified: 50)
+    try t.file(path, "v2", modified: now + 50)
     let kept = await ledger.outputs(team: "alpha", board: nil).artifacts.first?.source
     #expect(kept?.matchesPublished == true)
     #expect(t.text(kept) == "<title>From the page</title>v1")
@@ -321,4 +322,71 @@ private func decoded<T: Decodable>(_ type: T.Type, _ value: Any) throws -> T {
     try FileManager.default.removeItem(atPath: t.docs)
     _ = await t.ledger().outputs(team: "beta", board: nil)
     #expect(!FileManager.default.fileExists(atPath: source.path))
+}
+
+@Test func anotherStateRootKeepsTheTeamsCopies() async throws {
+    let t = try Team()
+    try t.boot("dev")
+    try t.run("dev", "mcp__claude-artifacts__publish_version", ["title": "T", "content": "p"], says: #"{"url":"\#(page)"}"#, at: 1)
+    let source = try #require(await t.ledger().outputs(team: "alpha", board: nil).artifacts.first?.source)
+    // the same app store, MY_TEAM_STATE_ROOT_BASE set to another folder for one call; alpha's state and documents still stand
+    try FileManager.default.createDirectory(atPath: "\(t.dir)/other/sessions/beta", withIntermediateDirectories: true)
+    let other = TeamOutputsLedger(roots: HistoryRoots(claudeProjects: t.projects, codexHome: "\(t.dir)/codex"), base: "\(t.dir)/other/sessions",
+                                  store: t.store, tempFolders: ["\(t.dir)/tmp"], family: { _, _ in nil })
+    _ = await other.outputs(team: "beta", board: nil)
+    #expect(t.text(source) == "p")
+}
+
+@Test func aShellCommandThatEndedInAnErrorMayHaveChangedTheSource() async throws {
+    let t = try Team()
+    let path = "\(t.dir)/tmp/a.html"
+    try t.boot("dev")
+    try t.run("dev", "Write", ["file_path": path, "content": "one"], at: 1)
+    try t.run("dev", "Bash", ["command": "sed -i '' s/one/two/ \(path); grep -c one \(path)"], says: "Exit code 1\n0", error: true, at: 2)
+    try t.run("dev", "Artifact", ["file_path": path], says: "Published \(path) at \(page)", at: 10)
+    #expect(await t.ledger().outputs(team: "alpha", board: nil).artifacts.first?.source?.matchesPublished == false)
+}
+
+@Test func aDocumentACommandThatEndedInAnErrorMadeIsListed() async throws {
+    let t = try Team()
+    try t.boot("dev")
+    let now = Date().timeIntervalSince(start)
+    try write("\(t.work)/made.md", "# Made")
+    try t.run("dev", "Bash", ["command": "echo '# Made' > made.md; grep -c zzz made.md"], says: "Exit code 1\n0", error: true, at: now - 0.5)
+    #expect(await t.ledger().outputs(team: "alpha", board: nil).documents.count == 1)
+}
+
+@Test func anotherWorkersCommandAfterACdMayHaveChangedTheSource() async throws {
+    let t = try Team()
+    let path = "\(t.dir)/tmp/a.html"
+    try t.boot("dev")
+    try t.boot("pm")
+    try t.run("dev", "Write", ["file_path": path, "content": "one"], at: 1)
+    try t.file(path, "two", modified: 20)
+    try t.run("pm", "Bash", ["command": "cd \(t.dir)/tmp && sed -i '' s/one/two/ a.html"], at: 2)
+    try t.run("dev", "Artifact", ["file_path": path], says: "Published \(path) at \(page)", at: 10)
+    let source = await t.ledger().outputs(team: "alpha", board: nil).artifacts.first?.source
+    #expect(source?.matchesPublished == false)
+}
+
+@Test func anOlderFileMovedOverTheSourceIsMarked() async throws {
+    let t = try Team()
+    let path = "\(t.work)/a.html"
+    try t.boot("dev")
+    try t.run("dev", "Artifact", ["file_path": path], says: "Published \(path) at \(page)", at: 10)
+    try t.file("\(t.work)/old.html", "another page", modified: -500)
+    try FileManager.default.moveItem(atPath: "\(t.work)/old.html", toPath: path)
+    #expect(await t.ledger().outputs(team: "alpha", board: nil).artifacts.first?.source?.matchesPublished == false)
+}
+
+@Test func aPublishWithoutAPageKeepsTheCopyAfterTheTranscriptIsGone() async throws {
+    let t = try Team()
+    try t.boot("dev")
+    try t.run("dev", "mcp__claude-artifacts__publish_version", ["title": "T", "content": "p"], says: #"{"url":"\#(page)"}"#, at: 1)
+    _ = await t.ledger().outputs(team: "alpha", board: nil)
+    try FileManager.default.removeItem(atPath: t.session("dev"))
+    try t.boot("pm")
+    try t.run("pm", "mcp__claude-artifacts__publish_files", ["files": [["as": "app.css", "path": "/gone/app.css"]]], says: #"{"title":"T","url":"\#(page)"}"#, at: 20)
+    let source = await t.ledger().outputs(team: "alpha", board: nil).artifacts.first?.source
+    #expect(t.text(source) == "p")
 }

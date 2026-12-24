@@ -55,9 +55,12 @@ private struct Page {
     /// `text` is the page, and not only what is known of it.
     var exact = false
 
-    /// The file, still as it was when the page was read from it.
+    /// The file, still as it was when the page was read from it. An older file moved into its place keeps its own
+    /// modification time, and only the time it came into the folder tells.
     var unchangedFile: String? {
-        guard let path, let readAt, let modified = fileStamp(path)?.modified, modified <= readAt else { return nil }
+        guard let path, let readAt, let modified = fileStamp(path)?.modified, modified <= readAt,
+              let added = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.addedToDirectoryDateKey]).addedToDirectoryDate,
+              added <= readAt else { return nil }
         return try? String(contentsOfFile: path, encoding: .utf8)
     }
 }
@@ -107,9 +110,9 @@ private let familyTime: TimeInterval = 2
 
 /// What each team made, from its workers' Claude Code transcripts and its task board. Codex workers' are not read.
 ///
-/// Claude Code deletes old transcripts, so what was found once is kept: `<store>/<team>/items.json`, and a copy of each
-/// artifact's page as last published in `<store>/<team>/pages/`. Both go when the team's state and its documents
-/// folder are both gone.
+/// Claude Code deletes old transcripts, so what was found once is kept: `items.json` in the team's folder of the store,
+/// and a copy of each artifact's page as last published in its `pages/`. Both go when the team's state and its
+/// documents folder are both gone.
 public actor TeamOutputsLedger {
     public static let shared = TeamOutputsLedger()
 
@@ -122,6 +125,7 @@ public actor TeamOutputsLedger {
 
     private let roots: HistoryRoots
     private let base: String
+    /// The state root's own folder: a run with another `MY_TEAM_STATE_ROOT_BASE` knows nothing of the teams here.
     private let store: String
     private let tempFolders: [String]
     private let family: @Sendable (_ team: String, _ task: String) -> TaskFamily?
@@ -132,7 +136,7 @@ public actor TeamOutputsLedger {
          family: @escaping @Sendable (_ team: String, _ task: String) -> TaskFamily?) {
         self.roots = roots
         self.base = base
-        self.store = store
+        self.store = store + "/" + base.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "/", with: "%2F")
         self.tempFolders = tempFolders
         self.history = history
         self.family = family
@@ -156,12 +160,15 @@ public actor TeamOutputsLedger {
         let before = FileManager.default.contents(atPath: "\(folder)/items.json").flatMap { try? JSONDecoder().decode(StoredOutputs.self, from: $0) }
             ?? StoredOutputs()
         var items = before
-        var publications = before.artifacts.mapValues {
-            Publication(address: $0.address, title: $0.title, worker: $0.worker, at: $0.at, page: Page(path: $0.path, readAt: $0.readAt))
-        }
+        func copy(_ key: String) -> String { "\(folder)/pages/\(key).html" }
+        var publications = Dictionary(uniqueKeysWithValues: before.artifacts.map { key, a in
+            let text = a.copyMatches == nil ? nil : try? String(contentsOfFile: copy(key), encoding: .utf8)
+            let page = Page(path: a.path, readAt: a.readAt, text: text, exact: text != nil && a.copyMatches == true)
+            return (key, Publication(address: a.address, title: a.title, worker: a.worker, at: a.at, page: page))
+        })
         replay(readings[team]?.events ?? [], documents: &items.documents, publications: &publications)
         let artifacts = publications.map { key, p in
-            let (artifact, stored) = settle(p, stored: before.artifacts[key], copy: "\(folder)/pages/\(key).html")
+            let (artifact, stored) = settle(p, stored: before.artifacts[key], copy: copy(key))
             items.artifacts[key] = stored
             return artifact
         }
@@ -260,6 +267,8 @@ private func replay(_ events: [(worker: String, event: OutputEvent)], documents:
                     publications: inout [String: Publication]) {
     var files: [String: (text: String, exact: Bool, worker: String)] = [:]
     var pages: [String: Page] = [:]
+    // the transcripts that led to a stored page may be gone: a later publish goes on from it
+    var stored = publications
     for (worker, e) in events.sorted(by: { $0.event.at < $1.event.at }) {
         switch e.action {
         case .wrote(let path, let text):
@@ -283,6 +292,10 @@ private func replay(_ events: [(worker: String, event: OutputEvent)], documents:
             }
         case .published(let address, let title, let published):
             let key = artifactKey(address)
+            if let kept = stored[key], e.at > kept.at {
+                if kept.page.exact || pages[key] == nil { pages[key] = kept.page }
+                stored[key] = nil
+            }
             var page = pages[key] ?? Page()
             switch published {
             case .file(let path): page = Page(path: path, readAt: e.at, text: files[path]?.text, exact: files[path]?.exact ?? false)

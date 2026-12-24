@@ -394,7 +394,7 @@ A team made for one feature can name the team it belongs to with `group` (option
 name):
 
 ```json
-{ "team_name": "nudake-payment", "group": "nudake", "workers": [ … ] }
+{ "team_name": "shop-payment", "group": "shop", "workers": [ … ] }
 ```
 
 - `start` keeps it in the manifest; `status --json` (and `--all --json`) reports it per team as `group` (null

@@ -6,7 +6,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'child_process';
+import { spawn } from 'child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
@@ -82,7 +82,7 @@ test(`free text past ${TEXT_LIMIT} characters is cut, saying how much (d)`, () =
     assert.equal(msg.body, long, 'a message body is the message itself and stays whole');
 });
 
-test('monitor prints old and new lines without undefined (e)', (t) => {
+test('monitor prints old and new lines without undefined (e)', async (t) => {
     const base = mkdtempSync(join(tmpdir(), 'mt-events-mon-'));
     t.after(() => rmSync(base, { recursive: true, force: true }));
     const root = join(base, 'tt');
@@ -98,13 +98,16 @@ test('monitor prints old and new lines without undefined (e)', (t) => {
         eventLine({ type: 'trigger-refused', team: 'tt', worker: 'pm', to: 'core', pane: '%3', reason: 'pane %3 is not core\'s in s now' }),
     ];
     writeFileSync(join(root, 'events.jsonl'), old.map((e) => JSON.stringify(e)).join('\n') + '\n');
-    // monitor watches forever: read its first output, then stop it
+    // monitor watches forever: read until the last event is out, then stop it
+    const monitor = spawn(process.execPath, [MY_TEAM, 'monitor', 'tt', '--state-root', root], {
+        env: { PATH: process.env.PATH, HOME: process.env.HOME, MY_TEAM_STATE_ROOT_BASE: base }, stdio: ['ignore', 'pipe', 'inherit'], timeout: 20_000,
+    });
+    t.after(() => monitor.kill());
     let out = '';
-    try {
-        out = execFileSync(process.execPath, [MY_TEAM, 'monitor', 'tt', '--state-root', root], {
-            env: { PATH: process.env.PATH, HOME: process.env.HOME, MY_TEAM_STATE_ROOT_BASE: base }, encoding: 'utf-8', timeout: 3000,
-        });
-    } catch (e) { out = e.stdout ?? ''; }
+    for await (const chunk of monitor.stdout.setEncoding('utf-8')) {
+        out += chunk;
+        if (out.includes("pane %3 is not core's in s now")) break;
+    }
     assert.match(out, /pm → core \(notice\)/);   // a v1 line reads as kind notice (T54)
     assert.match(out, /tmux kill-server/);
     assert.match(out, /Bash.*git push/);

@@ -69,12 +69,15 @@ export async function migrateBoardFile(file) {
     await store.close();
 }
 
+/** control-tower gives a whole board-status 3 seconds: a slow tmux may cost the panes' states, not the board. */
+const PANES_TIMEOUT_MS = 1000;
+
 /**
  * Each roster worker's pane as `alive`, `gone` or `unknown`, by liveness(). All are `unknown` when tmux cannot be asked or the
  * team has no live worker pane (no tmux server, a copy of the state root under another session name): a team that is down
  * would otherwise show every task as abandoned.
  */
-export async function paneStates(manifest, panes = listPanes) {
+export async function paneStates(manifest, panes = () => listPanes(undefined, PANES_TIMEOUT_MS)) {
     let live;
     try { live = liveness(manifest, await panes()); } catch { live = { team_alive: false }; }
     return Object.fromEntries(manifest.workers.map((w) => [w.name, !live.team_alive ? 'unknown' : live.alive[w.name] ? 'alive' : 'gone']));

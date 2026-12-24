@@ -35,7 +35,7 @@ export async function runRemoveWorker(opts, deps = {}) {
     const { teamName } = resolveTeamManifest(opts.team, opts.stateRoot);
     opts.team = teamName;
 
-    // Reload at the commit point (same reason as add-worker Step 7): don't
+    // Reload at the commit point (same reason as add-worker Step 6): don't
     // clobber a concurrent add, and abort if the team was shut down meanwhile.
     const fresh = loadManifest(opts.team, opts.stateRoot);
     const idx = fresh.workers.findIndex((w) => w.name === opts.name);

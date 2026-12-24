@@ -285,7 +285,7 @@ private func decoded<T: Decodable>(_ type: T.Type, _ value: Any) throws -> T {
             "tasks": [["id": "T1", "title": "t", "state": "done", "priority": 1, "ticket_path": "\(t.work)/ticket.md", "created_by": "pm",
                        "updated_at": updated, "history": ["landings": 1]] as [String: Any]],
             "workers": [], "open_findings": [], "recent": [], "announcements": [],
-            "decisions": [["id": "D#1", "state": "open", "question": "q", "asked_by": "dev",
+            "decisions": [["id": "D#1", "state": "open", "question": "q", "asked_by": "dev", "tasks": ["T1", "T4"],
                            "refs": ["\(t.work)/ref.md", "\(t.work)/lined.md:12", "\(t.docs)/inside.md", "words", "\(t.work)"]] as [String: Any]],
         ] as [String: Any])
     }
@@ -301,6 +301,9 @@ private func decoded<T: Decodable>(_ type: T.Type, _ value: Any) throws -> T {
     #expect(Dictionary(uniqueKeysWithValues: found.map { (($0.path as NSString).lastPathComponent, $0.worker) }) == [
         "ticket.md": "pm", "report.md": "dev", "review.md": "dev", "verdict.md": "rev", "ref.md": "dev", "lined.md": "dev",
     ])
+    #expect(Dictionary(uniqueKeysWithValues: found.map { (($0.path as NSString).lastPathComponent, $0.tasks) }) == [
+        "ticket.md": ["T1"], "report.md": ["T1"], "review.md": ["T1"], "verdict.md": ["T1"], "ref.md": ["T1", "T4"], "lined.md": ["T1", "T4"],
+    ])
     #expect(await ledger.outputs(team: "alpha", board: try board(updated: "1")).documents == found)
     #expect(asked.withLock { $0 } == 1)
     _ = await ledger.outputs(team: "alpha", board: try board(updated: "2"))
@@ -309,6 +312,24 @@ private func decoded<T: Decodable>(_ type: T.Type, _ value: Any) throws -> T {
     let silent = await t.ledger().outputs(team: "alpha", board: try board(updated: "3"))
     #expect(silent.unreadFamilies == 1)
     #expect(silent.documents == found)
+}
+
+@Test func aFileInTheDocumentsFolderKeepsWhoMadeItAndItsTasks() async throws {
+    let t = try Team()
+    try t.boot("dev")
+    try t.file("\(t.docs)/report.md", "x")
+    try t.file("\(t.docs)/ticket.md", "x")
+    try t.run("dev", "Write", ["file_path": "\(t.docs)/report.md", "content": "x"], at: 10)
+    let board = try decoded(TaskBoardStatus.self, [
+        "tasks": ["ticket", "report"].enumerated().map { i, name in
+            ["id": "T\(i + 1)", "title": "t", "state": "doing", "priority": 1, "ticket_path": "\(t.docs)/\(name).md", "created_by": "pm"] as [String: Any]
+        },
+        "workers": [], "open_findings": [], "recent": [], "announcements": [],
+    ] as [String: Any])
+    let outputs = await t.ledger().outputs(team: "alpha", board: board)
+    #expect(outputs.documents.isEmpty)
+    #expect(outputs.folderCredits == ["\(t.docs)/report.md": DocumentCredit(worker: "dev", tasks: ["T2"]),
+                                      "\(t.docs)/ticket.md": DocumentCredit(worker: "pm", tasks: ["T1"])])
 }
 
 @Test func aTeamWithNeitherStateNorDocumentsLosesItsCopies() async throws {

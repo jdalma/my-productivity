@@ -12,7 +12,7 @@ enum Shortcut: CaseIterable {
     case terminal, terminalFontBigger, terminalFontSmaller, terminalFontReset, terminalSettings
     case lines, escape, back, forward, find, boardSearch
     case editor, quickOpen, findInFiles
-    case panels, order, groupUp, groupDown, groupLeft, groupRight
+    case panels, order, documents, groupUp, groupDown, groupLeft, groupRight
     case openBoard, settings, shortcutList, quit
 
     var title: String {
@@ -40,6 +40,7 @@ enum Shortcut: CaseIterable {
         case .findInFiles: "파일 내용에서 찾기"
         case .panels: TaskBoardMode.panels.menuTitle
         case .order: TaskBoardMode.order.menuTitle
+        case .documents: TaskBoardMode.documents.menuTitle
         case .groupUp: "묶음 위로"
         case .groupDown: "묶음 아래로"
         case .groupLeft: "묶음 왼쪽 단으로"
@@ -57,7 +58,7 @@ enum Shortcut: CaseIterable {
         case .terminal, .terminalFontBigger, .terminalFontSmaller, .terminalFontReset, .terminalSettings: .terminal
         case .lines, .escape, .back, .forward, .find, .boardSearch: .move
         case .editor, .quickOpen, .findInFiles: .editor
-        case .panels, .order, .groupUp, .groupDown, .groupLeft, .groupRight: .taskBoard
+        case .panels, .order, .documents, .groupUp, .groupDown, .groupLeft, .groupRight: .taskBoard
         case .openBoard, .settings, .shortcutList, .quit: .app
         }
     }
@@ -89,6 +90,7 @@ enum Shortcut: CaseIterable {
         // ⌘1 and ⌘2 are the sidebar's lines (`line`); ⌥ beside them, as the task board's 묶음 keys have
         case .panels: KeyboardShortcut("1", modifiers: [.command, .option])
         case .order: KeyboardShortcut("2", modifiers: [.command, .option])
+        case .documents: KeyboardShortcut("3", modifiers: [.command, .option])
         case .groupUp: KeyboardShortcut(.upArrow, modifiers: [.command, .option])
         case .groupDown: KeyboardShortcut(.downArrow, modifiers: [.command, .option])
         case .groupLeft: KeyboardShortcut(.leftArrow, modifiers: [.command, .option])
@@ -106,7 +108,13 @@ enum Shortcut: CaseIterable {
         KeyboardShortcut(KeyEquivalent(Character("\(n)")))
     }
 
-    static func mode(_ m: TaskBoardMode) -> Shortcut { m == .panels ? .panels : .order }
+    static func mode(_ m: TaskBoardMode) -> Shortcut {
+        switch m {
+        case .panels: .panels
+        case .order: .order
+        case .documents: .documents
+        }
+    }
 
     /// Every key this row stands for.
     var keys: [KeyboardShortcut] { self == .lines ? (1...9).map(Shortcut.line) : [shortcut] }

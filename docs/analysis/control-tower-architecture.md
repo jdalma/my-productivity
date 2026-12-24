@@ -218,7 +218,8 @@ Timer/DispatchSource/FSEvents는 쓰지 않는다. `ct/` 전체 grep 결과 주�
 | history 스캔 | 15초 (board 첫 수집 전엔 1초 대기) | `Tower.swift:81-91` |
 | 사용량 원장 | today 60초, 그 외 300초. 대시보드가 화면에 있을 때만 | `ct/TowerApp/Dashboard.swift:115-122`, `ct/TowerApp/DashboardView.swift:34,108-121` |
 | 사용량 첫 읽기 중 진행률 | 250 ms | `Dashboard.swift:94-100` |
-| 작업판 문서 폴더 | 10초 | `ct/TowerApp/TaskBoardDocumentsArea.swift:48,108-121` |
+| 작업판의 문서 보기: 문서 폴더 | 폴더가 바뀌었을 때, 앞 읽기 뒤 10초와 읽는 데 걸린 시간의 10배 가운데 긴 쪽이 지나면. 바뀐 것이 없어도 300초. 화면에 있을 때만 | `ct/TowerApp/DocumentListModel.swift:147-170` |
+| 작업판의 문서 보기: 워커의 대화 기록과 작업판의 보고서 | 30초. 못 읽은 작업이 줄고 있으면 바로 다시. 화면에 있을 때만 | `ct/TowerApp/DocumentListModel.swift:172-183` |
 | 작업판 경과 시간 표시 | 15초 `TimelineView` | `ct/TowerApp/TaskBoardView.swift:446` |
 | diff 창 | board 갱신마다 (`board.at` 키) | `ct/TowerApp/ChangesView.swift:293` |
 

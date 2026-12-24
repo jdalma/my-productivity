@@ -155,7 +155,7 @@ private struct ShownBoard: View {
     return Typing(ShownBoard(picked: picked, defaults: defaults, goalOrder: .ok([goal])))
 }
 
-@MainActor @Test(.timeLimit(.minutes(testPatienceMinutes)), arguments: TaskBoardMode.allCases) func theTaskBoardsSearchFieldGoesToTheFirstTaskItFound(mode: TaskBoardMode) async throws {
+@MainActor @Test(.timeLimit(.minutes(testPatienceMinutes)), arguments: [TaskBoardMode.panels, .order]) func theTaskBoardsSearchFieldGoesToTheFirstTaskItFound(mode: TaskBoardMode) async throws {
     let picked = Picked()
     let t = try shownBoard(picked, in: mode)
     defer { t.close() }

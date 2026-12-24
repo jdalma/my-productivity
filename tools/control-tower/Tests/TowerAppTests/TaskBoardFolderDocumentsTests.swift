@@ -1,7 +1,7 @@
 import AppKit
 import Foundation
 import Testing
-import TowerCore
+@testable import TowerCore
 @testable import TowerApp
 
 private func scratch() throws -> (root: String, folder: String) {
@@ -20,7 +20,7 @@ private func scratch() throws -> (root: String, folder: String) {
 
 private func listed(_ folder: String) -> [DocumentRow] {
     guard case .listed(let files) = listFolderDocuments(folder) else { return [] }
-    return folderRows(files)
+    return teamDocumentList(index: nil, folder: files, outputs: TeamOutputs()).found
 }
 
 private func row(_ rows: [DocumentRow], _ relative: String) throws -> DocumentRow {
@@ -43,8 +43,8 @@ private func lines(_ path: String) -> [String] {
     let a = try row(rows, "reports/a.md")
     #expect(a.line == DocumentLine(title: "Report A", link: "reports/a.md", note: "reports/a.md"))
     #expect(a.target == .file("\(folder)/reports/a.md"))
-    #expect(a.isFromFolder)
-    #expect(!indexRow("reports/a.md", folder: folder).isFromFolder)
+    #expect(!a.isPicked)
+    #expect(indexRow("reports/a.md", folder: folder).isPicked)
     #expect(rows.allSatisfy { $0.id < 0 })
     #expect(Set(rows.map(\.id)).count == rows.count)
     #expect(listed(folder).map(\.id) == rows.map(\.id))
@@ -56,7 +56,7 @@ private func lines(_ path: String) -> [String] {
     let rows = listed(folder)
     for name in ["reports/a.md", "mock.html", "picked.html", "paper.pdf", "notes.txt"] {
         let r = try row(rows, name)
-        #expect(actionOnOpen(r, folder: folder) == .showPage("\(folder)/\(name)"), "\(name)")
+        #expect(actionOnOpen(r, folder: folder) == .showPage(DocumentPage(title: r.line.title, path: "\(folder)/\(name)", allowedFolder: folder)), "\(name)")
         #expect(documentFileOpen(r, stored: "com.example.editor") == .window, "\(name)")
         #expect(DocumentRowStyle.of(r, fileOpen: .window).help == "창 안에서 열기: \(folder)/\(name)")
     }
@@ -67,11 +67,11 @@ private func lines(_ path: String) -> [String] {
     let (root, folder) = try scratch()
     defer { try? FileManager.default.removeItem(atPath: root) }
     let log = root + "/actions.log"
-    var shown: [String] = []
+    var shown: [DocumentPage] = []
     for r in listed(folder).sorted(by: { ($0.line.link ?? "") < ($1.line.link ?? "") }) {
         #expect(openDocument(r, folder: folder, stored: systemDefaultEditor, dryRun: log) { shown.append($0) } == nil)
     }
-    #expect(shown == ["mock.html", "notes.txt", "paper.pdf", "picked.html", "reports/a.md"].map { "\(folder)/\($0)" })
+    #expect(shown.map(\.path) == ["mock.html", "notes.txt", "paper.pdf", "picked.html", "reports/a.md"].map { "\(folder)/\($0)" })
     #expect(lines(log).isEmpty)
 }
 
@@ -93,44 +93,50 @@ private func lines(_ path: String) -> [String] {
     #expect(actionOnOpen(paper, folder: folder) == DocumentAction.none, "what the name leads to now is no document")
 }
 
-@Test func theFoldersLinesAreBlocksByTimeOrByFolder() {
-    func made(_ relative: String) -> DocumentRow {
-        DocumentRow(id: folderRowID(relative), line: DocumentLine(title: relative, link: relative, note: relative),
-                    target: .file("/docs/\(relative)"), origin: .folder(modified: Date(timeIntervalSince1970: 0)))
-    }
-    let rows = ["reports/3.md", "top.md", "review/1.md", "reports/deep/2.md", "reports/1.md"].map(made)
-    #expect(documentBlocks([], byFolder: false).isEmpty)
-    #expect(documentBlocks([], byFolder: true).isEmpty)
-
-    let byTime = documentBlocks(rows, byFolder: false, limit: 2)
-    #expect(byTime == [DocumentBlock(key: .byTime, count: 5, shown: Array(rows.prefix(2)), more: 3, folded: false)])
-    #expect(documentBlocks(rows, byFolder: false, expanded: [.byTime], limit: 2).first?.shown == rows)
-    #expect(documentBlocks(rows, byFolder: false, folded: [.byTime], limit: 2).first?.shown.count == 2)
-
-    let byFolder = documentBlocks(rows, byFolder: true, limit: 2)
-    #expect(byFolder.map(\.folderName) == ["", "reports", "review"])
-    #expect(byFolder.map(\.count) == [1, 3, 1])
-    #expect(byFolder[1].shown.map { $0.line.link } == ["reports/3.md", "reports/deep/2.md"])
-    #expect(byFolder.map(\.more) == [0, 1, 0])
-    let folded = documentBlocks(rows, byFolder: true, folded: [.folder("reports")], expanded: [.folder("reports")], limit: 2)
-    #expect(folded[1] == DocumentBlock(key: .folder("reports"), count: 3, shown: [], more: 0, folded: true))
-    #expect(documentBlocks(rows, byFolder: true, expanded: [.folder("reports")], limit: 2)[1].shown.count == 3)
-    #expect(documentBlocks(rows, byFolder: true).allSatisfy { $0.more == 0 })
+@Test func aDocumentOfARepositoryOpensOnlyWhileItIsStillInItsFolder() throws {
+    let (root, folder) = try scratch()
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    let work = root + "/work/repo/docs", fm = FileManager.default
+    try fm.createDirectory(atPath: work, withIntermediateDirectories: true)
+    try "# Made".write(toFile: work + "/made.md", atomically: true, encoding: .utf8)
+    let made = OutputDocument(path: work + "/made.md", kind: .markdown, title: "Made", worker: "alpha", modified: Date())
+    let r = try #require(teamDocumentList(index: nil, folder: [], outputs: TeamOutputs(documents: [made])).found.first)
+    #expect(actionOnOpen(r, folder: folder) == .showPage(DocumentPage(title: "Made", path: work + "/made.md", allowedFolder: work)))
+    try fm.removeItem(atPath: work + "/made.md")
+    try fm.createSymbolicLink(atPath: work + "/made.md", withDestinationPath: root + "/outside.md")
+    #expect(actionOnOpen(r, folder: folder) == DocumentAction.none)
 }
 
-@Test func aLineOfTheFolderSaysWhenItChangedAndThatItIsPicked() {
-    let date = Calendar.current.date(from: DateComponents(year: 2026, month: 3, day: 9, hour: 7, minute: 5))!
-    let fromFolder = DocumentRow(id: -1, line: DocumentLine(title: "A", link: "reports/a.md", note: "reports/a.md"),
-                                 target: .file("/docs/reports/a.md"), origin: .folder(modified: date))
-    let fromIndex = DocumentRow(id: 0, line: DocumentLine(title: "A", link: "reports/a.md"), target: .file("/docs/reports/a.md"))
-    #expect(lineMarks(fromFolder, state: nil, picked: [], shownPagePath: nil) == ["03/09 07:05"])
-    #expect(lineMarks(fromFolder, state: nil, picked: ["/docs/reports/a.md"], shownPagePath: nil) == ["03/09 07:05", "고른 문서"])
-    #expect(lineMarks(fromFolder, state: nil, picked: [], shownPagePath: "/docs/reports/a.md") == ["03/09 07:05", "보는 중"])
-    #expect(lineMarks(fromFolder, state: "열 수 없음", picked: [], shownPagePath: "/docs/reports/a.md") == ["03/09 07:05", "열 수 없음"])
-    #expect(lineMarks(fromIndex, state: nil, picked: ["/docs/reports/a.md"], shownPagePath: nil).isEmpty)
-    #expect(lineMarks(fromIndex, state: "파일 없음", picked: [], shownPagePath: nil) == ["파일 없음"])
-    #expect(lineMarks(fromIndex, state: nil, picked: [], shownPagePath: "/docs/reports/a.md") == ["보는 중"])
-    #expect(documentCount(12, of: 12) == "12")
-    #expect(documentCount(3, of: 12) == "3/12")
-    #expect(documentCount(0, of: 12) == "0/12")
+@Test func anArtifactOpensInTheViewerWithOrWithoutItsPage() throws {
+    let (root, folder) = try scratch()
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    let kept = root + "/kept.html", address = "https://claude.ai/artifact/example"
+    try "<p>kept".write(toFile: kept, atomically: true, encoding: .utf8)
+    func opened(_ source: ArtifactSource?, address: String = address) throws -> (row: DocumentRow, page: DocumentPage) {
+        let a = PublishedArtifact(address: address, title: "Example page", worker: "beta", publishedAt: Date(), source: source)
+        let r = try #require(teamDocumentList(index: nil, folder: [], outputs: TeamOutputs(artifacts: [a])).found.first)
+        guard case .showPage(let page) = actionOnOpen(r, folder: folder) else { throw CancellationError() }
+        return (r, page)
+    }
+    let web = try #require(URL(string: address))
+    let same = try opened(ArtifactSource(path: kept, matchesPublished: true))
+    #expect(same.page == DocumentPage(title: "Example page", path: kept, allowedFolder: root, webAddress: web))
+    #expect(documentMarks(same.row, state: nil, shown: nil).isEmpty)
+    #expect(documentMarks(same.row, state: nil, shown: same.page) == ["보는 중"])
+    #expect(documentMenuItems(same.row) == [.copyPath(kept), .reveal(kept), .copyLink(address)])
+
+    let changed = try opened(ArtifactSource(path: kept, matchesPublished: false))
+    #expect(changed.page.mayDifferFromPublished)
+    #expect(documentMarks(changed.row, state: nil, shown: nil) == ["게시한 내용과 다를 수 있음"])
+
+    let gone = try opened(nil)
+    #expect(gone.page == DocumentPage(title: "Example page", path: nil, allowedFolder: "", webAddress: web))
+    #expect(documentMarks(gone.row, state: nil, shown: gone.page) == ["원본 없음", "보는 중"])
+    #expect(documentMenuItems(gone.row) == [.copyLink(address)])
+    guard case .unreadable(let why) = readForViewer(gone.page) else { Issue.record("a page was read"); return }
+    #expect(why.contains("원본이 남아 있지 않습니다"))
+    #expect(openElsewhere(gone.page, stored: "", dryRun: root + "/log") { _ in } == nil)
+    #expect(lines(root + "/log").isEmpty)
+
+    #expect(try opened(nil, address: "x-example://run").page.webAddress == nil, "no button for an address that is not of the web")
 }

@@ -12,6 +12,7 @@ without lines. Every title is made up and every link is example.com.
   reports/, review/, tickets/    documents the index does not list (T197): 30 reports, reviews, tickets (one
   design/, example-notes.md      without a heading), one or more files of every kind the viewer draws, a picture that
                                  is broken, a file right in the folder, and a hidden file, which is no document
+  research/, reports/example-shots/  what the list folds: a copy of a source project, and a folder of pictures
 
 With CT_TEST_DOCS=none or empty the folder holds no document.
 """
@@ -173,6 +174,11 @@ write(f"{DOCS}/reports/example-table.csv", "shape,size\ncircle,12\nsquare,16\n")
 write(f"{DOCS}/reports/example-data.json", '{\n  "example": true,\n  "sizes": [12, 16]\n}\n')
 write(f"{DOCS}/reports/example-shot.png", png(1200, 700))
 write(f"{DOCS}/reports/.example-hidden.md", "# Hidden\n")
+write(f"{DOCS}/research/example-source/Package.swift", "// swift-tools-version: 6.0\n")
+write(f"{DOCS}/research/example-source/README.md", "# Example source\n\nThe readme of a project somebody else wrote.\n")
+write(f"{DOCS}/research/example-source/docs/example-guide.md", "# Example source guide\n")
+for n in range(1, 7):
+    write(f"{DOCS}/reports/example-shots/example-{n}.png", png(120, 80))
 
 def set_times_an_hour_apart_reports_newest():
     files = sorted(

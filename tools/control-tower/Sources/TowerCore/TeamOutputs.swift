@@ -10,7 +10,19 @@ public struct OutputDocument: Hashable, Sendable {
     public var title: String
     /// Who wrote the file first; for one only the board points to, who put it there. nil when the board does not say.
     public var worker: String?
+    /// The tasks whose ticket, report, review or decision it is on the board.
+    public var tasks: [String] = []
     public var modified: Date
+}
+
+public struct DocumentCredit: Hashable, Sendable {
+    public var worker: String?
+    public var tasks: [String]
+
+    public init(worker: String?, tasks: [String]) {
+        self.worker = worker
+        self.tasks = tasks
+    }
 }
 
 /// The HTML an artifact was published from: the file itself, or the app's copy of it.
@@ -35,12 +47,16 @@ public struct PublishedArtifact: Hashable, Sendable {
 public struct TeamOutputs: Hashable, Sendable {
     public var documents: [OutputDocument]
     public var artifacts: [PublishedArtifact]
+    /// `worker` and `tasks` of the files in the team's documents folder, which `documents` leaves out, by real path.
+    public var folderCredits: [String: DocumentCredit]
     /// Task families whose reports the board has not been asked for yet: ask for the outputs again while above zero.
     public var unreadFamilies: Int
 
-    public init(documents: [OutputDocument] = [], artifacts: [PublishedArtifact] = [], unreadFamilies: Int = 0) {
+    public init(documents: [OutputDocument] = [], artifacts: [PublishedArtifact] = [], folderCredits: [String: DocumentCredit] = [:],
+                unreadFamilies: Int = 0) {
         self.documents = documents
         self.artifacts = artifacts
+        self.folderCredits = folderCredits
         self.unreadFamilies = unreadFamilies
     }
 }
@@ -94,6 +110,7 @@ private struct StoredOutputs: Codable, Equatable {
         struct File: Codable, Equatable {
             var path: String
             var by: String?
+            var tasks: [String]
         }
 
         /// The family's tasks as they were when it was read.
@@ -178,11 +195,10 @@ public actor TeamOutputsLedger {
             try? JSONEncoder().encode(items).write(to: URL(fileURLWithPath: "\(folder)/items.json"), options: .atomic)
         }
         let pointed = (board.map(boardFiles) ?? []) + items.families.sorted { $0.key < $1.key }.flatMap(\.value.files)
-        return TeamOutputs(
-            documents: documents(items.documents.sorted { $0.value.at < $1.value.at }.map { ($0.key, $0.value.worker) } + pointed.map { ($0.path, $0.by) },
-                                 outside: docs),
-            artifacts: artifacts.sorted { ($0.publishedAt, $1.address) > ($1.publishedAt, $0.address) },
-            unreadFamilies: unread)
+        let written = items.documents.sorted { $0.value.at < $1.value.at }.map { StoredOutputs.Family.File(path: $0.key, by: $0.value.worker, tasks: []) }
+        let (documents, folderCredits) = documents(written + pointed, folder: docs)
+        return TeamOutputs(documents: documents, artifacts: artifacts.sorted { ($0.publishedAt, $1.address) > ($1.publishedAt, $0.address) },
+                           folderCredits: folderCredits, unreadFamilies: unread)
     }
 
     private func read(_ team: String) {
@@ -232,32 +248,43 @@ public actor TeamOutputsLedger {
         let read = answers.withLock { $0 }
         for (id, stamp) in changed {
             guard let f = read[id] else { continue }
-            let files = f.landings.flatMap { l in [l.reportPath, l.reviewReportPath].map { ($0, l.createdBy) } } + f.verdicts.map { ($0.reportPath, $0.createdBy) }
-            families[id] = StoredOutputs.Family(stamp: stamp, files: files.compactMap { path, by in path.map { .init(path: $0, by: by) } })
+            let landed = Dictionary(f.landings.map { ($0.id, $0.taskId) }, uniquingKeysWith: { a, _ in a })
+            let files = f.landings.flatMap { l in [l.reportPath, l.reviewReportPath].map { ($0, l.createdBy, l.taskId) } }
+                + f.verdicts.map { ($0.reportPath, $0.createdBy, landed[$0.landingId]) }
+            families[id] = StoredOutputs.Family(stamp: stamp, files: files.compactMap { path, by, task in
+                path.map { .init(path: $0, by: by, tasks: task.map { [$0] } ?? []) }
+            })
         }
         return changed.count - read.count
     }
 
-    private func documents(_ found: [(path: String, worker: String?)], outside docs: String) -> [OutputDocument] {
-        let excluded = (tempFolders + [docs, roots.claudeProjects]).map { realPath($0) ?? $0 }
-        var listed: Set<String> = []
-        return found.compactMap { path, worker in
-            guard let kind = DocumentKind(path: path), let real = realPath(path), !excluded.contains(where: { isInside(real, $0) }),
-                  isRegularFile(real), let stamp = fileStamp(real), listed.insert(real).inserted else { return nil }
+    private func documents(_ found: [StoredOutputs.Family.File], folder docs: String) -> (outside: [OutputDocument], inside: [String: DocumentCredit]) {
+        let excluded = (tempFolders + [roots.claudeProjects]).map { realPath($0) ?? $0 }, docs = realPath(docs) ?? docs
+        var credits: [String: DocumentCredit] = [:]
+        for f in found {
+            guard DocumentKind(path: f.path) != nil, let real = realPath(f.path) else { continue }
+            let known = credits[real]
+            credits[real] = DocumentCredit(worker: known?.worker ?? f.by, tasks: Set((known?.tasks ?? []) + f.tasks).sorted())
+        }
+        let outside = credits.compactMap { real, credit -> OutputDocument? in
+            guard let kind = DocumentKind(path: real), !isInside(real, docs), !excluded.contains(where: { isInside(real, $0) }),
+                  isRegularFile(real), let stamp = fileStamp(real) else { return nil }
             let title = (kind == .markdown ? markdownTitle(real) : nil) ?? (real as NSString).lastPathComponent
-            return OutputDocument(path: real, kind: kind, title: title, worker: worker, modified: stamp.modified)
+            return OutputDocument(path: real, kind: kind, title: title, worker: credit.worker, tasks: credit.tasks, modified: stamp.modified)
         }.sorted { ($0.modified, $1.path) > ($1.modified, $0.path) }
+        return (outside, credits.filter { isInside($0.key, docs) })
     }
 }
 
 /// The files the board's tickets and decisions name by an absolute path, with a line number after it or not.
 private func boardFiles(_ board: TaskBoardStatus) -> [StoredOutputs.Family.File] {
-    let refs = board.tasks.map { ([$0.ticketPath].compactMap { $0 }, $0.createdBy) }
-        + (board.tasks.compactMap(\.waiting) + (board.decisions ?? []).map(\.brief)).map { ($0.refs, $0.askedBy) }
-    return refs.flatMap { paths, by in
+    let refs = board.tasks.map { ([$0.ticketPath].compactMap { $0 }, $0.createdBy, [$0.id]) }
+        + board.tasks.compactMap { t in t.waiting.map { ($0.refs, $0.askedBy, [t.id]) } }
+        + (board.decisions ?? []).map { ($0.brief.refs, $0.brief.askedBy, $0.tasks) }
+    return refs.flatMap { paths, by, tasks in
         paths.compactMap { ref in
             let path = (ref.replacing(#/[:#][^\/]*$/#, with: "") as NSString).expandingTildeInPath
-            return path.hasPrefix("/") ? .init(path: path, by: by) : nil
+            return path.hasPrefix("/") ? .init(path: path, by: by, tasks: tasks) : nil
         }
     }
 }

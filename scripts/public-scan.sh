@@ -57,7 +57,8 @@ for a in "$@"; do
         --not | --all | --branches | --branches=* | --tags | --tags=* | --remotes | --remotes=* | --glob=*) continue ;;
         -*) echo "public-scan: '$a' is not a range; give revisions only" >&2; exit 2 ;;
     esac
-    for rev in $(printf '%s\n' "${a#^}" | sed 's/\.\.\.*/\n/' ); do
+    revs=$(printf '%s\n' "${a#^}" | sed 's/\.\.\.*/\n/') && [ -n "$revs" ] || fail "no revision in '$a'"
+    for rev in $revs; do
         git rev-parse -q --verify "$rev^{object}" >/dev/null || { echo "public-scan: '$rev' is not a revision" >&2; exit 2; }
         # an annotated tag is pushed with its own message and tagger (R62 M1)
         type=$(git cat-file -t "$rev") || fail "git cat-file on $rev"
@@ -71,12 +72,10 @@ q="-c core.quotePath=false"   # paths as written (non-ASCII too), not octal esca
 # `grep -n` over $1 (its lines counted in `lines`), each hit printed as "<prefix>: <line>" where prefix comes from line N of $2 (or $2 itself)
 search() {
     [ -s "$1" ] || return 0
-    # grep misses a match that has a byte that is not UTF-8 before it on the line: drop those bytes. iconv may exit 1
-    # for having dropped some, so the line counts say whether it read to the end
-    iconv -c -f UTF-8 -t UTF-8 "$1" > "$tmp/text" 2>/dev/null
-    set -- "$1" "$2" $(wc -l "$1" "$tmp/text")
-    [ "$3" -eq "$5" ] || fail "iconv stopped on $2"
-    lines=$((lines + $3))
+    lines=$((lines + $(wc -l < "$1")))
+    # grep misses a match that has a byte that is not UTF-8 before it on the line. Each becomes a space, not nothing:
+    # a pattern that looks at the letters around a word would see the two sides joined
+    perl -C0 -MEncode -pe '$_ = encode("UTF-8", decode("UTF-8", $_, sub { " " }))' "$1" > "$tmp/text" || fail "perl failed"
     # -a: for a file it takes as binary, grep prints one notice instead of the lines
     LC_ALL=$utf8 grep -a -n -i -E -f "$tmp/patterns" "$tmp/text" > "$tmp/found"
     [ $? -le 1 ] || fail "grep failed"

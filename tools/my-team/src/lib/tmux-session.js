@@ -535,11 +535,12 @@ export async function waitForPaneReady(paneId, opts = {}) {
         ? Number(opts.pollIntervalMs) : 250;
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
-        const captured = await capturePaneAsync(paneId);
+        const { command = '', text: captured = '' } = await readPane(paneId).catch(() => ({}));
         // A permission modal ("❯ 1. Yes") starts with ❯, so paneLooksReady
         // mistakes it for an idle prompt. Treat it as not-ready: messaging into
         // it would lose the text and the Enter would select an option.
-        if (paneLooksReady(captured) && !paneHasActiveTask(captured) && !paneHasChoicePrompt(captured)) return true;
+        // A shell's own prompt can be ❯ too, and it shows until the CLI is up.
+        if (!isShell(command) && paneLooksReady(captured) && !paneHasActiveTask(captured) && !paneHasChoicePrompt(captured)) return true;
         await sleep(pollIntervalMs);
     }
     console.warn(`[tmux-session] waitForPaneReady: pane ${paneId} timed out after ${timeoutMs}ms`);

@@ -12,7 +12,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileS
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { sendToWorker } from '../../src/lib/tmux-session.js';
+import { sendToWorker, waitForPaneReady } from '../../src/lib/tmux-session.js';
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
 import { fakeCli, waitForFakeCli } from './fake-cli.js';
 
@@ -115,4 +115,23 @@ test('a scrolled-back pane keeps its place: nothing is typed until the user leav
     assert.equal(tmuxExec(['display-message', '-p', '-t', stays.id, '#{pane_in_mode}'], { stdio: 'pipe' }).trim(), '1', 'still scrolled back');
     assert.deepEqual(sent, { sent: true });
     assert.match(leaves.typed(), /^new-message:pm\r/);
+});
+
+test('a worker still starting under a shell whose prompt is ❯ is not ready; once its CLI runs, its first notice gets in', { timeout: 180_000 }, async (t) => {
+    const log = join(dir, 'starting.typed'), screen = join(dir, 'starting.screen'), script = join(dir, 'starting.sh'), go = join(dir, 'go');
+    writeFileSync(screen, claude('\x1b[39m❯ '));
+    writeFileSync(script, `until [ -e '${go}' ]; do sleep 0.1; done; ${fakeCli(log, screen)}\n`);
+    const id = tmuxExec(['new-session', '-d', '-P', '-F', '#{pane_id}', '-x', '100', '-y', '30', '-s', 'starting', "exec env PS1='❯ ' /bin/sh"], { stdio: 'pipe' }).trim();
+    t.after(() => { try { tmuxExec(['kill-session', '-t', 'starting'], { stdio: 'pipe' }); } catch { /* gone */ } });
+    while (!tmuxExec(['capture-pane', '-p', '-t', id], { stdio: 'pipe' }).includes('❯')) await new Promise((r) => setTimeout(r, 50));
+    tmuxExec(['send-keys', '-t', id, `sh '${script}'`, 'Enter'], { stdio: 'pipe' });
+
+    let answered = false;
+    const ready = waitForPaneReady(id, { timeoutMs: 60_000 }).then((r) => { answered = true; return r; });
+    await new Promise((r) => setTimeout(r, 3_000));
+    assert.equal(answered, false, 'the shell\'s own prompt is no input line');
+    writeFileSync(go, '');
+    assert.equal(await ready, true);
+    assert.deepEqual(await sendToWorker('', id, 'Read AGENTS.md'), { sent: true });
+    assert.match(readFileSync(log, 'utf-8'), /^Read AGENTS\.md\r/);
 });

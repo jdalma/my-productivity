@@ -354,13 +354,12 @@ async function addValidatedWorker(opts, deps, manifest, anchor, newWorker) {
         + `for the roster + peer protocol.${reportIn}${startWork}`;
     try {
         const sent = await _sendToWorker(manifest.session_name, paneId, greeting);
-        if (sent === false) {
-            // sendToWorker rejects (returns false) past its char cap or on a
-            // busy/copy-mode pane. Surface it: a silently-dropped greeting means
-            // the worker never learns its roster path — the exact failure this
-            // command exists to prevent.
+        if (!sent.sent) {
+            // Surface it: a silently-dropped greeting means the worker never
+            // learns its roster path — the exact failure this command exists
+            // to prevent.
             console.warn(
-                `[my-team] join greeting was NOT delivered to '${opts.name}' (pane ${paneId}). `
+                `[my-team] join greeting was NOT delivered to '${opts.name}' (pane ${paneId}): ${sent.refused}. `
                 + `The worker may not know its AGENTS.md path — point it to ${overlayPath} manually.`
             );
         }

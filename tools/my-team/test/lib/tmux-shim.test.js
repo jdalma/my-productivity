@@ -17,6 +17,7 @@ import { fileURLToPath } from 'url';
 
 import { findRealTmux, tmuxShimVerdict } from '../../src/lib/tmux-guard.js';
 import { buildWorkerStartCommand } from '../../src/lib/tmux-session.js';
+import { fakeCli, waitForFakeCli } from './fake-cli.js';
 
 const SHIM_DIR = fileURLToPath(new URL('../../shim', import.meta.url));
 const MY_TEAM = fileURLToPath(new URL('../../bin/my-team', import.meta.url));
@@ -106,11 +107,9 @@ function setup(t) {
     chmodSync(join(bin, 'tmux'), 0o755);
     symlinkSync(process.execPath, join(bin, 'node'));
     const ctlTmux = (...args) => execFileSync(real, ['-S', ctl, ...args], { encoding: 'utf-8', ...LIMIT });
-    // The pane records each submitted line in a file and erases its echo, as a CLI clears its input line: a
-    // pane that printed the line back would look unsubmitted to sendToWorker, which then retries for seconds (T64)
     const typed = join(dir, 'typed');
-    ctlTmux('-f', '/dev/null', 'new-session', '-d', '-s', 'ctl', '-n', 'keep',
-        `sh -c 'while IFS= read -r l; do printf "%s\\n" "$l" >> ${typed}; printf "\\033[1A\\033[2K"; done'`);
+    const pane = ctlTmux('-f', '/dev/null', 'new-session', '-d', '-P', '-F', '#{pane_id}', '-s', 'ctl', '-n', 'keep', fakeCli(typed)).trim();
+    waitForFakeCli([pane], ctlTmux);
     const state = join(dir, 'state');
     mkdirSync(state);
     t.after(() => {

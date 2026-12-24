@@ -75,7 +75,7 @@ function spyDeps(ctx) {
         deps: {
             listPanes: livePanes(ctx),
             killPane: async (id) => { killed.push(id); },
-            sendToWorker: async (_s, paneId, msg) => { notified.push([paneId, msg]); return true; },
+            sendToWorker: async (_s, paneId, msg) => { notified.push([paneId, msg]); return { sent: true }; },
         },
     };
 }

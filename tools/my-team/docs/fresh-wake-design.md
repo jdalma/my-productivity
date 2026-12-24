@@ -119,6 +119,7 @@ land는 assistant의 `Bash` tool_use 중 명령에 `api board-land`가 들어 �
 - sessions 파일 중 pid가 살아 있지 않은 것은 무시한다. tmux가 pane id를 다시 쓰면 죽은 세션의 파일이 같은 pane을 가리킬 수 있다.
 - pane 소유 검사(`paneOwnedBy`)가 거부하면 지금처럼 trigger를 보내지 않는다. 메시지는 mailbox에서 다음 poll을 기다린다.
 - 조회와 입력 사이에 워커가 busy가 되면 `/clear`를 보내지 않는다.
+- 사용자가 pane에 글을 쓰거나 메뉴를 고르거나 화면을 올려 두어 `/clear`가 pane에 들어가지 못하면, 재개 줄도 입력하지 않는다. `trigger-refused`와 `fresh-wake`(failed)를 남기고, 메시지는 mailbox에서 다음 poll을 기다린다.
 
 ## 테스트
 

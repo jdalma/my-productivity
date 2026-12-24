@@ -16,7 +16,7 @@ import { existsSync } from 'fs';
 import { join, basename, isAbsolute, win32 } from 'path';
 
 import { validateTeamName, sanitizeName } from './team-name.js';
-import { tmuxExecAsync } from './tmux-utils.js';
+import { isShell, tmuxExecAsync } from './tmux-utils.js';
 import { SHIM_DIR } from './tmux-guard.js';
 import { listPanes } from './team-liveness.js';
 
@@ -459,19 +459,20 @@ function paneHasTrustPrompt(captured) {
  * Worker must wait for the modal to clear instead of typing into it.
  *
  * Detection uses the version-stable invariants observed across Read/Edit/Write
- * permission modals: a "Do you want to …?" question line, a "❯ N. Yes" / "N.
- * No" numbered menu, and the "Esc to cancel" footer. We require the menu plus
+ * permission modals: a "Do you want to …?" question line (Codex: "Would you
+ * like to …?"), a "1. Yes" / "N. No" numbered menu with ❯ (Codex: ›) on any of
+ * them, and the "Esc to cancel" footer. We require the menu plus
  * either the question or the footer so a stray "Do you want to" inside ordinary
  * transcript text cannot false-positive.
  */
 export function paneHasPermissionPrompt(captured) {
     const lines = captured.split('\n').map((l) => l.replace(/\r/g, '').trim()).filter((l) => l.length > 0);
     const tail = lines.slice(-14);
-    const hasNumberedYes = tail.some((l) => /^[❯>]?\s*1\.\s*Yes\b/i.test(l));
-    const hasNumberedNo = tail.some((l) => /^\s*\d+\.\s*No\b/i.test(l));
+    const hasNumberedYes = tail.some((l) => /^[❯›>]?\s*1\.\s*Yes\b/i.test(l));
+    const hasNumberedNo = tail.some((l) => /^[❯›>]?\s*\d+\.\s*No\b/i.test(l));
     const hasMenu = hasNumberedYes && hasNumberedNo;
     if (!hasMenu) return false;
-    const hasQuestion = tail.some((l) => /Do you want to .+\?/i.test(l));
+    const hasQuestion = tail.some((l) => /(Do you want|Would you like) to .+\?/i.test(l));
     const hasFooter = tail.some((l) => /Esc to cancel/i.test(l));
     return hasQuestion || hasFooter;
 }
@@ -482,20 +483,18 @@ export function paneHasPermissionPrompt(captured) {
  *   - a shell y/n prompt on the last line ("[oh-my-zsh] Would you like to
  *     update? [Y/n]") — it reads ONE key, so typing the worker start command
  *     loses its first character and leaves the shell stuck at `quote>`;
- *   - a numbered menu with a highlighted first option ("› 1. Update now" /
- *     "  2. Skip") — a bare Enter picks option 1 (this is how a startup
- *     notice once ran a CLI self-update).
+ *   - a numbered menu ("› 1. Update now" / "  2. Skip") — a bare Enter picks
+ *     the highlighted option (this is how a startup notice once ran a CLI
+ *     self-update). It is up while the LAST marker on screen is on a numbered
+ *     line: an answered menu has the input line's marker below it.
  * The permission modal and the trust prompt also match; callers that handle
  * those specially must check them first.
  */
 export function paneHasChoicePrompt(captured) {
     const lines = captured.split('\n').map((l) => l.replace(/\r/g, '').trim()).filter((l) => l.length > 0);
-    const tail = lines.slice(-14);
-    const last = tail[tail.length - 1] ?? '';
+    const last = lines[lines.length - 1] ?? '';
     if (/[[(]\s*y\s*\/\s*n\s*[\])]\s*[:?]?\s*$/i.test(last)) return true;
-    const highlightedFirst = tail.some((l) => /^[›❯]\s*1\.\s+\S/u.test(l));
-    const secondOption = tail.some((l) => /^2\.\s+\S/.test(l));
-    return highlightedFirst && secondOption;
+    return /^[›❯]\s*\d+\.\s+\S/u.test(lines.findLast((l) => /^[›❯]/u.test(l)) ?? '');
 }
 
 function paneIsBootstrapping(captured) {
@@ -552,75 +551,117 @@ function paneTailContainsLiteralLine(captured, text) {
 }
 
 /**
+ * What the CLI's input line holds, or null when the screen shows none.
+ *
+ * The input line is the LAST prompt-marker line on screen (❯ / › / >, or the !
+ * of shell mode, right under the input box's border and kept in the answer)
+ * plus the rows beneath it, the wrapped or further lines of what is being
+ * typed: up to the box's lower border (─/═), or without a box to an empty row.
+ * Transcript echoes above the final prompt are ignored. The rows are found in
+ * `screen` and read from `kept`, the same rows with some characters left out.
+ */
+function inputLine(screen, kept = screen) {
+    const rowsOf = (text) => text.replace(/\r/g, '').split('\n').map((l) => l.replace(/\s+$/u, ''));
+    const rows = rowsOf(screen), keptRows = rowsOf(kept);
+    const marker = /^\s*[›>❯]\s?/u;
+    const boxed = (i) => /^\s*─{3}/u.test(rows[i - 1] ?? '');
+    const at = rows.findLastIndex((row, i) => marker.test(row) || (/^!(\s|$)/.test(row) && boxed(i)));
+    if (at === -1) return null;
+    const region = [keptRows[at].replace(marker, '')];
+    for (let i = at + 1; i < rows.length; i++) {
+        if (rows[i] === '' ? !boxed(at) : /^[\s─═-]+$/u.test(rows[i])) break;
+        region.push(keptRows[i]);
+    }
+    return normalizeTmuxCapture(region.join(' '));
+}
+
+/**
  * True if `message` is still sitting UNSENT in the worker's input line.
  *
  * Why not paneTailContainsLiteralLine: once a message is submitted, the worker
  * CLI echoes it into the transcript (e.g. "❯ <message>" scrollback, or the
  * agent quoting it back). A whole-screen substring match then reports the
- * message as "still there" forever — so sendToWorker returns false on a
+ * message as "still there" forever — so sendToWorker reports a failure on a
  * delivery that actually succeeded and keeps firing pointless Enters.
- *
- * The input line is the LAST prompt-marker line on screen (❯ / › / >) plus the
- * wrapped continuation rows beneath it (a long line that overflowed the pane
- * width). We reconstruct only that region and check whether the message text
- * survives there. Transcript echoes above the final prompt are ignored.
  */
 export function messageStillInInputLine(captured, message) {
-    const rows = captured.replace(/\r/g, '').split('\n').map((l) => l.replace(/\s+$/u, ''));
-    // Find the last line that opens with a prompt marker.
-    let promptIdx = -1;
-    for (let i = rows.length - 1; i >= 0; i--) {
-        if (/^\s*[›>❯]\s?/u.test(rows[i])) { promptIdx = i; break; }
-    }
-    if (promptIdx === -1) {
-        // No prompt marker visible (e.g. a modal/transcript fills the tail);
-        // fall back to the legacy whole-screen check rather than guess.
-        return paneTailContainsLiteralLine(captured, message);
-    }
-    // Collect the prompt line + following non-empty rows until a UI boundary
-    // (border line of ─/═, or a status/footer line). Those rows are the
-    // wrapped remainder of what the user is still typing.
-    const region = [rows[promptIdx].replace(/^\s*[›>❯]\s?/u, '')];
-    for (let i = promptIdx + 1; i < rows.length; i++) {
-        const line = rows[i];
-        if (line.trim() === '') break;
-        if (/^[\s─═-]+$/u.test(line)) break;
-        region.push(line);
-    }
-    return normalizeTmuxCapture(region.join(' ')).includes(normalizeTmuxCapture(message));
-}
-
-async function paneInCopyMode(paneId) {
-    try {
-        const result = await tmuxExecAsync(['display-message', '-t', paneId, '-p', '#{pane_in_mode}']);
-        return result.stdout.trim() === '1';
-    } catch {
-        return false;
-    }
+    const line = inputLine(captured);
+    // No prompt marker visible (e.g. a modal/transcript fills the tail);
+    // fall back to the legacy whole-screen check rather than guess.
+    if (line === null) return paneTailContainsLiteralLine(captured, message);
+    return line.includes(normalizeTmuxCapture(message));
 }
 
 /**
- * Block until a tool-permission modal in `paneId` clears, or the timeout
- * elapses. We intentionally send NO keys while it is up — a stray Enter would
- * select an option (approving/denying whatever the worker asked). The user or
- * the worker itself owns that decision; we just wait for it to be made.
- *
- * Returns true once the modal is gone, false if it was still up at the
- * deadline (caller should then refuse to send rather than type into it).
+ * A `capture-pane -e` screen as plain text: `text` is all of it, `bright` leaves out the dim characters. Claude Code
+ * and Codex show a suggestion in the empty input line, and only its dimness tells it from what the user typed.
  */
-async function waitForPermissionPromptClear(paneId, timeoutMs = 30_000, pollIntervalMs = 300) {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-        if (!paneHasPermissionPrompt(await capturePaneAsync(paneId))) return true;
-        await sleep(pollIntervalMs);
+function readScreen(captured) {
+    let dim = false, text = '', bright = '';
+    // colors and attributes (SGR), hyperlinks (OSC 8) and charset shifts: all that tmux writes besides the characters
+    for (const part of captured.split(/(\x1b\[[\d;:]*m|\x1b\]8;.*?(?:\x1b\\|\x07)|[\x0e\x0f])/)) {
+        const sgr = /^\x1b\[([\d;:]*)m$/.exec(part);
+        if (sgr) dim = dimAfter(dim, sgr[1].split(';'));
+        else if (!/^[\x1b\x0e\x0f]/.test(part)) {
+            text += part;
+            bright += dim ? part.replace(/[^\n]/g, '') : part;
+        }
     }
-    return false;
+    return { text, bright };
+}
+
+function dimAfter(dim, codes) {
+    for (let i = 0; i < codes.length; i++) {
+        if (['38', '48', '58'].includes(codes[i])) i += codes[i + 1] === '2' ? 4 : 2; // a color's numbers are no attributes
+        else if (codes[i] === '2') dim = true;
+        else if (['', '0', '22'].includes(codes[i])) dim = false;
+    }
+    return dim;
+}
+
+/** How long one line waits, in all, for the user to finish in the pane: control-tower ends a board-answer, notices included, after 30 s. */
+const PANE_WAIT_MS = 20_000;
+
+async function readPane(paneId) {
+    const { stdout } = await tmuxExecAsync([
+        'display-message', '-p', '-t', paneId, '#{pane_in_mode}|#{pane_current_command}', ';',
+        'capture-pane', '-e', '-p', '-t', paneId, '-S', '-80',
+    ]);
+    const end = stdout.indexOf('\n');
+    const [inMode, command] = stdout.slice(0, end).split('|');
+    return { scrolledBack: inMode !== '0', command, ...readScreen(stdout.slice(end + 1)) };
+}
+
+/** Why keys must not go into the pane now, or null. `ownText`: the text in the input line is ours. */
+function blockerOf({ scrolledBack, text, bright }, ownText) {
+    if (scrolledBack) return 'the user has scrolled back in it (copy-mode)';
+    if (paneHasTrustPrompt(text)) return null;
+    if (paneHasPermissionPrompt(text)) return 'a permission prompt waits for an answer';
+    if (paneHasChoicePrompt(text)) return 'a question or menu waits for an answer';
+    // a trigger of ours whose Enter was held back by a prompt is no draft: it is submitted with the next line
+    if (!ownText && inputLine(text, bright)?.replace(/^new-message:\S+$/, '')) return 'its input line holds unsent text';
+    return null;
 }
 
 /**
- * Send a short trigger message to a worker pane via tmux send-keys.
- * Robust against busy panes / copy-mode / trust prompts / permission modals.
- * Returns false on failure (does not throw). Message must be <= 500 chars.
+ * The pane once keys may go into it, or, at `deadline`, with the `blocker` that is still there. No key is sent
+ * meanwhile: the answer, the draft and the place scrolled to are the user's. A pane with only a shell is not waited for.
+ */
+async function waitForFreePane(paneId, deadline, ownText = false) {
+    for (;;) {
+        const pane = await readPane(paneId);
+        if (isShell(pane.command)) return { ...pane, blocker: `only a shell (${pane.command}) runs in it` };
+        const blocker = blockerOf(pane, ownText);
+        if (!blocker || Date.now() >= deadline) return { ...pane, blocker };
+        await sleep(300);
+    }
+}
+
+/**
+ * Send a short trigger message to a worker pane via tmux send-keys, once nothing of the user's is open in the pane
+ * (waitForFreePane). Never throws. Returns {sent: true}, or {sent: false, refused, typed}: `refused` says why, and
+ * `typed` whether the text is in the input line all the same (say, a prompt came up before its Enter). Message must be
+ * <= 500 chars.
  *
  * The cap is 500 (was 200) because a worker's join/startup notice embeds the
  * absolute path to its AGENTS.md overlay, and that path scales with team name
@@ -628,75 +669,48 @@ async function waitForPermissionPromptClear(paneId, timeoutMs = 30_000, pollInte
  * --state-root. The worst realistic notice is ~400 chars; 500 leaves margin
  * while staying short enough for a single safe tmux send-keys -l injection.
  */
-export async function sendToWorker(_sessionName, paneId, message) {
-    if (message.length > 500) {
-        console.warn(`[tmux-session] sendToWorker: message rejected (${message.length} chars exceeds 500 char limit)`);
-        return false;
-    }
+export async function sendToWorker(_sessionName, paneId, message, { waitMs = PANE_WAIT_MS } = {}) {
+    if (message.length > 500) return { sent: false, typed: false, refused: `the text has ${message.length} characters, over the limit of 500` };
+    const deadline = Date.now() + waitMs;
+    let typed = false;
+    const refuse = (refused) => ({ sent: false, typed, refused });
     try {
         const sendKey = async (key) => {
             await tmuxExecAsync(['send-keys', '-t', paneId, key]);
         };
-        if (await paneInCopyMode(paneId)) return false;
-
-        // A tool-permission modal is up: typing text does nothing and Enter
-        // selects an option. Wait for the worker/user to answer it before we
-        // touch the pane; bail if it never clears so we never approve by proxy.
-        if (paneHasPermissionPrompt(await capturePaneAsync(paneId))) {
-            if (!await waitForPermissionPromptClear(paneId)) {
-                console.warn(`[tmux-session] sendToWorker: pane ${paneId} has an unanswered permission modal; not sending`);
-                return false;
-            }
-        }
-
-        const initialCapture = await capturePaneAsync(paneId);
-        const paneBusy = paneHasActiveTask(initialCapture);
-        if (paneHasTrustPrompt(initialCapture)) {
+        const before = await waitForFreePane(paneId, deadline);
+        if (before.blocker) return refuse(before.blocker);
+        const paneBusy = paneHasActiveTask(before.text);
+        if (paneHasTrustPrompt(before.text)) {
             await sendKey('C-m'); await sleep(120); await sendKey('C-m'); await sleep(200);
-        } else if (paneHasChoicePrompt(initialCapture)) {
-            // Some other question (shell y/n, CLI update menu): our Enter would
-            // answer it. Leave it to the user.
-            console.warn(`[tmux-session] sendToWorker: pane ${paneId} is waiting on a prompt (${lastLine(initialCapture)}); not sending — answer it in that pane`);
-            return false;
         }
 
         await tmuxExecAsync(['send-keys', '-t', paneId, '-l', '--', message]);
+        typed = true;
         await sleep(150);
 
-        for (let round = 0; round < 6; round++) {
+        for (let round = 0; round < 7; round++) {
             await sleep(100);
             // The worker may have raised a permission modal between rounds (e.g.
             // it started acting on the text we just typed). Sending Enter now
             // would pick a modal option, not submit our line — wait it out.
-            const roundCapture = await capturePaneAsync(paneId);
-            if (paneHasPermissionPrompt(roundCapture)) {
-                if (!await waitForPermissionPromptClear(paneId)) return false;
-                continue;
-            }
-            if (paneHasChoicePrompt(roundCapture)) {
-                console.warn(`[tmux-session] sendToWorker: pane ${paneId} raised a prompt (${lastLine(roundCapture)}); not pressing Enter — answer it in that pane`);
-                return false;
-            }
+            const { blocker } = await waitForFreePane(paneId, deadline, true);
+            if (blocker) return refuse(`${blocker}; the text is in the input line, not submitted`);
             if (round === 0 && paneBusy) {
                 await sendKey('Tab'); await sleep(80); await sendKey('C-m');
             } else {
                 await sendKey('C-m'); await sleep(200); await sendKey('C-m');
             }
             await sleep(140);
-            const check = await capturePaneAsync(paneId);
+            const { text } = await readPane(paneId);
             // Submitted once the message leaves the INPUT line — not merely once
             // it disappears from the whole screen (the transcript keeps an echo).
-            if (!messageStillInInputLine(check, message)) return true;
+            if (!messageStillInInputLine(text, message)) return { sent: true };
             await sleep(140);
         }
-
-        if (await paneInCopyMode(paneId)) return false;
-        await sendKey('C-m'); await sleep(120); await sendKey('C-m'); await sleep(140);
-        const final = await capturePaneAsync(paneId);
-        if (!final || final.trim() === '') return false;
-        return !messageStillInInputLine(final, message);
-    } catch {
-        return false;
+        return refuse('Enter did not submit the text; it is still in the input line');
+    } catch (err) {
+        return refuse(`tmux: ${(err.stderr || err.message).trim().split('\n').at(-1)}`);
     }
 }
 

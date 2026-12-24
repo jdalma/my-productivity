@@ -128,7 +128,9 @@ test('decideWake: only a role-worker that is not long_lived and idle past the li
 
 // ── wakeRecipient: what is typed into the pane, with the pane, files and clock faked ──
 
-function fake({ sessions, transcript = [BOOT, land].join('\n'), sendOk = () => true, locked = false }) {
+const STUCK = { sent: false, typed: true, refused: 'the text is still in the input line' };
+
+function fake({ sessions, transcript = [BOOT, land].join('\n'), sendOk = () => true, refusal = STUCK, locked = false }) {
     const typed = [];
     let i = 0;
     const lock = { held: false, released: false };
@@ -137,7 +139,7 @@ function fake({ sessions, transcript = [BOOT, land].join('\n'), sendOk = () => t
         lock,
         deps: {
             paneId: '%12',
-            send: async (text) => { typed.push(text); return sendOk(text); },
+            send: async (text) => { typed.push(text); return sendOk(text) ? { sent: true } : refusal; },
             lock: () => {
                 if (locked) return null;
                 lock.held = true;
@@ -210,7 +212,7 @@ test('wakeRecipient: once /clear was typed, every way out types the resume line,
     const clearNotTyped = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS)], sendOk: (text) => text !== '/clear' });
     const r2 = await wakeRecipient('new-message:pm', WORKER, clearNotTyped.deps);
     assert.deepEqual(clearNotTyped.typed, ['/clear', RESUME]);
-    assert.deepEqual(r2.wake, { result: 'failed', reason: '/clear was not typed' });
+    assert.deepEqual(r2.wake, { result: 'failed', reason: '/clear was not submitted' });
 
     const lateButCleared = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS), idleSince(2 * IDLE_LIMIT_MS), idleSince(0, 's-new')], sendOk: (text) => text !== '/clear' });
     assert.deepEqual((await wakeRecipient('new-message:pm', WORKER, lateButCleared.deps)).wake, { result: 'fresh' });
@@ -220,7 +222,16 @@ test('wakeRecipient: once /clear was typed, every way out types the resume line,
 test('wakeRecipient: the resume line not typed → failed, so the timeline does not say it woke', async () => {
     const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS), idleSince(2 * IDLE_LIMIT_MS), idleSince(0, 's-new')], sendOk: (text) => text !== RESUME });
     const r = await wakeRecipient('new-message:pm', WORKER, f.deps);
-    assert.deepEqual(r, { sent: false, wake: { result: 'failed', reason: 'the resume line was not typed' } });
+    assert.deepEqual(r, { ...STUCK, wake: { result: 'failed', reason: 'the resume line was not typed' } });
+    assert.equal(f.lock.released, true);
+});
+
+test('wakeRecipient: a pane that takes no text (the user is writing in it) → its conversation is kept and the reason is passed on', async () => {
+    const refusal = { sent: false, typed: false, refused: 'the input line holds unsent text' };
+    const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS)], sendOk: () => false, refusal });
+    const r = await wakeRecipient('new-message:pm', WORKER, f.deps);
+    assert.deepEqual(f.typed, ['/clear'], 'no resume line after a /clear that never reached the pane');
+    assert.deepEqual(r, { ...refusal, wake: { result: 'failed', reason: '/clear was not typed' } });
     assert.equal(f.lock.released, true);
 });
 

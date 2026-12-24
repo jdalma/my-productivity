@@ -16,7 +16,7 @@ import { wakeTarget } from '../lib/fresh-wake.js';
 import { getDocsDir } from '../lib/state-root.js';
 import { listPanes, liveness } from '../lib/team-liveness.js';
 import { validateTeamName } from '../lib/team-name.js';
-import { logRefusedTrigger, logWake, queueDirectMessage } from '../lib/tmux-comm.js';
+import { logRefusedTrigger, logWake, sendTmuxTrigger, storeDirectMessage } from '../lib/tmux-comm.js';
 import { MigrationRefused, SCHEMA_VERSION } from './core/contract.js';
 import { BoardError, USER } from './core/rules.js';
 import { createBoard } from './core/service.js';
@@ -90,23 +90,28 @@ export function boardFor({ store, roster, manifest, actor }) {
         // the mailbox paths follow MY_TEAM_STATE_ROOT; set it for these writes only (R70 L3)
         const saved = process.env.MY_TEAM_STATE_ROOT;
         process.env.MY_TEAM_STATE_ROOT = root;
-        const warnings = [];
+        const warnings = [], stored = [];
         try {
+            // every message first: a pane the user is busy in holds its trigger for seconds, and the command may be ended meanwhile
             for (const name of to) {
-                const entry = manifest.workers.find((w) => w.name === name);
-                const pane = entry?.pane_id;
                 try {
-                    const sent = await queueDirectMessage(manifest.team_name, actor, name, 'board', `${ref} ${action}`, pane, dirname(root),
-                        null, null, manifest.session_name, {}, wakeTarget(entry, manifest.board));
-                    if (sent.trigger?.refused) {
-                        warnings.push(`notice to ${name} not typed into its pane (${sent.trigger.refused}); it waits in the mailbox`);
-                        await logRefusedTrigger(root, { team: manifest.team_name, from: actor, to: name, pane, reason: sent.trigger.refused });
-                    }
-                    await logWake(root, { team: manifest.team_name, from: actor, to: name, pane, wake: sent.trigger?.wake });
+                    storeDirectMessage(manifest.team_name, actor, name, 'board', `${ref} ${action}`, dirname(root));
+                    stored.push(name);
                 } catch (err) {
                     warnings.push(`notice to ${name}: ${err.message}`);
                 }
             }
+            let panes;
+            const readPanes = () => (panes ??= listPanes());
+            warnings.push(...(await Promise.all(stored.map(async (name) => {
+                const entry = manifest.workers.find((w) => w.name === name);
+                const pane = entry?.pane_id;
+                const trigger = await sendTmuxTrigger(pane, 'new-message', actor, { session: manifest.session_name, worker: name },
+                    wakeTarget(entry, manifest.board), readPanes);
+                if (trigger.refused) await logRefusedTrigger(root, { team: manifest.team_name, from: actor, to: name, pane, reason: trigger.refused });
+                await logWake(root, { team: manifest.team_name, from: actor, to: name, pane, wake: trigger.wake });
+                return trigger.refused ? [`notice to ${name} not typed into its pane (${trigger.refused}); it waits in the mailbox`] : [];
+            }))).flat());
         } finally {
             if (saved === undefined) delete process.env.MY_TEAM_STATE_ROOT; else process.env.MY_TEAM_STATE_ROOT = saved;
         }

@@ -19,6 +19,7 @@ import { getStateRootBase, setStateRoot } from '../lib/state-root.js';
 import { listPanes, liveness } from '../lib/team-liveness.js';
 import { readMailboxFile } from '../lib/tmux-comm.js';
 import { TeamPaths } from '../lib/state-paths.js';
+import { isShell } from '../lib/tmux-utils.js';
 
 export async function mailAndState(teamName, workerName) {
     let state = null, reason = null;
@@ -92,9 +93,11 @@ async function teamStatus(manifest, panes) {
     process.env.MY_TEAM_STATE_ROOT = manifest.state_root;
     setStateRoot(manifest.state_root);
     const { team_alive, alive } = liveness(manifest, panes);
+    const shellPanes = new Set(panes.filter((p) => isShell(p.command)).map((p) => p.paneId));
     const workers = await Promise.all(manifest.workers.map(async (w) => ({
         ...w,
         alive: alive[w.name],
+        cli_running: alive[w.name] && !shellPanes.has(w.pane_id),
         ...(await mailAndState(manifest.team_name, w.name)),
     })));
     return {
@@ -165,6 +168,7 @@ export async function runStatus(opts) {
             `  ${dot} ${w.name.padEnd(nameWidth)} ${(w.alive ? 'alive' : 'dead').padEnd(5)}  ` +
             `state=${(w.state ?? '-').padEnd(8)} spool=${w.spool} unread=${w.unread} ${pending}  cwd=${w.cwd}`
         );
+        if (w.alive && !w.cli_running) console.log('      no CLI: only a shell runs in the pane');
         if (w.state === 'blocked' && w.reason) console.log(`      reason: ${w.reason}`);
     }
     const c = status.stale_counts, w = status.waiting_counts;

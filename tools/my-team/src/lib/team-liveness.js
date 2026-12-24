@@ -9,7 +9,7 @@ import { join } from 'path';
 import { PANE_FORMAT, parsePaneLine, tmuxExecAsync } from './tmux-utils.js';
 
 /**
- * All panes on the tmux server as {session, paneId, worker}. Empty when no
+ * All panes on the tmux server as {session, paneId, worker, command}. Empty when no
  * tmux server is running (every team is then dead). Any other failure throws:
  * an empty list would read as "nothing runs", and start would move a live
  * team's state aside. `timeout` (ms) is only for a caller that can do without the answer: past it, this throws too.

@@ -147,7 +147,7 @@ func everyScreenThatDrawsMarkdown() async throws {
         try await shoot(MarkdownView(blocks: markdownBlocks(sample)).padding(10)
                             .background(RoundedRectangle(cornerRadius: 6).strokeBorder(.quaternary)).padding(16),
                         width: 640, height: 2000, scale: scale, dark: dark, to: file("report-preview"))
-        try await shoot(DocumentPageView(title: "notes.md", path: docPath.path, folder: work.path, close: {}),
+        try await shoot(DocumentViewer(page: DocumentPage(title: "notes.md", path: docPath.path, allowedFolder: work.path), storedEditor: "", close: {}),
                         width: 640, height: 2000, scale: scale, dark: dark, to: file("document"))
         try await shoot(AdviceSheet(advisor: advisor, report: DashboardSamples.week),
                         width: 640, height: 2000, scale: scale, dark: dark, to: file("advice"))

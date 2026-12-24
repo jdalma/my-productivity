@@ -4,7 +4,9 @@ public enum DocumentKind: String, Hashable, Sendable, CaseIterable {
     case markdown
     case html
     case pdf
-    /// An Excalidraw drawing (T218, D#17); `.excalidraw.md` is Markdown and `.excalidraw.svg` no document.
+    case image
+    case text
+    /// An Excalidraw drawing; `.excalidraw.md` is Markdown and `.excalidraw.svg` an image.
     case excalidraw
 
     public init?(path: String) {
@@ -12,6 +14,8 @@ public enum DocumentKind: String, Hashable, Sendable, CaseIterable {
         case "md": self = .markdown
         case "html", "htm": self = .html
         case "pdf": self = .pdf
+        case "png", "jpg", "jpeg", "gif", "webp", "svg": self = .image
+        case "txt", "csv", "json", "log": self = .text
         case "excalidraw": self = .excalidraw
         default: return nil
         }

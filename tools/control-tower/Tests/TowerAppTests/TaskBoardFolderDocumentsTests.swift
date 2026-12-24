@@ -39,7 +39,7 @@ private func lines(_ path: String) -> [String] {
     let (root, folder) = try scratch()
     defer { try? FileManager.default.removeItem(atPath: root) }
     let rows = listed(folder)
-    #expect(Set(rows.map { $0.line.link ?? "" }) == ["reports/a.md", "mock.html", "picked.html", "paper.pdf"])
+    #expect(Set(rows.map { $0.line.link ?? "" }) == ["reports/a.md", "mock.html", "picked.html", "paper.pdf", "notes.txt"])
     let a = try row(rows, "reports/a.md")
     #expect(a.line == DocumentLine(title: "Report A", link: "reports/a.md", note: "reports/a.md"))
     #expect(a.target == .file("\(folder)/reports/a.md"))
@@ -50,51 +50,29 @@ private func lines(_ path: String) -> [String] {
     #expect(listed(folder).map(\.id) == rows.map(\.id))
 }
 
-@Test func anHTMLFileOfTheFolderOpensOnlyWhenTheIndexListsIt() throws {
+@Test func everyDocumentOfTheFolderOpensInTheViewer() throws {
     let (root, folder) = try scratch()
     defer { try? FileManager.default.removeItem(atPath: root) }
     let rows = listed(folder)
-    let index = [indexRow("picked.html", folder: folder), indexRow("https://example.com/a", folder: folder), indexRow("gone.html", folder: folder)]
-    let picked = pickedPaths(index, folder: folder)
-    #expect(picked == ["\(folder)/picked.html"])
-    #expect(actionOnOpen(try row(rows, "reports/a.md"), folder: folder, index: index) == .showPage("\(folder)/reports/a.md"))
-    #expect(actionOnOpen(try row(rows, "paper.pdf"), folder: folder, index: index) == .openFile("\(folder)/paper.pdf"))
-    #expect(actionOnOpen(try row(rows, "picked.html"), folder: folder, index: index) == .openFile("\(folder)/picked.html"))
-    #expect(actionOnOpen(try row(rows, "mock.html"), folder: folder, index: index) == DocumentAction.none)
-    #expect(actionOnOpen(try row(rows, "picked.html"), folder: folder) == DocumentAction.none)
-    #expect(actionOnOpen(indexRow("mock.html", folder: folder), folder: folder) == .openFile("\(folder)/mock.html"))
-
-    let mock = try row(rows, "mock.html"), listedToo = try row(rows, "picked.html")
-    #expect(documentFileOpen(mock, stored: systemDefaultEditor, picked: picked) == .unpickedFolderHTML)
-    #expect(documentFileOpen(mock, stored: "com.example.editor", picked: picked, appURL: { _ in URL(fileURLWithPath: "/Applications/E.app") }) == .unpickedFolderHTML)
-    #expect(documentFileOpen(listedToo, stored: systemDefaultEditor, picked: picked) == .defaultApp)
-    #expect(documentFileOpen(listedToo, stored: systemDefaultEditor) == .unpickedFolderHTML)
-    #expect(documentFileOpen(try row(rows, "reports/a.md"), stored: systemDefaultEditor) == .window)
-    let opens = fileOpensByRow(rows, stored: systemDefaultEditor, picked: picked)
-    #expect(opens[mock.id] == .unpickedFolderHTML)
-    #expect(opens[listedToo.id] == .defaultApp)
-    #expect(opens[try row(rows, "paper.pdf").id] == .defaultApp)
-
-    let style = DocumentRowStyle.of(mock, fileOpen: .unpickedFolderHTML)
-    #expect(style.stateText == "열 수 없음: 목록 파일에 올린 HTML만 엽니다")
-    #expect(style.help == "모든 문서의 HTML은 클릭으로 열지 않습니다. 목록 파일(index.md)에 올리면 열립니다: \(folder)/mock.html")
-    #expect(documentMenuItems(mock) == [.copyPath("\(folder)/mock.html"), .reveal("\(folder)/mock.html")])
+    for name in ["reports/a.md", "mock.html", "picked.html", "paper.pdf", "notes.txt"] {
+        let r = try row(rows, name)
+        #expect(actionOnOpen(r, folder: folder) == .showPage("\(folder)/\(name)"), "\(name)")
+        #expect(documentFileOpen(r, stored: "com.example.editor") == .window, "\(name)")
+        #expect(DocumentRowStyle.of(r, fileOpen: .window).help == "창 안에서 열기: \(folder)/\(name)")
+    }
+    #expect(fileOpensByRow(rows, stored: systemDefaultEditor).values.allSatisfy { $0 == .window })
 }
 
-@MainActor @Test func aClickOnTheFoldersHTMLLeavesNothingInTheLog() throws {
+@MainActor @Test func aClickOnADocumentOfTheFolderLeavesNothingInTheLog() throws {
     let (root, folder) = try scratch()
     defer { try? FileManager.default.removeItem(atPath: root) }
     let log = root + "/actions.log"
-    let rows = listed(folder)
-    let index = [indexRow("picked.html", folder: folder)]
     var shown: [String] = []
-    #expect(openDocument(try row(rows, "mock.html"), folder: folder, index: index, stored: systemDefaultEditor, dryRun: log) { shown.append($0) } == nil)
+    for r in listed(folder).sorted(by: { ($0.line.link ?? "") < ($1.line.link ?? "") }) {
+        #expect(openDocument(r, folder: folder, stored: systemDefaultEditor, dryRun: log) { shown.append($0) } == nil)
+    }
+    #expect(shown == ["mock.html", "notes.txt", "paper.pdf", "picked.html", "reports/a.md"].map { "\(folder)/\($0)" })
     #expect(lines(log).isEmpty)
-    #expect(openDocument(try row(rows, "picked.html"), folder: folder, index: index, stored: systemDefaultEditor, dryRun: log) { shown.append($0) } == nil)
-    #expect(lines(log) == ["open-file macOS-default \(folder)/picked.html"])
-    #expect(openDocument(try row(rows, "reports/a.md"), folder: folder, index: index, stored: systemDefaultEditor, dryRun: log) { shown.append($0) } == nil)
-    #expect(shown == ["\(folder)/reports/a.md"])
-    #expect(lines(log).count == 1)
 }
 
 @Test func aFileOfTheFolderReplacedSinceItWasListedDoesNotOpen() throws {
@@ -102,22 +80,17 @@ private func lines(_ path: String) -> [String] {
     defer { try? FileManager.default.removeItem(atPath: root) }
     let fm = FileManager.default
     let rows = listed(folder)
-    let a = try row(rows, "reports/a.md"), paper = try row(rows, "paper.pdf"), mock = try row(rows, "mock.html")
-    let index = [indexRow("picked.html", folder: folder)]
+    let a = try row(rows, "reports/a.md"), paper = try row(rows, "paper.pdf")
 
     try fm.removeItem(atPath: "\(folder)/reports/a.md")
-    #expect(actionOnOpen(a, folder: folder, index: index) == DocumentAction.none)
+    #expect(actionOnOpen(a, folder: folder) == DocumentAction.none)
     try fm.createSymbolicLink(atPath: "\(folder)/reports/a.md", withDestinationPath: "\(root)/outside.md")
-    #expect(actionOnOpen(a, folder: folder, index: index) == DocumentAction.none)
+    #expect(actionOnOpen(a, folder: folder) == DocumentAction.none)
 
+    try "x".write(toFile: "\(folder)/run.command", atomically: true, encoding: .utf8)
     try fm.removeItem(atPath: "\(folder)/paper.pdf")
-    try fm.createSymbolicLink(atPath: "\(folder)/paper.pdf", withDestinationPath: "\(folder)/notes.txt")
-    #expect(actionOnOpen(paper, folder: folder, index: index) == DocumentAction.none)
-
-    try fm.removeItem(atPath: "\(folder)/paper.pdf")
-    try fm.createSymbolicLink(atPath: "\(folder)/paper.pdf", withDestinationPath: "\(folder)/mock.html")
-    #expect(actionOnOpen(paper, folder: folder, index: index) == DocumentAction.none)
-    #expect(actionOnOpen(mock, folder: folder, index: index) == DocumentAction.none)
+    try fm.createSymbolicLink(atPath: "\(folder)/paper.pdf", withDestinationPath: "\(folder)/run.command")
+    #expect(actionOnOpen(paper, folder: folder) == DocumentAction.none, "what the name leads to now is no document")
 }
 
 @Test func theFoldersLinesAreBlocksByTimeOrByFolder() {

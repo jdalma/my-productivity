@@ -21,13 +21,19 @@ private func listed(_ d: FolderDocuments) -> [FolderDocument] {
     return []
 }
 
-@Test func aDocumentIsAMarkdownHTMLOrPDFFileByItsEnding() {
+@Test func aDocumentIsOfAKindByItsEnding() {
     #expect(DocumentKind(path: "/a/report.md") == .markdown)
     #expect(DocumentKind(path: "/a/REPORT.MD") == .markdown)
     #expect(DocumentKind(path: "/a/mock.html") == .html)
     #expect(DocumentKind(path: "/a/mock.HTM") == .html)
     #expect(DocumentKind(path: "/a/paper.pdf") == .pdf)
-    for name in ["shot.png", "notes.txt", "run.sh", "run.command", "out.log", "data.json", "x.svg", "x.xhtml", "x.md.txt", "md", "README"] {
+    for name in ["shot.png", "a.jpg", "a.JPEG", "a.gif", "a.webp", "x.svg", "flow.excalidraw.svg"] {
+        #expect(DocumentKind(path: "/a/\(name)") == .image, "\(name)")
+    }
+    for name in ["notes.txt", "table.csv", "data.json", "out.log", "x.md.txt"] {
+        #expect(DocumentKind(path: "/a/\(name)") == .text, "\(name)")
+    }
+    for name in ["run.sh", "run.command", "x.xhtml", "x.zip", "main.swift", "md", "README"] {
         #expect(DocumentKind(path: "/a/\(name)") == nil, "\(name)")
     }
 }
@@ -41,7 +47,7 @@ private func listed(_ d: FolderDocuments) -> [FolderDocument] {
     try write("\(folder)/reports/deep/er/b.md", "no heading here", at: 200)
     try write("\(folder)/design/mock.html", "<h1>not read</h1>", at: 400)
     try write("\(folder)/design/paper.pdf", "%PDF", at: 50)
-    for name in ["reports/shot.png", "reports/notes.txt", "tools/run.sh", "reports/out.log", "reports/.hidden.md", ".git/x.md"] {
+    for name in ["tools/run.sh", "reports/main.swift", "reports/.hidden.md", ".git/x.md"] {
         try write("\(folder)/\(name)", "# never", at: 999)
     }
     let docs = listed(listFolderDocuments(folder))
@@ -183,14 +189,14 @@ private func fixtureFolder(_ mode: String? = nil) throws -> (t: String, folder: 
     let (t, folder) = try fixtureFolder()
     defer { try? FileManager.default.removeItem(atPath: t) }
     let docs = listed(listFolderDocuments(folder))
-    #expect(docs.count == 43)
-    #expect(DocumentKind.allCases.map { k in docs.filter { $0.kind == k }.count } == [40, 2, 1, 0])  // the fixture has no drawing (T218)
-    #expect(groupByFolder(folderRows(docs)).map { "\($0.name) \($0.rows.count)" } == [" 1", "design 4", "reports 30", "review 3", "tickets 5"])
-    #expect(docs.prefix(3).map(\.relative) == ["reports/example-report-10.md", "reports/example-report-11.md", "reports/example-report-12.md"])
+    #expect(docs.count == 50)
+    #expect(DocumentKind.allCases.map { k in "\(k.rawValue) \(docs.filter { $0.kind == k }.count)" }
+        == ["markdown 40", "html 2", "pdf 1", "image 3", "text 3", "excalidraw 1"])
+    #expect(groupByFolder(folderRows(docs)).map { "\($0.name) \($0.rows.count)" } == [" 1", "design 7", "reports 34", "review 3", "tickets 5"])
+    #expect(docs.prefix(3).map(\.relative) == ["reports/example-data.json", "reports/example-output.txt", "reports/example-report-10.md"])
     #expect(docs.first { $0.relative == "tickets/example-ticket-without-a-heading.md" }?.title == "example-ticket-without-a-heading.md")
     #expect(docs.first { $0.relative == "reports/example-report-10.md" }?.title == "Example report 10")
-    for name in ["index.md", "escape.md", "reports/example-output.txt", "reports/example-shot.png", "reports/.example-hidden.md",
-                 "tools/example.command", "design/example-picture.svg"] {
+    for name in ["index.md", "escape.md", "reports/.example-hidden.md", "tools/example.command"] {
         #expect(!docs.contains { $0.relative == name }, "\(name)")
     }
     #expect(FileManager.default.fileExists(atPath: "\(folder)/reports/.example-hidden.md"))
@@ -226,12 +232,10 @@ func theRealFolderOfATeamLists() throws {
     #expect(DocumentKind(path: "/a/flow.excalidraw") == .excalidraw)
     #expect(DocumentKind(path: "/a/FLOW.Excalidraw") == .excalidraw)
     #expect(DocumentKind(path: "/a/flow.excalidraw.md") == .markdown)
-    #expect(DocumentKind(path: "/a/flow.excalidraw.svg") == nil)
     #expect(DocumentKind(path: "/a/flow.excalidrawlib") == nil)
     let (root, folder) = try scratch()
     defer { try? FileManager.default.removeItem(atPath: root) }
     try write("\(folder)/design/flow.excalidraw", #"{"type":"excalidraw","elements":[]}"#, at: 200)
-    try write("\(folder)/design/flow.excalidraw.svg", "<svg/>", at: 300)
     try write("\(folder)/notes.md", "# Notes", at: 100)
     let docs = listed(listFolderDocuments(folder))
     #expect(docs.map(\.relative) == ["design/flow.excalidraw", "notes.md"])

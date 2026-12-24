@@ -18,9 +18,9 @@ It installs only committed code that has the latest `origin/main` (it fetches it
 instance (`local.control-tower.test*`) skips the check. The installed commit:
 `plutil -extract ControlTowerCommit raw ~/Applications/ControlTower.app/Contents/Info.plist`.
 
-The script needs Node.js 22.12 or later and npm: it first builds the editor page (`editor-web/`, Monaco) with
-`npm ci && npm run build` into `Sources/TowerCore/Resources/editor/`, which is built, never committed. Without node it
-stops and says so. `swift build` and `swift test` do not need the editor page and run the same without
+The script needs Node.js 22.12 or later and npm: it first builds the editor page (`editor-web/`, Monaco) and the page
+that draws an Excalidraw file with `npm ci && npm run build` into `Sources/TowerCore/Resources/editor/`, which is
+built, never committed. Without node it stops and says so. `swift build` and `swift test` do not need the editor page and run the same without
 `Resources/editor/`. To build only the page: `(cd editor-web && npm ci && npm run build)`.
 
 - Opening the app opens the board window. Opening it again while it runs brings the board forward; there is still one menu bar icon.
@@ -183,32 +183,44 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   (`~/.my-team/docs/<team>/index.md`), a file kept by hand as `## group` headings over
   `- [title](path or URL): note` lines, a path being relative to that folder. It is one line until unfolded, and
   then at most 0.45 of the list's height. The file is read again after a read of the board when it changed; the app
-  never writes it. A click or Return opens a line (↑ ↓ move): a Markdown file in the detail's place, an `http` or
-  `https` link in the browser. Any other file leaves the app as a report's path does, in the editor the settings
+  never writes it. A click or Return opens a line (↑ ↓ move): a document in the viewer, in the detail's place, an
+  `http` or `https` link in the browser. The documents are Markdown, HTML (`.html`, `.htm`), PDF, pictures (`.png`,
+  `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`), plain text (`.txt`, `.csv`, `.json`, `.log`) and Excalidraw drawings
+  (`.excalidraw`). Any other file leaves the app as a report's path does, in the editor the settings
   name and under the same rules: nothing that runs, installs or goes elsewhere (a script, an executable, an app, an
-  installer, an internet shortcut, a folder), and SVG, calendar, contact and profile files not in the macOS
-  default app. One exception, for the documents alone: a file named `.html` or `.htm` (a team's mock) goes to
-  the macOS default app for it (usually the browser), whatever the editor. An Excalidraw drawing (`.excalidraw`)
-  goes to the app macOS has for it whatever the editor, or, with none (most Macs), Finder shows it selected; the
-  same rules hold but for the type's own check, as macOS knows no document type for it. A file opens only when its real path (symbolic links and `..` resolved) is in the team's documents
-  folder, and a Markdown file is read only when what was opened is in it. A line that does not open (a path that
+  installer, an internet shortcut, a folder), and calendar, contact and profile files not in the macOS
+  default app. A file opens only when its real path (symbolic links and `..` resolved) is in the team's documents
+  folder, and the viewer reads it only when what was opened is in it. A line that does not open (a path that
   leaves the folder, a `file://` address or any other scheme, a refused kind of file) says 열 수 없음 and why on
   the line in a few words, and in full in its tooltip; a line that opens says in its tooltip what opens it (the window, the browser, the editor's name or the
   macOS default app). The line's menu copies the path or the link and shows a file in Finder, without opening
   it. The index file's first link on a list line is the document, the line's other words its note; an image and a
   link written inside code are not links.
   Those lines are 고른 문서. Under them, 모든 문서 lists every document in the folder without anyone listing it:
-  the Markdown, `.html`, `.htm`, PDF and `.excalidraw` files (not Excalidraw's `.excalidraw.svg` export; its
-  `.excalidraw.md` is Markdown), however deep, but no symbolic link (none is followed), no hidden
+  every file of the kinds above, however deep, but no symbolic link (none is followed), no hidden
   file, nothing inside a bundle (a folder macOS shows as one file, such as an app) and not the index itself. A line has the title (a Markdown file's first heading, else the file's name), the
   path from the folder and when the file last changed; the latest change is first, or 폴더별 groups the lines by
   the folder right under the documents folder, each group foldable. A group shows 20 lines until 더 보기. 문서 걸러
   보기 keeps the lines of both lists whose title or path holds every word typed. Each list folds by its head. A
-  line of 모든 문서 opens by the same rules, judged again at the click, with one difference: its `.html` file is
-  not opened by a click (Finder에서 보기 and 경로 복사 remain) unless a line of the index opens the same file,
-  which the line marks with 고른 문서. The folder is read when the area is unfolded and every 10 seconds while it
+  line of 모든 문서 opens by the same rules, judged again at the click; one that a line of the index opens too is
+  marked with 고른 문서. The folder is read when the area is unfolded and every 10 seconds while it
   stays so with 모든 문서 unfolded, off the main thread, apart from the board's own reading; a file whose time and size did not change
   keeps its title unread.
+  The viewer only shows a document; nothing in it changes the file. Its head has the title, the path, 닫기,
+  Finder에서 보기 and 다른 앱으로 열기, and 브라우저에서 열기 for a document that has a web address. A PDF, a picture, a
+  drawing and an HTML page can be made larger and smaller (the buttons, or a pinch) and fitted to the window again.
+  The file is looked at every second: a changed one shows in place, and one that is gone or cannot be read says why.
+  It reads at most 1 MB of Markdown, 8 MB of text and 64 MB of the others. 다른 앱으로 열기 takes the settings' editor
+  under the rules above, but HTML goes to the macOS default app (usually the browser), and a drawing to the app macOS
+  has for it or, with none, Finder shows it selected.
+  An HTML document is shown with nothing around it, since its script runs and may be anyone's: it can call no function
+  of the app, read no other file (a style sheet or a picture beside it, too), and send nothing out, so what a page
+  loads from the web is missing; 다른 앱으로 열기 shows it whole. WebGL and WebAssembly do not run in it. A pressed web
+  link is not followed: the viewer shows its address. On a macOS where WebKit's early
+  name lookups cannot be turned off, the script does not run. `DocumentIsolationTests` tries
+  each known way out.
+  A drawing is drawn from the file by Excalidraw's own code, built into the app, without the network; a file that is
+  no drawing, or an empty one, says so.
   Task boards open as tabs of one window, titled by team, whatever the system's tab preference; opening a team
   already there selects its tab. Other windows, diff windows too, never join them. The tab bar's + opens nothing.
   With a task board or a diff window in front, ⌘1 to ⌘9 go to that window's Nth tab (이동 names them); with the board
@@ -385,10 +397,10 @@ loose session; in history an ended session, one whose resume fails (`example: re
 every group, T5's ticket, T12's decision brief and every report holding each Markdown block the app draws (`fake-my-team.py` answers it; `TestInstanceTests` checks these against the app's parsers).
 `scripts/test-instance/docs-fixture.py` writes `example-team`'s documents: an index with Markdown files, an `.html`
 file, an example.com link, a file that is not there and lines that must not open (a path and a symbolic link out of
-the folder, a `file://` address, a line without a link, a script with execute permission, a folder, an `.svg` file). `CT_TEST_DOCS=none` starts without an index file,
+the folder, a `file://` address, a line without a link, a script with execute permission, a folder). `CT_TEST_DOCS=none` starts without an index file,
 `CT_TEST_DOCS=empty` with one that lists nothing (`DocumentsTests` reads all three as the app does).
-The folder also holds what the index does not list, for 모든 문서: 43 documents (30 reports, reviews, tickets, an
-`.html` file nobody listed, a `.pdf`) beside files that are no document (a `.txt`, a `.png`, a hidden file); with
+The folder also holds what the index does not list, for 모든 문서: 50 documents (30 reports, reviews, tickets, one or
+more of every kind the viewer shows, a broken picture) beside a hidden file, which is no document; with
 `CT_TEST_DOCS=none` or `empty` it holds no document (`DocumentFolderTests`). Typing does not reach the test app, so
 `TOWER_DOCS_FILTER=<words>` in the environment starts the app with 문서 걸러 보기 filled.
 

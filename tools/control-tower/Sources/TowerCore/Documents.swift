@@ -296,10 +296,15 @@ public func readTeamDocuments(team: String, known: TeamDocuments?) -> TeamDocume
     readTeamDocuments(team: team, base: stateRootBase(), known: known, stamp: fileStamp) { readDocumentFile($0, folder: $1, what: "목록") }
 }
 
+public enum DocumentRead: Hashable, Sendable {
+    case read(Data)
+    case unreadable(String)
+}
+
 /// Reads a file of the team's documents, never writing. The file is opened once and what was opened is what is
 /// judged and read: its real path must be in `folder`, so a path replaced by a link out of the folder after it was
-/// judged is not read. Only a regular file within `pageSizeLimit`, as `readPage`.
-public func readDocumentFile(_ path: String, folder: String, what: String) -> PageRead {
+/// judged is not read. Only a regular file within `limit` bytes.
+public func readDocumentData(_ path: String, folder: String, what: String, limit: Int) -> DocumentRead {
     let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else {
         return .unreadable(errno == ENOENT ? "\(what) 파일이 없습니다: \(path)" : "\(what) 파일을 읽지 못했습니다: \(path)")
@@ -311,10 +316,17 @@ public func readDocumentFile(_ path: String, folder: String, what: String) -> Pa
         return .unreadable("\(what) 파일을 읽지 않았습니다: \(DocumentBlockReason.outside.reason): \(path)")
     }
     var info = stat()
-    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= pageSizeLimit,
-          let data = try? file.read(upToCount: pageSizeLimit + 1) ?? Data(), data.count <= pageSizeLimit else {
-        return .unreadable("\(what) 파일을 읽지 못함: 1MB 이하의 일반 파일이 아닙니다: \(path)")
+    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= limit,
+          let data = try? file.read(upToCount: limit + 1) ?? Data(), data.count <= limit else {
+        return .unreadable("\(what) 파일을 읽지 못함: \(limit >> 20)MB 이하의 일반 파일이 아닙니다: \(path)")
     }
-    guard let text = String(data: data, encoding: .utf8) else { return .unreadable("\(what) 파일을 읽지 못했습니다: \(path)") }
-    return .read(text)
+    return .read(data)
+}
+
+/// `readDocumentData` of a UTF-8 text within `pageSizeLimit`, as `readPage`.
+public func readDocumentFile(_ path: String, folder: String, what: String) -> PageRead {
+    switch readDocumentData(path, folder: folder, what: what, limit: pageSizeLimit) {
+    case .unreadable(let why): return .unreadable(why)
+    case .read(let data): return String(data: data, encoding: .utf8).map { .read($0) } ?? .unreadable("\(what) 파일을 읽지 못했습니다: \(path)")
+    }
 }

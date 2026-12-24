@@ -129,7 +129,7 @@ final class EditorPageView: WKWebView {
         files = EditorFiles(roots: roots)
         self.servers = servers
         let config = WKWebViewConfiguration()
-        config.setURLSchemeHandler(EditorPageScheme(folder: page.path), forURLScheme: Self.scheme)
+        config.setURLSchemeHandler(PageScheme { [folder = page.path] in builtPageAnswer(folder, $0) }, forURLScheme: Self.scheme)
         web = EditorPageView(frame: .zero, configuration: config)
         super.init()
         // the controller holds the view; the content controller would hold the controller back, so it gets a proxy
@@ -313,23 +313,33 @@ private final class WeakReplyHandler: NSObject, WKScriptMessageHandlerWithReply 
     }
 }
 
-/// `ctedit://app/<path>`: the built page's files, and nothing outside its folder (`editorPageFile`).
-private final class EditorPageScheme: NSObject, WKURLSchemeHandler {
-    let folder: String
+struct PageAnswer {
+    var data: Data
+    var type: String
+    var policy: String?
+}
 
-    init(folder: String) { self.folder = folder }
+func builtPageAnswer(_ folder: String, _ path: String) -> PageAnswer? {
+    guard let file = editorPageFile(folder: folder, urlPath: path), let data = FileManager.default.contents(atPath: file) else { return nil }
+    return PageAnswer(data: data, type: editorContentType(URL(fileURLWithPath: file).pathExtension))
+}
+
+final class PageScheme: NSObject, WKURLSchemeHandler {
+    var answer: (String) -> PageAnswer?
+
+    init(answer: @escaping (String) -> PageAnswer?) { self.answer = answer }
 
     func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
         guard let url = task.request.url else { return }
-        guard let file = editorPageFile(folder: folder, urlPath: url.path), let data = FileManager.default.contents(atPath: file) else {
+        guard let a = answer(url.path) else {
             task.didReceive(HTTPURLResponse(url: url, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: [:])!)
             task.didFinish()
             return
         }
-        let type = editorContentType(URL(fileURLWithPath: file).pathExtension)
-        task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1",
-                                        headerFields: ["Content-Type": type, "Content-Length": "\(data.count)"])!)
-        task.didReceive(data)
+        var headers = ["Content-Type": a.type, "Content-Length": "\(a.data.count)"]
+        headers["Content-Security-Policy"] = a.policy
+        task.didReceive(HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)!)
+        task.didReceive(a.data)
         task.didFinish()
     }
 

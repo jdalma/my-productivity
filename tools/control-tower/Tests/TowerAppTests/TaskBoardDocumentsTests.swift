@@ -28,6 +28,8 @@ private func row(_ link: String?, folder: String, title: String = "Example") -> 
     DocumentRow(id: 0, line: DocumentLine(title: title, link: link, note: "an example note"), target: documentTarget(link, folder: folder))
 }
 
+private func logged(_ path: String) -> String { URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
+
 private func lines(_ path: String) -> [String] {
     ((try? String(contentsOfFile: path, encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
 }
@@ -40,11 +42,11 @@ private func lines(_ path: String) -> [String] {
         return
     }
     #expect(page.hasSuffix("/docs/example-team/page.md"))
-    guard case .openFile(let mock) = actionOnOpen(row("mock.html", folder: folder), folder: folder) else {
-        Issue.record("mock.html is not a file")
-        return
+    for name in ["mock.html", "notes.txt", "pic.svg"] {
+        #expect(actionOnOpen(row(name, folder: folder), folder: folder) == .showPage("\(folder)/\(name)"), "\(name)")
     }
-    #expect(mock.hasSuffix("/docs/example-team/mock.html"))
+    try "x".write(toFile: folder + "/other.swift", atomically: true, encoding: .utf8)
+    #expect(actionOnOpen(row("other.swift", folder: folder), folder: folder) == .openFile("\(folder)/other.swift"))
     #expect(actionOnOpen(row("https://example.com/a", folder: folder), folder: folder) == .openURL(URL(string: "https://example.com/a")!))
     for link in ["../../outside.md", root + "/outside.md", "file://\(folder)/page.md", "x-example://open", "later.md", nil] {
         #expect(actionOnOpen(row(link, folder: folder), folder: folder) == .none, "\(link ?? "nil")")
@@ -65,28 +67,20 @@ private func lines(_ path: String) -> [String] {
     let (root, folder) = try scratch()
     defer { try? FileManager.default.removeItem(atPath: root) }
     let log = root + "/actions.log"
+    for name in ["other.swift", "x.ics"] { try "x".write(toFile: "\(folder)/\(name)", atomically: true, encoding: .utf8) }
     var shown: [String] = []
     var said: [String?] = []
-    for link in ["https://example.com/a", "notes.txt", "page.md", "pic.svg"] {
+    for link in ["https://example.com/a", "other.swift", "page.md", "x.ics"] {
         said.append(openDocument(row(link, folder: folder), folder: folder, stored: systemDefaultEditor, dryRun: log) { shown.append($0) })
     }
-    #expect(lines(log).first == "open-url https://example.com/a")
-    #expect(lines(log).count == 2)
-    #expect(lines(log).last?.hasPrefix("open-file macOS-default /") == true)
-    #expect(lines(log).last?.hasSuffix("/docs/example-team/notes.txt") == true)
+    #expect(lines(log) == ["open-url https://example.com/a", "open-file macOS-default \(logged("\(folder)/other.swift"))"])
     #expect(shown == ["\(folder)/page.md"])
     #expect(said.prefix(3) == [nil, nil, nil])
     #expect(said[3]?.hasPrefix("macOS 기본 앱으로 열지 않았습니다") == true)
     let editor = URL(fileURLWithPath: "/Applications/Example Editor.app")
-    #expect(openDocument(row("pic.svg", folder: folder), folder: folder, stored: "com.example.editor", dryRun: log,
+    #expect(openDocument(row("x.ics", folder: folder), folder: folder, stored: "com.example.editor", dryRun: log,
                          appURL: { _ in editor }) { shown.append($0) } == nil)
-    #expect(lines(log).last?.hasPrefix("open-file \(editor.path) /") == true)
-    #expect(lines(log).last?.hasSuffix("/docs/example-team/pic.svg") == true)
-    for stored in [systemDefaultEditor, "com.example.editor"] {
-        #expect(openDocument(row("mock.html", folder: folder), folder: folder, stored: stored, dryRun: log,
-                             appURL: { _ in editor }) { shown.append($0) } == nil)
-        #expect(lines(log).last == "open-file macOS-default \(folder)/mock.html")
-    }
+    #expect(lines(log).last == "open-file \(editor.path) \(logged("\(folder)/x.ics"))")
     run(.reveal("\(folder)/page.md"), dryRun: log)
     #expect(lines(log).last == "reveal \(folder)/page.md")
 }
@@ -96,15 +90,14 @@ private func lines(_ path: String) -> [String] {
     defer { try? FileManager.default.removeItem(atPath: root) }
     let fm = FileManager.default
     for name in ["run.command", "plain.command", "run.sh", "x.webloc", "x.pkg", "x.mobileconfig", "x.ics", "x.vcf", "x.xhtml",
-                 "x.webarchive", "x.shtml", "x.html.txt", "run.html", "page.HTM"] {
+                 "x.webarchive", "x.shtml", "other.swift"] {
         try "x".write(toFile: "\(folder)/\(name)", atomically: true, encoding: .utf8)
     }
-    for name in ["run.command", "run.sh", "run.html"] { try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(folder)/\(name)") }
+    for name in ["run.command", "run.sh"] { try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(folder)/\(name)") }
     try fm.createDirectory(atPath: "\(folder)/sub", withIntermediateDirectories: true)
     try fm.createDirectory(atPath: "\(folder)/Fake.app/Contents", withIntermediateDirectories: true)
     let editor = URL(fileURLWithPath: "/Applications/Example Editor.app")
-    try fm.createDirectory(atPath: "\(folder)/folder.html", withIntermediateDirectories: true)
-    for link in ["run.command", "plain.command", "run.sh", "x.webloc", "x.pkg", "sub", ".", "Fake.app", "run.html", "folder.html"] {
+    for link in ["run.command", "plain.command", "run.sh", "x.webloc", "x.pkg", "sub", ".", "Fake.app"] {
         let r = row(link, folder: folder)
         #expect(r.target.opens, "\(link)")
         #expect(refuses(r, stored: systemDefaultEditor), "\(link)")
@@ -113,7 +106,7 @@ private func lines(_ path: String) -> [String] {
         #expect(style.state == "열 수 없음", "\(link)")
         #expect(style.reason?.isEmpty == false, "\(link)")
     }
-    for link in ["x.mobileconfig", "pic.svg", "x.ics", "x.vcf", "x.xhtml", "x.shtml"] {
+    for link in ["x.mobileconfig", "x.ics", "x.vcf", "x.xhtml", "x.shtml"] {
         let r = row(link, folder: folder)
         #expect(documentFileOpen(r, stored: systemDefaultEditor) == .needsEditor(notInstalled: nil), "\(link)")
         #expect(documentFileOpen(r, stored: "", appURL: { _ in nil }) == .needsEditor(notInstalled: nil), "\(link)")
@@ -121,19 +114,11 @@ private func lines(_ path: String) -> [String] {
         #expect(!refuses(r, stored: "com.example.editor", appURL: { _ in editor }), "\(link)")
     }
     #expect(refuses(row("x.webarchive", folder: folder), stored: systemDefaultEditor))
-    // the one exception (D#12): a file named .html or .htm, and nothing else
-    for link in ["mock.html", "page.HTM"] {
-        #expect(opensInBrowser(link))
-        #expect(!refuses(row(link, folder: folder), stored: systemDefaultEditor), "\(link)")
-    }
-    for name in ["x.xhtml", "x.shtml", "x.webarchive", "x.html.txt", "pic.svg", "x.mobileconfig", "html", "x.htmlx"] {
-        #expect(!opensInBrowser(name), "\(name)")
-    }
-    for link in ["notes.txt", "x.html.txt", "page.md", "https://example.com/a", "later.md", "../../outside.md"] {
+    for link in ["other.swift", "notes.txt", "mock.html", "pic.svg", "page.md", "https://example.com/a", "later.md", "../../outside.md"] {
         #expect(!refuses(row(link, folder: folder), stored: systemDefaultEditor), "\(link)")
     }
     let d = TeamDocuments(folder: folder, indexPath: folder + "/index.md", stamp: nil, content: .groups([]), sections: [
-        DocumentSection(title: "", rows: ["page.md", "run.command", "notes.txt", "sub"].enumerated().map { i, link in
+        DocumentSection(title: "", rows: ["page.md", "run.command", "other.swift", "sub"].enumerated().map { i, link in
             DocumentRow(id: i, line: DocumentLine(title: link, link: link), target: documentTarget(link, folder: folder))
         }),
     ])
@@ -149,9 +134,8 @@ private func lines(_ path: String) -> [String] {
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(folder)/run.command")
     try FileManager.default.createDirectory(atPath: "\(folder)/sub", withIntermediateDirectories: true)
     let log = root + "/actions.log"
-    try "x".write(toFile: "\(folder)/run.html", atomically: true, encoding: .utf8)
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(folder)/run.html")
-    for link in ["run.command", "sub", "pic.svg", "run.html"] {
+    try "x".write(toFile: "\(folder)/x.ics", atomically: true, encoding: .utf8)
+    for link in ["run.command", "sub", "x.ics"] {
         let said = openDocument(row(link, folder: folder), folder: folder, stored: systemDefaultEditor, dryRun: log) { _ in }
         #expect(said != nil, "\(link)")
     }
@@ -164,6 +148,7 @@ private func lines(_ path: String) -> [String] {
     try "x".write(toFile: "\(folder)/run.command", atomically: true, encoding: .utf8)
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(folder)/run.command")
     try "x".write(toFile: "\(folder)/x.pkg", atomically: true, encoding: .utf8)
+    try "x".write(toFile: "\(folder)/x.ics", atomically: true, encoding: .utf8)
     try FileManager.default.createDirectory(atPath: "\(folder)/sub", withIntermediateDirectories: true)
     func style(_ link: String?, stored: String = systemDefaultEditor) -> DocumentRowStyle {
         let r = row(link, folder: folder)
@@ -176,18 +161,18 @@ private func lines(_ path: String) -> [String] {
     #expect(style("x.pkg").stateText?.contains("com.apple.installer-package-archive") == false)
     #expect(fileKindName("\(folder)/x.zzunknown") == ".zzunknown 파일")
     #expect(fileKindName("\(folder)/sub") == "확장자 없는 파일")
-    #expect(style("pic.svg").stateText == "열 수 없음: 에디터를 골라야 엽니다")
-    #expect(style("pic.svg").help.hasPrefix("macOS 기본 앱은 마크다운, 일반 텍스트, PDF, 이미지만 엽니다("))
-    #expect(style("pic.svg").help.hasSuffix("). 설정에서 에디터를 고르면 열 수 있습니다: \(folder)/pic.svg"))
-    #expect(!style("pic.svg").help.contains("public.svg-image"))
-    #expect(style("pic.svg", stored: "com.example.gone").stateText == "열 수 없음: 고른 에디터를 찾지 못했습니다")
-    #expect(style("pic.svg", stored: "com.example.gone").help.hasPrefix("고른 에디터를 찾지 못했습니다(com.example.gone). "))
-    #expect(style("pic.svg", stored: "com.example.gone").help.hasSuffix("설정에서 에디터를 다시 고르면 열 수 있습니다: \(folder)/pic.svg"))
+    #expect(style("x.ics").stateText == "열 수 없음: 에디터를 골라야 엽니다")
+    #expect(style("x.ics").help.hasPrefix("macOS 기본 앱은 마크다운, 일반 텍스트, PDF, 이미지만 엽니다("))
+    #expect(style("x.ics").help.hasSuffix("). 설정에서 에디터를 고르면 열 수 있습니다: \(folder)/x.ics"))
+    #expect(!style("x.ics").help.contains("com.apple.ical.ics"))
+    #expect(style("x.ics", stored: "com.example.gone").stateText == "열 수 없음: 고른 에디터를 찾지 못했습니다")
+    #expect(style("x.ics", stored: "com.example.gone").help.hasPrefix("고른 에디터를 찾지 못했습니다(com.example.gone). "))
+    #expect(style("x.ics", stored: "com.example.gone").help.hasSuffix("설정에서 에디터를 다시 고르면 열 수 있습니다: \(folder)/x.ics"))
     #expect(style("../../outside.md").stateText == "열 수 없음: 팀 문서 폴더 밖의 경로라 열지 않습니다")
     #expect(style("file:///etc/hosts").stateText == "열 수 없음: http, https 링크만 엽니다")
     #expect(style(nil).stateText == "열 수 없음: 링크가 없는 줄입니다")
     #expect(style("later.md").stateText == "파일 없음")
-    for link in ["run.command", "sub", "x.pkg", "pic.svg", "mock.html", "notes.txt", "page.md", "https://example.com/a"] {
+    for link in ["run.command", "sub", "x.pkg", "x.ics", "mock.html", "page.md", "https://example.com/a"] {
         let s = style(link)
         #expect(s.stateText?.contains("않았습니다") != true, "\(link)")
         #expect(s.stateText?.contains(folder) != true, "\(link)")
@@ -198,18 +183,18 @@ private func lines(_ path: String) -> [String] {
 @Test func aLineThatOpensSaysWhatOpensIt() throws {
     let (root, folder) = try scratch()
     defer { try? FileManager.default.removeItem(atPath: root) }
+    for name in ["other.swift", "x.ics"] { try "x".write(toFile: "\(folder)/\(name)", atomically: true, encoding: .utf8) }
     let editor = URL(fileURLWithPath: "/Applications/Example Editor.app")
     func help(_ link: String, stored: String) -> String {
         let r = row(link, folder: folder)
         return DocumentRowStyle.of(r, fileOpen: documentFileOpen(r, stored: stored, appURL: { _ in editor })).help
     }
-    #expect(help("notes.txt", stored: systemDefaultEditor) == "macOS 기본 앱으로 열기: \(folder)/notes.txt")
-    #expect(help("notes.txt", stored: "com.example.editor") == "Example Editor 앱으로 열기: \(folder)/notes.txt")
-    #expect(help("pic.svg", stored: "com.example.editor") == "Example Editor 앱으로 열기: \(folder)/pic.svg")
-    for stored in [systemDefaultEditor, "com.example.editor"] {
-        #expect(help("mock.html", stored: stored) == "macOS 기본 앱(보통 브라우저)으로 열기: \(folder)/mock.html")
+    #expect(help("other.swift", stored: systemDefaultEditor) == "macOS 기본 앱으로 열기: \(folder)/other.swift")
+    #expect(help("other.swift", stored: "com.example.editor") == "Example Editor 앱으로 열기: \(folder)/other.swift")
+    #expect(help("x.ics", stored: "com.example.editor") == "Example Editor 앱으로 열기: \(folder)/x.ics")
+    for name in ["page.md", "mock.html", "notes.txt", "pic.svg"] {
+        #expect(help(name, stored: "com.example.editor") == "창 안에서 열기: \(folder)/\(name)")
     }
-    #expect(help("page.md", stored: systemDefaultEditor) == "창 안에서 열기: \(folder)/page.md")
     #expect(help("https://example.com/a", stored: systemDefaultEditor) == "브라우저에서 열기: https://example.com/a")
     #expect(shownReason("열지 않았습니다: 실행 권한이 있는 파일입니다: /a/b", path: "/a/b") == "실행 권한이 있는 파일입니다")
     #expect(shownReason("파일이 없습니다: /a/b", path: "/a/b") == "파일이 없습니다")
@@ -255,31 +240,31 @@ private func lines(_ path: String) -> [String] {
     #expect(documentsSummary(documents(.groups([]), rows: 3)) == "3")
 }
 
-// MARK: - T218: an Excalidraw drawing opens in the app macOS has for it, else Finder shows it
-
-@MainActor @Test func aDrawingOpensInItsAppOrFinderShowsIt() throws {
+@Test func theViewersButtonHandsTheFileToAnotherApp() throws {
     let (root, folder) = try scratch()
     defer { try? FileManager.default.removeItem(atPath: root) }
-    let drawing = folder + "/flow.excalidraw"
-    try #"{"type":"excalidraw"}"#.write(toFile: drawing, atomically: true, encoding: .utf8)
-    let app = URL(fileURLWithPath: "/Applications/Example Draw.app")
-    let line = row("flow.excalidraw", folder: folder)
-    // macOS knows no document type for it, yet the board's other open rules still hold
-    #expect(openRefusal(drawing) != nil && openRefusal(drawing, documentType: false) == nil)
-    #expect(drawingOpen(drawing, app: { _ in app }) == .app(app))
-    #expect(drawingOpen(drawing, app: { _ in nil }) == .reveal)
-    // whatever editor the settings name: the drawing goes by its own rule
-    #expect(documentFileOpen(line, stored: vsCodeID, drawingApp: { _ in app }) == .app("Example Draw"))
-    #expect(documentFileOpen(line, stored: "", drawingApp: { _ in nil }) == .reveal)
-    #expect(DocumentRowStyle.of(line, fileOpen: .reveal).help.hasPrefix("이 파일을 여는 앱이 없어 Finder에서 보여 줍니다"))
-    // what leaves the app, as the dry run writes it: the app, or Finder
     let log = root + "/actions.log"
-    #expect(openDocument(line, folder: folder, stored: vsCodeID, dryRun: log, drawingApp: { _ in app }, show: { _ in }) == nil)
-    #expect(openDocument(line, folder: folder, stored: vsCodeID, dryRun: log, drawingApp: { _ in nil }, show: { _ in }) == nil)
-    let opened = URL(fileURLWithPath: drawing).resolvingSymlinksInPath().path  // as `openFile` writes a path
-    #expect(lines(log) == ["open-file \(app.path) \(opened)", "reveal \(opened)"])
-    // a drawing that could run is not opened, nor shown
-    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: drawing)
-    guard case .refused = drawingOpen(drawing, app: { _ in app }) else { Issue.record("an executable drawing must be refused"); return }
-    #expect(openDocument(line, folder: folder, stored: "", dryRun: log, drawingApp: { _ in app }, show: { _ in })?.contains("실행 권한") == true)
+    let editor = URL(fileURLWithPath: "/Applications/Example Editor.app"), draw = URL(fileURLWithPath: "/Applications/Example Draw.app")
+    for name in ["flow.excalidraw", "run.html"] { try "{}".write(toFile: "\(folder)/\(name)", atomically: true, encoding: .utf8) }
+    func press(_ name: String, stored: String = "com.example.editor", drawingApp: URL? = draw) -> String? {
+        openElsewhere(DocumentPage(title: name, path: "\(folder)/\(name)", allowedFolder: folder), stored: stored, dryRun: log,
+                      appURL: { _ in editor }, drawingApp: { _ in drawingApp }) { _ in }
+    }
+    for name in ["notes.txt", "mock.html", "flow.excalidraw"] { #expect(press(name) == nil, "\(name)") }
+    #expect(press("flow.excalidraw", drawingApp: nil) == nil)
+    #expect(lines(log) == ["open-file \(editor.path) \(logged("\(folder)/notes.txt"))", "open-file macOS-default \(folder)/mock.html",
+                           "open-file \(draw.path) \(logged("\(folder)/flow.excalidraw"))", "reveal \(logged("\(folder)/flow.excalidraw"))"])
+    #expect(press("pic.svg", stored: systemDefaultEditor)?.hasPrefix("macOS 기본 앱으로 열지 않았습니다") == true)
+    for name in ["run.html", "flow.excalidraw"] {
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(folder)/\(name)")
+        #expect(press(name)?.contains("실행 권한") == true, "\(name)")
+    }
+    try FileManager.default.removeItem(atPath: "\(folder)/mock.html")
+    #expect(press("mock.html")?.contains("파일이 없습니다") == true)
+    try "x".write(toFile: "\(root)/away.html", atomically: true, encoding: .utf8)
+    try FileManager.default.createSymbolicLink(atPath: "\(folder)/mock.html", withDestinationPath: "\(root)/away.html")
+    #expect(press("mock.html")?.contains("폴더 밖") == true, "judged again at the press, as a click on the line is")
+    #expect(lines(log).count == 4)
+    openInWebBrowser(URL(string: "https://example.com/a")!, dryRun: log)
+    #expect(lines(log).last == "open-url https://example.com/a")
 }

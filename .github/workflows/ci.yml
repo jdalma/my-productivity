@@ -66,3 +66,8 @@ jobs:
           npm ci --no-audit --no-fund
           npm run build
           test -f ../Sources/TowerCore/Resources/editor/index.html
+      - name: control-tower drawing page
+        working-directory: tools/control-tower
+        run: |
+          out=$(swift test --filter DocumentViewerTests 2>&1) || { echo "$out"; exit 1; }
+          echo "$out" | grep -q "aDrawingIsDrawnWithoutTheNetwork() passed" || { echo "$out"; exit 1; }

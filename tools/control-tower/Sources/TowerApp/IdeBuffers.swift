@@ -56,7 +56,7 @@ final class IdeSession {
                 // the app's own saves and file operations are not the worker's
                 let own = await files.ownWrites(batch.changed.map { base + "/" + $0 })
                 self?.recordWrites(batch, root: base, own: own)
-                for command in await files.diskChanged(batch, root: root) { await self?.disk(command) }
+                for path in await files.openFiles(in: batch, root: root) { await self?.disk(files.changed(path)) }
             }
         }
     }
@@ -173,7 +173,6 @@ final class IdeSession {
         await run(buffers.choose(choice, shown))
     }
 
-    /// What the watch saw of an open file, as `EditorFiles.diskChanged` read it.
     private func disk(_ command: EditorCommand) async {
         switch command {
         case .fileChangedOnDisk(let path, _, let hash?): await run(buffers.diskChanged(path, hash: hash), read: command)

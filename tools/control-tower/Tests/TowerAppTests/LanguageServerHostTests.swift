@@ -110,7 +110,8 @@ private func pids(marked marker: String) -> Set<String> {
     let host = LanguageServerHost()
     let stuck = key(1), other = key(2)
     var got: [String] = []
-    _ = host.start(stuck, executable: "/bin/sleep", arguments: ["30"], onMessage: { _ in }, onExit: {})
+    // must outlast the wait below: if it ends by itself, its message fails and `taken` is not nil
+    _ = host.start(stuck, executable: "/bin/sleep", arguments: ["\(testPatienceMinutes * 60)"], onMessage: { _ in }, onExit: {})
     _ = host.start(other, executable: "/bin/cat", arguments: [], onMessage: { got.append($0) }, onExit: {})
     var taken: Bool?
     host.send(stuck, String(repeating: "a", count: 1_000_000)) { taken = $0 }  // more than a pipe holds

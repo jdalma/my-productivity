@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import TowerCore
 
@@ -688,4 +689,20 @@ private func unlock(_ path: String, _ mode: Int = 0o644) { try? FileManager.defa
     #expect(usageCost(tokens, model: "claude-opus-5-5-preview") == nil, "only an 8-digit date is dropped")
     let total = usageCostTotal([UsageRank(name: "claude-sonnet-5-5", tokens: tokens), UsageRank(name: "model-a", tokens: tokens)])
     #expect(total == UsageCostTotal(dollars: 10, unpriced: ["model-a"]))
+}
+
+@Test func whatReadingATranscriptLeavesIsFreedBeforeTheNextOne() async throws {
+    let t = try Transcripts()
+    defer { try? FileManager.default.removeItem(atPath: t.dir) }
+    for n in 1...3 { try t.add(t.session("s\(n)"), [response("m\(n)", "2026-03-10T08:00:00Z", output: 1, cwd: "/w/\(n)")]) }
+    let temporaries = Temporaries()
+    let alive = OSAllocatedUnfairLock(initialState: [Int]())
+    // asked once for each file: each has a folder of its own
+    let ledger = t.ledger { _ in
+        alive.withLock { $0.append(temporaries.alive) }
+        temporaries.leaveOne()
+        return nil
+    }
+    await ledger.refresh(now: now)
+    #expect(alive.withLock { $0 } == [0, 0, 0])
 }

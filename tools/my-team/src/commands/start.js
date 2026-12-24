@@ -27,7 +27,7 @@ import {
     createTeamSession, spawnWorkerInPane, waitForPaneReady,
     isUnixLikeOnWindows, sanitizeName,
 } from '../lib/tmux-session.js';
-import { tmuxShell, tmuxExecAsync } from '../lib/tmux-utils.js';
+import { tmuxExecAsync } from '../lib/tmux-utils.js';
 import {
     generateWorkerOverlay, ensureWorkerStateDir,
 } from '../lib/worker-bootstrap.js';
@@ -190,19 +190,6 @@ export function commandExists(cmd) {
     }
 }
 
-/** Check no tmux session conflicts with this team name (AC-28). */
-function isTeamAlreadyRunning(teamName) {
-    try {
-        const output = tmuxShell("list-sessions -F '#{session_name}'", {
-            timeout: 5000, stdio: ['pipe', 'pipe', 'pipe'],
-        });
-        const prefix = `my-team-${sanitizeName(teamName)}-`;
-        return output.trim().split('\n').some((s) => s.startsWith(prefix));
-    } catch {
-        return false; // no tmux server yet
-    }
-}
-
 /**
  * Resolve config from CLI args.
  *  Priority:
@@ -266,7 +253,9 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
 
     // AC-28: refuse if already running. The session name finds a detached team; the manifest
     // finds one in split-pane or window mode, which lives in the user's own session.
-    if (isTeamAlreadyRunning(config.team_name) || await runningByManifest(config.state_root, panes)) {
+    const live = await panes();
+    const ownSession = `my-team-${sanitizeName(config.team_name)}-`;
+    if (live.some((p) => p.session.startsWith(ownSession)) || await runningByManifest(config.state_root, () => live)) {
         throw new Error(
             `Team '${config.team_name}' is already running. Use 'my-team shutdown --team ${config.team_name}' first.`
         );

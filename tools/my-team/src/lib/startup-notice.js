@@ -121,10 +121,6 @@ export function lastHandoff(team, worker, since, base = join(homedir(), '.my-tea
 
 /** Types each worker's notice into its pane, skipping those with none; returns the names not delivered. */
 export async function sendStartupNotices(sessionName, workers, send = sendToWorker) {
-    const undelivered = [];
-    for (const w of workers) {
-        if (w.notice === null) continue;
-        if (await send(sessionName, w.pane_id, w.notice) === false) undelivered.push(w.name);
-    }
-    return undelivered;
+    const sent = await Promise.all(workers.map((w) => w.notice === null || send(sessionName, w.pane_id, w.notice)));
+    return workers.filter((_, i) => sent[i] === false).map((w) => w.name);
 }

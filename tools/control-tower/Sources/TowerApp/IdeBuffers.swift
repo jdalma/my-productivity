@@ -136,7 +136,7 @@ final class IdeSession {
         let result = switch op {
         case .newFile(let path): await files.createFile(path)
         case .newFolder(let path): await files.createFolder(path)
-        case .rename(let path, let name): await files.rename(path, to: name)
+        case .rename(let path, let name): await files.rename(path, to: name, unsaved: Set(buffers.unsaved))
         case .trash(let path): await files.trash(path)
         }
         switch result {
@@ -279,6 +279,7 @@ func saveRefusalText(_ reason: String) -> String {
 func fileOpRefusalText(_ why: FileOpRefusal) -> String {
     switch why {
     case .locked: "파일 작업이 잠겨 있음"
+    case .unsaved: "같은 이름의 지워진 파일에 저장하지 않은 편집이 있음"
     case .missing: "그 자리에 없음"
     case .outside: "이 작업 트리 밖"
     case .exists: "같은 이름이 이미 있음"

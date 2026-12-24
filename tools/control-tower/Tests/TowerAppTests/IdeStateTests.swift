@@ -158,6 +158,49 @@ private func until(_ done: () -> Bool) async throws {
     state.areaGone()
 }
 
+@MainActor @Test func aFileRenamedOntoADeletedOpenOneLeavesOneTabWithItsEdit() async throws {
+    let state = IdeState(page: try page())
+    let work = try folder(), a = work + "/a.txt", b = work + "/b.txt"
+    for f in [a, b] { try "x\n".write(toFile: f, atomically: true, encoding: .utf8) }
+    state.show(root: work)
+    let session = try #require(state.session)
+    await session.open(b)
+    await session.open(a)
+    state.editor?.onDirty?(a, true)
+    try FileManager.default.removeItem(atPath: b)
+    await session.toggleFileOps()
+
+    await session.run(.rename(a, to: "b.txt"))
+    #expect(state.status == "이름을 바꿈")
+    #expect(session.buffers.tabs == [b] && session.buffers.unsaved == [b] && state.shown == b)
+    #expect(state.editor?.waiting.contains(.renameFile(from: a, to: b)) == true)
+    state.areaGone()
+}
+
+@MainActor @Test func aRenameThatWouldDropAnUnsavedEditIsRefused() async throws {
+    let state = IdeState(page: try page())
+    let work = try folder(), a = work + "/a.txt", b = work + "/b.txt", closed = work + "/closed.txt"
+    for f in [a, b, closed] { try (f + "\n").write(toFile: f, atomically: true, encoding: .utf8) }
+    state.show(root: work)
+    let session = try #require(state.session)
+    await session.open(a)
+    await session.open(b)
+    state.editor?.onDirty?(b, true)
+    try FileManager.default.removeItem(atPath: b)
+    await session.toggleFileOps()
+
+    await session.run(.rename(a, to: "b.txt"))
+    #expect(state.status == "하지 않음: 같은 이름의 지워진 파일에 저장하지 않은 편집이 있음")
+    #expect(session.buffers.tabs == [a, b] && session.buffers.unsaved == [b])
+    #expect(FileManager.default.fileExists(atPath: a) && !FileManager.default.fileExists(atPath: b))
+
+    await session.run(.rename(closed, to: "b.txt"))
+    #expect(state.status == "이름을 바꿈")
+    try await until { state.banner == .changed(path: b) }
+    #expect(state.banner == .changed(path: b) && session.buffers.unsaved == [b], "a file that is not open takes no buffer's place")
+    state.areaGone()
+}
+
 /// The page locks a file it hears is deleted, so one that comes back needs its lock sent again.
 @MainActor @Test func anUnlockedFileThatComesBackIsUnlockedInThePageToo() async throws {
     let state = IdeState(page: try page())

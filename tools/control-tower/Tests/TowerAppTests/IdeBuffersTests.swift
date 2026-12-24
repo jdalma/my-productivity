@@ -69,7 +69,7 @@ import TowerCore
 }
 
 @Test func everyRefusalOfAFileOperationHasItsWords() {
-    let all: [FileOpRefusal] = [.locked, .missing, .outside, .exists, .badName, .notAbsolute]
+    let all: [FileOpRefusal] = [.locked, .missing, .outside, .exists, .badName, .notAbsolute, .unsaved]
     #expect(Set(all.map(fileOpRefusalText)).count == all.count)
     #expect(fileOpRefusalText(.locked) == "파일 작업이 잠겨 있음")
 }

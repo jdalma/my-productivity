@@ -305,16 +305,23 @@ public actor EditorFiles {
         return nil
     }
 
-    /// Renames the file or folder at `path` in its folder. The files this editor read at or under it stay open, and
-    /// unlocked, under their new paths.
-    public func rename(_ path: String, to name: String) async -> FileOpResult {
+    /// Renames the file or folder at `path` in its folder. The files this editor read at or under it stay open under
+    /// their new paths, each with its own lock and in the place of one still open there that the disk no longer has.
+    /// Refused when that one is in `unsaved`: its edit is nowhere else.
+    public func rename(_ path: String, to name: String, unsaved: Set<String> = []) async -> FileOpResult {
         guard !fileOpsLocked else { return .refused(.locked) }
+        let folder = realPath((path as NSString).deletingLastPathComponent) ?? ""
+        let old = folder + "/" + (path as NSString).lastPathComponent, new = folder + "/" + name
+        func moves() -> [(from: String, to: String)] {
+            opened.keys.filter { $0 == old || $0.hasPrefix(old + "/") }.map { ($0, new + $0.dropFirst(old.count)) }
+        }
+        if realPath(new) == nil, moves().contains(where: { unsaved.contains($0.to) }) { return .refused(.unsaved) }
         let result = await writer.rename(path, to: name, roots: roots)
-        guard case .done(let new) = result, let slash = new.lastIndex(of: "/") else { return result }
-        let old = String(new[...slash]) + (path as NSString).lastPathComponent
-        func moved(_ p: String) -> String? { p == old || p.hasPrefix(old + "/") ? new + p.dropFirst(old.count) : nil }
-        opened = Dictionary(uniqueKeysWithValues: opened.map { (moved($0.key) ?? $0.key, $0.value) })
-        unlocked = Set(unlocked.map { moved($0) ?? $0 })
+        guard case .done = result else { return result }
+        for m in moves() {
+            opened[m.to] = opened.removeValue(forKey: m.from)
+            if unlocked.remove(m.from) != nil { unlocked.insert(m.to) } else { unlocked.remove(m.to) }
+        }
         return result
     }
 

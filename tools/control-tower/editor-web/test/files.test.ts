@@ -213,3 +213,34 @@ test('a file renamed onto one whose buffer is still open keeps its own text', as
   await p.commands.renameFile({ from: '/a.txt', to: '/gone.txt' })
   assert.equal((await p.commands.getText({ path: '/gone.txt' })).text, 'mine')
 })
+
+test('a file renamed onto the deleted one that shows takes its place, with its own lock', async () => {
+  const p = page()
+  await p.commands.openFile(open('/a.txt', 'mine'))
+  p.shown.type('!')
+  await p.commands.openFile(open('/gone.txt', 'theirs'))
+  await p.commands.fileDeleted({ path: '/gone.txt' })
+  await p.commands.renameFile({ from: '/a.txt', to: '/gone.txt' })
+  assert.equal(p.shown.getValue(), 'mine!')
+  assert.equal(p.readOnly, false)
+  assert.ok(p.unsaved.has('/gone.txt'))
+})
+
+test('an edit made just before the page hears of the rename is reported under the new name', async () => {
+  const p = page()
+  await p.commands.openFile(open('/old.txt', 'x'))
+  p.shown.type('1')
+  p.unsaved.delete('/old.txt') // the app renamed first: it has no /old.txt to take the report for
+  await p.commands.renameFile({ from: '/old.txt', to: '/new.txt' })
+  assert.ok(p.unsaved.has('/new.txt'))
+})
+
+test('an edit undone just before the page hears of the rename is reported under the new name', async () => {
+  const p = page()
+  await p.commands.openFile(open('/old.txt', 'x'))
+  p.shown.type('1')
+  p.unsaved.add('/new.txt') // the app renamed first, with the edit
+  p.shown.undo()
+  await p.commands.renameFile({ from: '/old.txt', to: '/new.txt' })
+  assert.ok(!p.unsaved.has('/new.txt'))
+})

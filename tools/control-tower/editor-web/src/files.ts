@@ -185,7 +185,11 @@ export function fileCommands({ editor, monacoEditor, MarkerSeverity, Uri, create
         const view = editor.saveViewState()
         editor.setModel(model(f))
         editor.restoreViewState(view)
+        showReadOnly(f)
       }
+      // Swift drops a report under the old name that reaches it after it renamed the file: report again
+      f.reportedDirty = !isDirty(f)
+      reportDirty(m.to, f)
       await release(old)
       return { result: 'ok' }
     },

@@ -186,15 +186,16 @@ public struct EditorBuffers: Equatable, Sendable {
     }
 
     /// The file or folder at `from` was given the path `to` (the tree's 이름 변경): the open files at or under it keep
-    /// their state, tab and place under their new paths. What moved comes back, in tab order, for the page.
+    /// their state, tab and place under their new paths, instead of one still open there that the disk no longer has.
+    /// What moved comes back, in tab order, for the page.
     public mutating func renamed(from: String, to: String) -> [(from: String, to: String)] {
         let moved = open(under: from).map { (from: $0, to: to + $0.dropFirst(from.count)) }
         for m in moved {
             files[m.to] = files.removeValue(forKey: m.from)
             if shown == m.from { shown = m.to }
         }
-        let new = Dictionary(uniqueKeysWithValues: moved.map { ($0.from, $0.to) })
-        tabs = tabs.map { new[$0] ?? $0 }
+        let new = Dictionary(uniqueKeysWithValues: moved.map { ($0.from, $0.to) }), replaced = Set(new.values)
+        tabs = tabs.filter { !replaced.contains($0) }.map { new[$0] ?? $0 }
         return moved
     }
 

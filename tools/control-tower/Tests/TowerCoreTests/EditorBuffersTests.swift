@@ -191,6 +191,20 @@ private func opened(dirty: Bool = false) -> EditorBuffers {
     #expect(b.shown == "/w/srcfile")
 }
 
+@Test func aFileRenamedOntoADeletedOpenOneTakesItsTab() {
+    var b = EditorBuffers()
+    b.open("/w/b", hash: "hb", readOnly: true)
+    b.open("/w/a", hash: "ha", readOnly: false)
+    b.open("/w/c", hash: "hc", readOnly: true)
+    _ = b.setDirty("/w/a", true)
+    _ = b.diskChanged("/w/b", hash: nil)
+    b.show("/w/b")
+    #expect(b.renamed(from: "/w/a", to: "/w/b").map(\.to) == ["/w/b"])
+    #expect(b.tabs == ["/w/b", "/w/c"] && b.shown == "/w/b")
+    #expect(b.unsaved == ["/w/b"] && b.banner == nil)
+    #expect(b.files["/w/b"]?.base == "ha" && b.files["/w/b"]?.readOnly == false)
+}
+
 @Test func theOpenFilesUnderATrashedPathAreFoundAndMarkedDeleted() {
     var b = EditorBuffers()
     for path in ["/w/src/a.swift", "/w/src/deep/b.swift", "/w/src2/c.swift"] { b.open(path, hash: "h", readOnly: true) }

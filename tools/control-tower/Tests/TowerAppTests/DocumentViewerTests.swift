@@ -42,7 +42,7 @@ private let drawing = """
  "appState":{"viewBackgroundColor":"#ffffff"},"files":{}}
 """
 
-private let builtPages: String? = {
+let builtPages: String? = {
     let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../../Sources/TowerCore/Resources/editor").standardizedFileURL.path
     return FileManager.default.fileExists(atPath: folder + "/drawing.html") ? folder : nil
 }()

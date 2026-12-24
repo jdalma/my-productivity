@@ -235,9 +235,8 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   An HTML document is shown with nothing around it, since its script runs and may be anyone's: it can call no function
   of the app, read no other file (a style sheet or a picture beside it, too), and send nothing out, so what a page
   loads from the web is missing; 다른 앱으로 열기 shows it whole. WebGL and WebAssembly do not run in it. A pressed web
-  link is not followed: the viewer shows its address. On a macOS where WebKit's early
-  name lookups cannot be turned off, the script does not run. `DocumentIsolationTests` tries
-  each known way out.
+  link is not followed: the viewer shows its address. On a macOS where WebKit's early name lookups and connections
+  cannot be turned off, the script does not run. `DocumentIsolationTests` tries each known way out.
   A drawing is drawn from the file by Excalidraw's own code, built into the app, without the network; a file that is
   no drawing, or an empty one, says so.
   Task boards open as tabs of one window, titled by team, whatever the system's tab preference; opening a team

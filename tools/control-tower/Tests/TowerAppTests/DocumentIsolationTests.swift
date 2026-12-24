@@ -6,7 +6,7 @@ import TowerTestSupport
 import WebKit
 @testable import TowerApp
 
-@MainActor private var scriptsRun: Bool { stopNameLookups(WKPreferences()) }
+@MainActor private var scriptsRun: Bool { stopResourceHints(WKPreferences()) }
 
 private final class Outside: @unchecked Sendable {
     private let queue = DispatchQueue(label: "outside")
@@ -43,10 +43,12 @@ private final class Outside: @unchecked Sendable {
     }
 
     private func takeRequest(_ c: NWConnection) {
+        // at once: a preconnect sends no request, and macOS closes it only after 30 s
+        seen.insert("tcp")
         c.start(queue: queue)
         c.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, _, _ in
             let line = data.map { String(decoding: $0, as: UTF8.self) }?.split(separator: "\r\n").first?.split(separator: " ")
-            self?.seen.insert(line.flatMap { $0.count > 1 ? String($0[1].dropFirst()) : nil } ?? "tcp")
+            if let line, line.last?.hasPrefix("HTTP/") == true { self?.seen.insert(String(line[1].dropFirst())) }
             let answer = "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
             c.send(content: Data(answer.utf8), completion: .contentProcessed { _ in c.cancel() })
         }
@@ -141,6 +143,55 @@ private func escapingPage(_ ports: (tcp: Int, udp: Int)) -> String {
     _ = (window, plainWindow)
 }
 
+private func svg(preconnecting port: Int) -> String {
+    let link = #"<h:link rel="preconnect" href="http://127.0.0.1:\#(port)/"/>"#
+    return """
+    <svg xmlns="http://www.w3.org/2000/svg" xmlns:h="http://www.w3.org/1999/xhtml" width="80" height="80">\(link)
+    <foreignObject width="80" height="80"><h:div>\(link)x</h:div></foreignObject><rect width="9" height="9"/></svg>
+    """
+}
+
+private func drawing(preconnecting port: Int) -> String {
+    let image = Data(svg(preconnecting: port).utf8).base64EncodedString()
+    return """
+    {"type":"excalidraw","version":2,"appState":{},"elements":[
+     {"id":"a","type":"image","fileId":"f","status":"saved","x":0,"y":0,"width":80,"height":80,"scale":[1,1],"seed":1},
+     {"id":"b","type":"embeddable","x":0,"y":100,"width":200,"height":100,"link":"http://127.0.0.1:\(port)/","seed":2}],
+     "files":{"f":{"id":"f","mimeType":"image/svg+xml","dataURL":"data:image/svg+xml;base64,\(image)","created":1}}}
+    """
+}
+
+@MainActor @Test(.timeLimit(.minutes(testPatienceMinutes))) func aDocumentsLinksConnectToNothing() async throws {
+    let written: (Int) -> String = { "<!doctype html><link rel=\"preconnect\" href=\"http://127.0.0.1:\($0)/\"><p>x" }
+    let secure: (Int) -> String = { "<!doctype html><link rel=\"preconnect\" href=\"https://localhost:\($0)/\"><p>x" }
+    let made: (Int) -> String = {
+        "<!doctype html><p>x<script>document.head.append(Object.assign(document.createElement('link'), { rel: 'preconnect', href: 'http://127.0.0.1:\($0)/' }))</script>"
+    }
+    var documents: [(name: String, shown: (Int) -> WebDocument, plain: (type: String, text: (Int) -> String))] = [
+        ("written", { .html(Data(written($0).utf8)) }, ("text/html", written)),
+        ("written, https", { .html(Data(secure($0).utf8)) }, ("text/html", secure)),
+        ("made by a script", { .html(Data(made($0).utf8)) }, ("text/html", made)),
+        ("in an SVG", { .image(Data(svg(preconnecting: $0).utf8), type: "image/svg+xml") }, ("image/svg+xml", svg)),
+    ]
+    if let builtPages { documents.append(("in a drawing", { .drawing(drawing(preconnecting: $0), pages: builtPages) }, ("image/svg+xml", svg))) }
+
+    for document in documents {
+        let closed = try Outside(), open = try Outside()
+        defer { closed.stop(); open.stop() }
+        let page = DocumentWebPage(document.shown(try await closed.ports().tcp))
+        let window = inAWindow(page)
+        #expect(await eventually { page.state == .shown }, "\(document.name)")
+
+        let plain = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let plainWindow = inAWindow(plain)
+        plain.load(Data(document.plain.text(try await open.ports().tcp).utf8), mimeType: document.plain.type, characterEncodingName: "utf-8",
+                   baseURL: URL(string: "http://localhost/")!)
+        #expect(await eventually { !open.reached.isEmpty }, "\(document.name): a plain web view connects")
+        #expect(closed.reached.isEmpty, "\(document.name): the viewer connected")
+        _ = (window, plainWindow)
+    }
+}
+
 private func readingPage(_ addresses: [String]) throws -> String {
     let list = String(decoding: try JSONEncoder().encode(addresses), as: UTF8.self)
     return """
@@ -207,8 +258,11 @@ private func readingPage(_ addresses: [String]) throws -> String {
     _ = (window, plainWindow)
 }
 
-/// Python listens: a socket of the test process joins the group and gets none of the packets (macOS 26).
+/// Python listens: a socket of the test process joins the group and gets none of the packets (macOS 26). Which
+/// interface and IP version macOS asks on depends on the network: on an IPv6-only Wi-Fi, IPv6 alone, and with a VPN on,
+/// the default interface is the VPN's.
 private final class NameLookups {
+    private let own = "ct-own-\(UUID().uuidString.prefix(8).lowercased())"
     private let python = Process()
     private let packets = FileManager.default.temporaryDirectory.appending(path: "tower-lookups-\(UUID().uuidString)")
 
@@ -216,15 +270,28 @@ private final class NameLookups {
         try Data().write(to: packets)
         python.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         python.arguments = ["python3", "-c", """
-            import os, signal, socket, sys
+            import os, select, signal, socket, struct, sys, threading
             signal.alarm(int(sys.argv[1]))
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
-            s.bind(("", 5353))
-            s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton("224.0.0.251") + bytes(4))
-            os.write(1, b"listening")
-            while True: os.write(1, s.recv(9000))
-            """, "\(testPatienceMinutes * 60)"]
+            listening = {}
+            for index, name in socket.if_nameindex():
+                for family, here, level, join, group in (
+                    (socket.AF_INET, "", socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP, socket.inet_aton("224.0.0.251") + bytes(4) + struct.pack("i", index)),
+                    (socket.AF_INET6, "::", socket.IPPROTO_IPV6, socket.IPV6_JOIN_GROUP, socket.inet_pton(socket.AF_INET6, "ff02::fb") + struct.pack("I", index)),
+                ):
+                    s = socket.socket(family, socket.SOCK_DGRAM)
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+                    s.bind((here, 5353))
+                    try: s.setsockopt(level, join, group)
+                    except OSError: continue
+                    listening[s] = name + (" IPv6" if family == socket.AF_INET6 else " IPv4")
+            os.write(1, ("listening on " + ", ".join(listening.values()) + ".").encode())
+            def ask():
+                try: socket.getaddrinfo(sys.argv[2] + ".local", 80)
+                except OSError: pass
+            threading.Thread(target=ask, daemon=True).start()
+            while True:
+                for s in select.select(list(listening), [], [])[0]: os.write(1, s.recv(9000))
+            """, "\(testPatienceMinutes * 60)", own]
         python.standardOutput = try FileHandle(forWritingTo: packets)
         try python.run()
     }
@@ -235,6 +302,12 @@ private final class NameLookups {
     }
 
     func heard(_ name: String) -> Bool { (try? Data(contentsOf: packets))?.range(of: Data(name.utf8)) != nil }
+
+    var whyNotHeard: String {
+        if heard(own) { return "a name this Mac asked for itself was heard: the web view asked for none" }
+        let joined = String(decoding: (try? Data(contentsOf: packets)) ?? Data(), as: UTF8.self).prefix { $0 != "." }
+        return "no .local name is heard on this Mac, not even its own (\(joined)): a firewall, a VPN or the network keeps multicast away. This says nothing of the viewer"
+    }
 }
 
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["CI"] == nil, "a CI machine may have no multicast"),
@@ -257,7 +330,8 @@ func aDocumentsLinksLookUpNoName() async throws {
     let plain = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
     let plainWindow = inAWindow(plain)
     plain.loadHTMLString(asking("plain"), baseURL: URL(string: "http://localhost/")!)
-    #expect(await eventually { lookups.heard("ct-plain-\(id)-written") && lookups.heard("ct-plain-\(id)-made") }, "a plain web view looks them up")
+    #expect(await eventually { lookups.heard("ct-plain-\(id)-written") && lookups.heard("ct-plain-\(id)-made") },
+            "a plain web view looks them up: \(lookups.whyNotHeard)")
     #expect(!lookups.heard("ct-viewer-\(id)"))
     _ = (window, plainWindow)
 }

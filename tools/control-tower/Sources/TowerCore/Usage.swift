@@ -377,18 +377,20 @@ public final class UsageLedger: Sendable {
         let pending = usageFiles(projects).filter { $0.size != known[$0.path]?.offset ?? 0 }
         state.withLock { $0.progress = UsageProgress(filesTotal: pending.count, filesRead: 0) }
         for file in pending {
-            let from = known[file.path].map { $0.offset <= file.size ? $0.offset : 0 } ?? 0
-            guard let chunk = Self.read(file.path, from: from) else {
-                state.withLock { s in
-                    s.progress.filesRead += 1
-                    s.progress.filesUnreadable += 1
+            autoreleasepool {
+                let from = known[file.path].map { $0.offset <= file.size ? $0.offset : 0 } ?? 0
+                guard let chunk = Self.read(file.path, from: from) else {
+                    state.withLock { s in
+                        s.progress.filesRead += 1
+                        s.progress.filesUnreadable += 1
+                    }
+                    return
                 }
-                continue
-            }
-            let project = chunk.cwd.map(project(cwd:))
-            state.withLock { s in
-                apply(chunk, of: file, from: from, project: project, to: &s)
-                s.progress.filesRead += 1
+                let project = chunk.cwd.map(project(cwd:))
+                state.withLock { s in
+                    apply(chunk, of: file, from: from, project: project, to: &s)
+                    s.progress.filesRead += 1
+                }
             }
         }
         let (days, stored) = state.withLock { s in

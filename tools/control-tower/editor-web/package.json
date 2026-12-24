@@ -7,7 +7,8 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "vite build && node scripts/licenses.mjs"
+    "build": "vite build && node scripts/licenses.mjs",
+    "test": "node --experimental-strip-types --test test/files.test.ts"
   },
   "dependencies": {
     "@codingame/monaco-vscode-api": "37.6.1",

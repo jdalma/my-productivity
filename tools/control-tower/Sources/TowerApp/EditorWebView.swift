@@ -153,6 +153,11 @@ final class EditorPageView: WKWebView {
         return (real, hash, readOnly)
     }
 
+    func show(buffer path: String) async {
+        shown = .file(path: path, line: nil)
+        await send(.showBuffer(path: path))
+    }
+
     /// Shows a file Swift read outside `EditorFiles` (`targetOpen`): read-only, never saved, a document of its own in
     /// the page (R34a L3).
     func show(_ command: EditorCommand) async {
@@ -234,9 +239,9 @@ final class EditorPageView: WKWebView {
         case .saveKey: onSaveKey?()
         case .log(let text): Self.log.error("editor page: \(text, privacy: .public)")
         case .lspSend(let channel, let message):
-            // answered here, not in a Task: the client's messages reach the server in the order it sent them
-            let sent = channels[channel].map { servers.send($0, message) } ?? false
-            replyHandler(Self.object(sent ? .ok : .refused(.noChannel)), nil)
+            // handed over here, not in a Task: the client's messages reach the server in the order it sent them
+            guard let key = channels[channel] else { return replyHandler(Self.object(.refused(.noChannel)), nil) }
+            servers.send(key, message) { sent in replyHandler(Self.object(sent ? .ok : .refused(.noChannel)), nil) }
             return
         case .lspStart(let languageId, let path):
             Task { replyHandler(Self.object(await startLanguageServer(languageId, path)), nil) }

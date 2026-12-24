@@ -276,7 +276,7 @@ final class HistoryCache: Sendable {
             if let e = known[f.path], e.mtime == f.mtime, e.size == f.size {
                 next[f.path] = e
             } else {
-                next[f.path] = Entry(mtime: f.mtime, size: f.size, facts: parse(f))
+                next[f.path] = Entry(mtime: f.mtime, size: f.size, facts: autoreleasepool { parse(f) })
             }
         }
         let result = next

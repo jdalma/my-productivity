@@ -138,7 +138,8 @@ private func opened(dirty: Bool = false) -> EditorBuffers {
     #expect(b.diskChanged(a, hash: nil) == nil, "said once")
     #expect(b.choose(.overwrite, a) == nil, "nothing brings a deleted file back")
     // written again by a worker: other bytes under the edit
-    #expect(b.diskChanged(a, hash: "h2") == nil && b.banner == .changed(path: a))
+    #expect(b.diskChanged(a, hash: "h2") == .returned(path: a) && b.banner == .changed(path: a))
+    #expect(b.diskChanged(a, hash: "h3") == nil && b.banner == .changed(path: a))
 
     // deleted, then there again with the bytes the edit started from (a checkout and back): the page is told, to
     // unlock the file, keeps the edit, and that is no change of the disk
@@ -153,6 +154,16 @@ private func opened(dirty: Bool = false) -> EditorBuffers {
     #expect(clean.banner == .deleted(path: a, dirty: false))
     #expect(clean.diskChanged(a, hash: "h1") == .reload(path: a, force: false), "the same bytes again: the page unlocks through a reload")
     #expect(clean.banner == nil)
+}
+
+@Test func aBufferShowsAgainAsItIs() {
+    var b = opened(dirty: true)
+    b.open("/w/b", hash: "h", readOnly: true)
+    _ = b.diskChanged(a, hash: nil)
+    b.show(a)
+    #expect(b.banner == .deleted(path: a, dirty: true) && b.unsaved == [a])
+    b.show("/w/never")
+    #expect(b.shown == a && b.tabs == [a, "/w/b"])
 }
 
 // MARK: - A file renamed or trashed from the tree (G4 I9)
@@ -178,6 +189,20 @@ private func opened(dirty: Bool = false) -> EditorBuffers {
     #expect(moved.map(\.to) == ["/w/lib/a.swift", "/w/lib/deep/b.swift"])
     #expect(b.tabs == ["/w/lib/a.swift", "/w/lib/deep/b.swift", "/w/src2/c.swift", "/w/srcfile"])
     #expect(b.shown == "/w/srcfile")
+}
+
+@Test func aFileRenamedOntoADeletedOpenOneTakesItsTab() {
+    var b = EditorBuffers()
+    b.open("/w/b", hash: "hb", readOnly: true)
+    b.open("/w/a", hash: "ha", readOnly: false)
+    b.open("/w/c", hash: "hc", readOnly: true)
+    _ = b.setDirty("/w/a", true)
+    _ = b.diskChanged("/w/b", hash: nil)
+    b.show("/w/b")
+    #expect(b.renamed(from: "/w/a", to: "/w/b").map(\.to) == ["/w/b"])
+    #expect(b.tabs == ["/w/b", "/w/c"] && b.shown == "/w/b")
+    #expect(b.unsaved == ["/w/b"] && b.banner == nil)
+    #expect(b.files["/w/b"]?.base == "ha" && b.files["/w/b"]?.readOnly == false)
 }
 
 @Test func theOpenFilesUnderATrashedPathAreFoundAndMarkedDeleted() {

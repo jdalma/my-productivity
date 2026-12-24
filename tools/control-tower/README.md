@@ -334,7 +334,7 @@ Prints `my turn N` while N > 0. Prints nothing and exits 0 when N is 0 or `.buil
 | `sysctl` / libproc | processes, Codex processes and their open rollout files |
 | `tmux list-panes` / `list-clients` / `capture-pane` | worker liveness, pane titles, attached sessions, permission prompts |
 | transcript tails (last 200 KB) | last user / assistant message |
-| a session's worktree (its `cwd`'s git repository): `git ls-files`, the files the user opens in the board's editor, FSEvents on the folder | the editor and its folder tree. Files open locked; the app writes only a file the user unlocked, when they save it, and only over the bytes the edit started from. When the disk changed under an edit that is not saved, nothing is written or merged by itself: a banner asks (비교, 디스크로 다시 읽기, 덮어쓰기, 내 편집 유지), and only 덮어쓰기 writes. It never creates a file, nor writes one that was deleted |
+| a session's worktree (its `cwd`'s git repository): `git ls-files`, the files the user opens in the board's editor, FSEvents on the folder | the editor and its folder tree. Files open locked; the app writes only a file the user unlocked, when they save it, and only over the bytes the edit started from. When the disk changed under an edit that is not saved, nothing is written or merged by itself: a banner asks (비교, 디스크로 다시 읽기, 덮어쓰기, 내 편집 유지), and only 덮어쓰기 writes. It never creates a file, nor writes one that was deleted: such a file's text stays in its tab, and its banner copies it (내용 복사) |
 | `~/.claude/projects/*/<id>.jsonl` (`CLAUDE_CONFIG_DIR`), `~/.codex/sessions/**/rollout-*.jsonl` and `session_index.jsonl` (`CODEX_HOME`), first and last 256 KB each | session history: title, workspace, branch, last prompt; only `entrypoint: cli` Claude sessions and Codex TUI / CLI / Desktop sessions |
 
 `MY_TEAM_STATE_ROOT_BASE` overrides `~/.my-team/sessions`, as it does for my-team. Requires `tmux`.
@@ -353,11 +353,13 @@ building it with `scripts/bundle-app.sh` needs node for the editor page (Menu ba
 ```bash
 swift test
 CT_GCD_BLOCKING_TESTS=1 swift test --filter EveryGCDWorker
+(cd editor-web && npm ci && npm test)
 ```
 
 The second run is the tests that block every GCD worker for up to 20 s (`blockEveryGCDWorker`): they check that a
 timeout fires on a thread of its own (T130, T223). `swift test` skips them, since beside them any test waiting on
-work off the main actor waited those 20 s as well. CI runs both.
+work off the main actor waited those 20 s as well. The third is the editor page's file commands, run in node on
+stand-ins for Monaco: no page is built or opened. CI runs all three.
 
 `CT_DASHBOARD_SHOTS=<folder> swift test --filter Dashboard` draws the dashboard in every combination of brightness,
 width and scale, and the bar hover in every size, and writes each as a PNG in that folder to look at. A plain

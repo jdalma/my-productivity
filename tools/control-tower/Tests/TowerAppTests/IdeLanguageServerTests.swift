@@ -115,5 +115,8 @@ import TowerTestSupport
     try await Task.sleep(for: .seconds(1))
     #expect(host.isRunning(key), "the new server still runs")
     #expect(exits == 0, "a stop is no end by itself")
-    #expect(host.send(key, #"{"jsonrpc":"2.0","method":"x"}"#))
+    var taken: Bool?
+    host.send(key, #"{"jsonrpc":"2.0","method":"x"}"#) { taken = $0 }
+    try await until { taken != nil }
+    #expect(taken == true)
 }

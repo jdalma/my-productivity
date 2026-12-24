@@ -48,8 +48,9 @@ enum WebDocumentState: Equatable {
 }
 
 /// An HTML document's script runs, since a mock or a chart is often drawn by one, and it may be anyone's.
-/// What a Content-Security-Policy does not cover is taken away: WebRTC by Lockdown Mode, name lookups by
-/// `stopNameLookups`, anything left by a proxy that leads nowhere.
+/// What a Content-Security-Policy does not cover is taken away: WebRTC by Lockdown Mode, early lookups and connections
+/// by `stopResourceHints`, anything left by a proxy that leads nowhere. macOS takes no proxy to this Mac itself
+/// (127.0.0.1, ::1, localhost).
 @MainActor final class DocumentWebPage: WKWebView, WKNavigationDelegate, ZoomingDocument {
     nonisolated static let scheme = "ctdoc"
 
@@ -70,8 +71,8 @@ enum WebDocumentState: Equatable {
         config.websiteDataStore.proxyConfigurations = [Self.nowhere]
         if case .html = document {
             config.defaultWebpagePreferences.isLockdownModeEnabled = true
-            // a script could spell what it knows in the names it looks up: without the switch, no script
-            config.defaultWebpagePreferences.allowsContentJavaScript = stopNameLookups(config.preferences)
+            // a script could spell what it knows in the names it looks up: without the switches, no script
+            config.defaultWebpagePreferences.allowsContentJavaScript = stopResourceHints(config.preferences)
         }
         config.setURLSchemeHandler(pages, forURLScheme: Self.scheme)
         super.init(frame: .zero, configuration: config)
@@ -166,15 +167,16 @@ enum WebDocumentState: Equatable {
     }
 }
 
-/// Turns off WebKit's early lookup of the names in `<link rel="dns-prefetch">`, which neither a policy nor the proxy
-/// stops. It has no public switch; false when this macOS has none at all.
-func stopNameLookups(_ preferences: WKPreferences) -> Bool {
+/// No policy covers `<link rel="dns-prefetch">` and `<link rel="preconnect">`, and they have no public switch.
+/// False when this macOS lacks the switch of either.
+func stopResourceHints(_ preferences: WKPreferences) -> Bool {
     let features = NSSelectorFromString("_features"), set = NSSelectorFromString("_setEnabled:forFeature:")
     guard WKPreferences.responds(to: features), preferences.responds(to: set),
-          let all = WKPreferences.perform(features)?.takeUnretainedValue() as? [NSObject],
-          let lookups = all.first(where: { $0.responds(to: NSSelectorFromString("key")) && $0.value(forKey: "key") as? String == "LinkDNSPrefetchEnabled" })
-    else { return false }
+          let all = WKPreferences.perform(features)?.takeUnretainedValue() as? [NSObject] else { return false }
     typealias SetEnabled = @convention(c) (WKPreferences, Selector, Bool, NSObject) -> Void
-    unsafeBitCast(preferences.method(for: set), to: SetEnabled.self)(preferences, set, false, lookups)
-    return true
+    let setEnabled = unsafeBitCast(preferences.method(for: set), to: SetEnabled.self)
+    let keys = ["LinkDNSPrefetchEnabled", "LinkPreconnect"]
+    let hints = all.filter { $0.responds(to: NSSelectorFromString("key")) && keys.contains($0.value(forKey: "key") as? String ?? "") }
+    for hint in hints { setEnabled(preferences, set, false, hint) }
+    return hints.count == keys.count
 }

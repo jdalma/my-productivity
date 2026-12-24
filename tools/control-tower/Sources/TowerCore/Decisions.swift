@@ -159,6 +159,10 @@ func decisionAnswerOutcome(_ r: CommandResult?) -> DecisionAnswerOutcome {
         return .failed("my-team이 \(r.status)로 끝났습니다" + (said.isEmpty ? "" : ": \(said)"))
     }
     if a.ok { return .recorded(warning: a.warning) }
+    // board-answer gives this code only when the decision is closed or its task no longer waits
+    if a.code == "invalid-transition" {
+        return .failed("이미 답이 기록됐거나 철회한 결정입니다. 이번에 보낸 답은 기록되지 않았습니다.")
+    }
     if a.message?.contains("'user' is not in team") == true {
         return .failed("설치된 my-team이 앱에서 보낸 답을 받지 않습니다. my-team을 새로 설치하거나, 답을 pm에게 알려 주세요.")
     }

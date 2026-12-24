@@ -218,7 +218,11 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   window in front they go to the sidebar's Nth team or single terminal.
   A decision's line shows its number (`D#6`) where a task line shows its id, then the question; its tooltip and
   VoiceOver begin with `D#6, ` and the question. A decision's detail has its brief, the answer, and its tasks; a task's detail has its decisions. A waiting decision
-  is your turn too: it is in the menu bar count and the dropdown, and a new one sends a notification that opens it.
+  is answered in its own detail, which `답하기` under it in a task's detail opens. The choice and the words stay while
+  you look at another task or close the window, until my-team has recorded the answer or the app quits. When my-team
+  does not confirm an answer, the reason shows beside 보내기 and, wherever you are by then, on the board window or in a
+  notification, and the board is read again; for a decision answered meanwhile it says yours was not recorded. A
+  waiting decision is your turn too: it is in the menu bar count and the dropdown, and a new one sends a notification that opens it.
   A task's detail reads as a document: where it is (`shop 작업판 › 진행 중 › T5`), the title, a decision that waits
   for you on a pink ground, then its properties in two columns (state and whose move it is, assignee, reviewer, the
   to-do bar, its decisions, findings, the tasks around it). Under them, the goal, the to-do list as check boxes, the

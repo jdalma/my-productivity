@@ -346,7 +346,7 @@ private struct TaskDetailBody: View {
                                 DetailLocation(parts: ["\(team) 작업판", TaskPanelStyle.of(panel(of: t)).label, t.id])
                                 TaskDetailHead(task: t, team: team)
                             }
-                        case .decisions: TaskDecisionsView(decisions: decisions, now: now, team: team, tasks: Array(boardTasks.values))
+                        case .decisions: TaskDecisionsView(decisions: decisions, now: now, team: team, tasks: Array(boardTasks.values), pick: pick)
                         case .properties: properties(t, detail)
                         case .goal: goal()
                         case .todo: if let d = detail { todo(items: outline?.items ?? [], progress: d.progress) }

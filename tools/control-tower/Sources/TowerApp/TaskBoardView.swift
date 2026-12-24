@@ -704,9 +704,7 @@ struct TaskBoardView: View {
         if let page = shownPage {
             DocumentPageView(title: page.title, path: page.path, folder: page.folder) { shownPage = nil }
         } else if let decision {
-            // its own view for each decision: a choice and words made for one never go with another's answer (R161 S2)
             DecisionDetailView(decision: decision, tasks: s.tasks, team: team, now: now, pick: pick)
-                .id(decision.id)
         } else if let line {
             let shownFamily = family?.ref == TaskRef(team: team, task: line.task.id) ? family : nil
             // the board window has an editor for a worker in a tmux pane: links open there, else they stay text (D#17)

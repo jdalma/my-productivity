@@ -344,6 +344,8 @@ func readTaskBoard(team: String, bin: String, run: TaskBoardRunner) -> TaskBoard
     }
 }
 
+public func readTaskBoard(team: String) -> TaskBoardRead { readTaskBoard(team: team, bin: myTeamBin, run: liveTaskBoardRunner) }
+
 /// One read per team that keeps a task board; with none, my-team is never run.
 func readTaskBoards(_ board: Board, bin: String, run: TaskBoardRunner) -> [String: TaskBoardRead] {
     var out: [String: TaskBoardRead] = [:]

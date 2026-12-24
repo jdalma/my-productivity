@@ -683,6 +683,16 @@ private func unlock(_ path: String, _ mode: Int = 0o644) { try? FileManager.defa
     #expect(usageCost(tokens, model: "claude-haiku-4-5-20251001") == usageCost(tokens, model: "claude-haiku-4-5"), "a dated id is its model")
 }
 
+@Test func opus56AndSonnet56ArePricedInEachTokenKind() {
+    // a different amount of each kind, so that two rates in each other's place change the sum
+    let tokens = UsageTokens(output: 1_000_000, cacheRead: 20_000_000, cacheCreation: 7_000_000, input: 5_000_000, cacheCreation1h: 4_000_000)
+    // 5 × input + 3 × 5m write + 4 × 1h write + 20 × read + 1 × output
+    for (model, dollars) in [("claude-opus-5-6", 20.0 + 15 + 32 + 4 + 20), ("claude-sonnet-5-6", 10.0 + 7.5 + 16 + 2 + 10)] {
+        let cost = usageCost(tokens, model: model)
+        #expect(cost.map { abs($0 - dollars) < 1e-9 } == true, "\(model): \(String(describing: cost))")
+    }
+}
+
 @Test func aModelWithoutAPriceHasNoCostAndIsNamed() {
     let tokens = UsageTokens(output: 1_000_000)
     #expect(usageCost(tokens, model: "model-a") == nil)

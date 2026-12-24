@@ -45,7 +45,7 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   rest) and 새는 곳 (cache written again after a pause longer than the cache was kept, 5 minutes or an hour, and
   sessions compacted 3 times or more). A sentence is only shown when its sample is large enough, and names what it
   compares with. 사용량 and each model line of 어디에 also show an estimated cost in USD at the API prices in
-  `UsageCost.swift` (copied from Anthropic's pricing page on 2026-12-20), which is not what a subscription bills. A
+  `UsageCost.swift` (copied from Anthropic's pricing page on 2026-12-24), which is not what a subscription bills. A
   model without a price there shows 단가 없음: Claude Haiku 5.5 is one, as its price depends on each request's prompt
   length and the app keeps hourly sums. Fast mode, US-only inference and batch discounts are not counted, and a day
   stored before the app kept the 1-hour cache share prices every cache write at the 5-minute rate. Click a sentence to scroll to its group; double-click a project to search the sidebar for it, a

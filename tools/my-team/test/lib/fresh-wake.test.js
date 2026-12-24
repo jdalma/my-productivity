@@ -5,11 +5,12 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { IDLE_LIMIT_MS, decideWake, lockPane, paneInputSinceLand, readPaneSession, readTranscript, wakeRecipient, wakeTarget } from '../../src/lib/fresh-wake.js';
+import { tmuxExec } from '../../src/lib/tmux-utils.js';
 
 function withDir(fn) {
     const dir = mkdtempSync(join(tmpdir(), 'my-team-fresh-wake-'));
@@ -29,7 +30,7 @@ test('readPaneSession finds the session of the pane and ignores other panes', ()
     withDir((dir) => {
         writeFileSync(join(dir, '1.json'), sessionFile({ tmux: 'my-team-t:@3.%1' }));
         writeFileSync(join(dir, '2.json'), sessionFile({ sessionId: 's-12' }));
-        assert.deepEqual(readPaneSession('%12', dir), { sessionId: 's-12', cwd: '/w/repo', status: 'idle', statusUpdatedAt: 1_000 });
+        assert.deepEqual(readPaneSession('%12', dir), { pid: 1, sessionId: 's-12', cwd: '/w/repo', status: 'idle', statusUpdatedAt: 1_000, parked: false });
         assert.equal(readPaneSession('%2', dir), null);
     });
 });
@@ -57,6 +58,31 @@ test('readPaneSession ignores the file of a process that is gone', () => {
         writeFileSync(join(dir, '1.json'), sessionFile({ pid: 2 ** 22 + 7, sessionId: 'dead', updatedAt: 9 }));
         writeFileSync(join(dir, '2.json'), sessionFile({ pid: process.pid, sessionId: 'live', updatedAt: 1 }));
         assert.equal(readPaneSession('%12', dir).sessionId, 'live');
+    });
+});
+
+test('readPaneSession finds a session with no tmux field by its parent, the pane\'s own process', (t) => {
+    const name = `fw-${process.pid}`;
+    const dir = mkdtempSync(join(tmpdir(), 'my-team-fresh-wake-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const pidFile = join(dir, 'pid');
+    tmuxExec(['new-session', '-d', '-s', name, `sleep 60 & echo $! > '${pidFile}.part'; mv '${pidFile}.part' '${pidFile}'; wait`], { stdio: 'pipe' });
+    t.after(() => { try { tmuxExec(['kill-session', '-t', name], { stdio: 'pipe' }); } catch { /* gone */ } });
+    const pane = tmuxExec(['display-message', '-p', '-t', name, '#{pane_id}'], { stdio: 'pipe' }).trim();
+    for (const until = Date.now() + 20_000; !existsSync(pidFile) && Date.now() < until;) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    const pid = Number(readFileSync(pidFile, 'utf-8'));
+
+    writeFileSync(join(dir, 'other.json'), sessionFile({ pid: process.pid, sessionId: 'elsewhere', tmux: undefined, updatedAt: 9 }));
+    assert.equal(readPaneSession(pane, dir), null, 'a session of another parent is not the pane\'s');
+    writeFileSync(join(dir, 'worker.json'), sessionFile({ pid, sessionId: 'worker', tmux: undefined }));
+    assert.equal(readPaneSession(pane, dir).sessionId, 'worker');
+});
+
+test('readPaneSession, given the pid it found before, reads that process\'s file only', () => {
+    withDir((dir) => {
+        writeFileSync(join(dir, '1.json'), sessionFile({ sessionId: 'same process', updatedAt: 1 }));
+        writeFileSync(join(dir, '2.json'), sessionFile({ pid: process.pid, sessionId: 'newer', updatedAt: 2 }));
+        assert.equal(readPaneSession('%12', dir, 1).sessionId, 'same process');
     });
 });
 
@@ -111,6 +137,12 @@ test('paneInputSinceLand: the first line, triggers, harness lines, sidechains an
     assert.equal(paneInputSinceLand(notTyped.join('\n')), false);
 });
 
+test('paneInputSinceLand: a compaction summary is not typing, and a line typed after one that opens the file still counts', () => {
+    const summary = user('This session is being continued from a previous conversation', { isCompactSummary: true });
+    assert.equal(paneInputSinceLand([BOOT, tool, summary, tool].join('\n')), false);
+    assert.equal(paneInputSinceLand([summary, user('push는 하지 마')].join('\n')), true);
+});
+
 test('decideWake: only a role-worker that is not long_lived and idle past the limit is a candidate', () => {
     const now = 10 * IDLE_LIMIT_MS;
     const idle = (ms) => ({ sessionId: 's', cwd: '/w', status: 'idle', statusUpdatedAt: now - ms });
@@ -124,6 +156,17 @@ test('decideWake: only a role-worker that is not long_lived and idle past the li
     assert.deepEqual(decideWake(worker, { ...idle(2 * IDLE_LIMIT_MS), status: 'busy' }, now), { result: 'trigger' });
     assert.deepEqual(decideWake(worker, idle(IDLE_LIMIT_MS - 60_000), now), { result: 'trigger' });
     assert.deepEqual(decideWake(worker, idle(IDLE_LIMIT_MS + 60_000), now), { result: 'idle' });
+});
+
+test('a worker whose conversation was moved to the background is never woken in a new one: its pane reads idle while it works', async () => {
+    withDir((dir) => {
+        writeFileSync(join(dir, '1.json'), sessionFile({ parkedJobId: 'job-1' }));
+        const wake = decideWake(WORKER, readPaneSession('%12', dir), 10 * IDLE_LIMIT_MS);
+        assert.deepEqual(wake, { result: 'skipped', reason: 'its conversation was moved to the background' });
+    });
+    const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS), { ...idleSince(2 * IDLE_LIMIT_MS), parked: true }] });
+    await wakeRecipient('new-message:pm', WORKER, f.deps);
+    assert.deepEqual(f.typed, ['new-message:pm'], 'moved just before /clear');
 });
 
 // ── wakeRecipient: what is typed into the pane, with the pane, files and clock faked ──
@@ -167,6 +210,7 @@ test('wakeRecipient: idle past the limit with no typing since the land → /clea
 
 test('wakeRecipient: a recipient that is not a candidate gets the plain trigger and no wake', async () => {
     const f = fake({ sessions: [idleSince(2 * IDLE_LIMIT_MS)] });
+    f.deps.readSession = () => assert.fail('its session is not looked up');
     assert.deepEqual(await wakeRecipient('new-message:pm', { ...WORKER, long_lived: true }, f.deps), { sent: true });
     assert.deepEqual(f.typed, ['new-message:pm']);
 });

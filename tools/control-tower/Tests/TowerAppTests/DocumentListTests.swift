@@ -135,14 +135,13 @@ private let emptyBoard = TaskBoardStatus(tasks: [], workers: [], openFindings: [
     let left = OSAllocatedUnfairLock(initialState: 4)
     let model = DocumentListModel(sources: DocumentSources(
         folderPath: { _ in nil }, index: { _, _ in index([]) }, folder: { _, _ in .listed([]) },
-        outputs: { _, board in TeamOutputs(unreadFamilies: board == nil ? 0 : left.withLock { $0 -= 1; return $0 }) }))
+        outputs: { _, board in TeamOutputs(unreadFamilies: board == nil ? 0 : left.withLock { $0 -= 1; return $0 }) }),
+        outputsReadEvery: .seconds(3600))
     let following = Task { await model.follow(team: "example-team", storedEditor: "") }
     defer { following.cancel() }
     #expect(await until { model.outputs != nil })
-    let arrived = ContinuousClock.now
     model.board = emptyBoard
-    #expect(await until { model.outputsHaveBoard && model.outputs?.unreadFamilies == 0 })
-    #expect(ContinuousClock.now - arrived < DocumentListModel.outputsReadEvery)
+    #expect(await until { model.outputsHaveBoard && model.outputs?.unreadFamilies == 0 }, "one pause is longer than the wait")
 }
 
 @MainActor @Test func whatCouldNotBeReadIsSaid() async {

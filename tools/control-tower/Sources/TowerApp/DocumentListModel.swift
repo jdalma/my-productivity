@@ -113,7 +113,6 @@ struct DocumentSources: Sendable {
     static let folderPauseAtLeast = Duration.seconds(10)
     static let folderPausePerReadingTime = 10
     static let unwatchedFolderReadEvery = Duration.seconds(300)
-    static let outputsReadEvery = Duration.seconds(30)
 
     var query = DocumentQuery(words: documentsFilterAtStart)
     var folds = DocumentFolds()
@@ -131,8 +130,11 @@ struct DocumentSources: Sendable {
     @ObservationIgnored private var merges = 0
     @ObservationIgnored private var team = ""
     @ObservationIgnored private let sources: DocumentSources
+    @ObservationIgnored private let outputsReadEvery: Duration
 
-    init(sources: DocumentSources = DocumentSources()) { self.sources = sources }
+    init(sources: DocumentSources = DocumentSources(), outputsReadEvery: Duration = .seconds(30)) {
+        (self.sources, self.outputsReadEvery) = (sources, outputsReadEvery)
+    }
 
     func follow(team: String, storedEditor: String) async {
         if team != self.team {
@@ -177,7 +179,7 @@ struct DocumentSources: Sendable {
             (outputs, outputsHaveBoard) = (read, board != nil)
             await merge()
             let isGettingOn = read.unreadFamilies > 0 && read.unreadFamilies < unread ?? .max
-            let next = ContinuousClock.now + (isGettingOn ? .zero : Self.outputsReadEvery)
+            let next = ContinuousClock.now + (isGettingOn ? .zero : outputsReadEvery)
             while ContinuousClock.now < next, !Task.isCancelled, outputsHaveBoard || self.board == nil { try? await Task.sleep(for: .seconds(1)) }
         }
     }

@@ -16,7 +16,7 @@ import { existsSync } from 'fs';
 import { join, basename, isAbsolute, win32 } from 'path';
 
 import { validateTeamName, sanitizeName } from './team-name.js';
-import { tmuxExec, tmuxExecAsync, tmuxShell, tmuxCmdAsync } from './tmux-utils.js';
+import { tmuxExecAsync } from './tmux-utils.js';
 import { SHIM_DIR } from './tmux-guard.js';
 import { listPanes } from './team-liveness.js';
 
@@ -163,20 +163,6 @@ export function buildWorkerStartCommand(config) {
     ].join(' ');
 }
 
-export function validateTmux(hasTmuxContext = false) {
-    if (hasTmuxContext) return;
-    try {
-        tmuxShell('-V', { stripTmux: true, timeout: 5000, stdio: 'pipe' });
-    } catch {
-        throw new Error(
-            'tmux is not available. Install it:\n' +
-            '  macOS: brew install tmux\n' +
-            '  Ubuntu/Debian: sudo apt-get install tmux\n' +
-            '  Fedora: sudo dnf install tmux'
-        );
-    }
-}
-
 export function sessionName(teamName, workerName) {
     return `${TMUX_SESSION_PREFIX}-${sanitizeName(teamName)}-${sanitizeName(workerName)}`;
 }
@@ -221,10 +207,6 @@ export async function createTeamSession(teamName, workers, options = {}) {
     const inTmux = multiplexerContext === 'tmux' && !options.detached;
     const useDedicatedWindow = Boolean(options.newWindow && inTmux);
 
-    if (!inTmux) {
-        validateTmux();
-    }
-
     const envPaneIdRaw = (process.env.TMUX_PANE ?? '').trim();
     const envPaneId = /^%\d+$/.test(envPaneIdRaw) ? envPaneIdRaw : '';
     let sessionAndWindow = '';
@@ -262,7 +244,7 @@ export async function createTeamSession(teamName, workers, options = {}) {
     }
 
     if (!sessionAndWindow || !leaderPaneId) {
-        const contextResult = await tmuxCmdAsync(['display-message', '-p', '#S:#I #{pane_id}']);
+        const contextResult = await tmuxExecAsync(['display-message', '-p', '#S:#I #{pane_id}']);
         const contextLine = contextResult.stdout.trim();
         const contextMatch = contextLine.match(/^(\S+)\s+(%\d+)$/);
         if (!contextMatch) {
@@ -314,7 +296,7 @@ export async function createTeamSession(teamName, workers, options = {}) {
         if (!w?.cwd) throw new Error(`Worker '${w?.name}' missing cwd`);
         const splitTarget = i === 0 ? leaderPaneId : workerPanes[i - 1].paneId;
         const splitType = i % 2 === 0 ? '-h' : '-v';
-        const splitResult = await tmuxCmdAsync([
+        const splitResult = await tmuxExecAsync([
             'split-window', splitType, '-t', splitTarget,
             '-d', '-P', '-F', '#{pane_id}',
             '-c', w.cwd,                              // ← PER-WORKER CWD (the whole point)
@@ -369,7 +351,7 @@ export async function createTeamSession(teamName, workers, options = {}) {
  */
 export async function addWorkerPane(sessionName, anchorPaneId, worker, _options = {}) {
     if (!worker?.cwd) throw new Error(`Worker '${worker?.name}' missing cwd`);
-    const splitResult = await tmuxCmdAsync([
+    const splitResult = await tmuxExecAsync([
         'split-window', '-h', '-t', anchorPaneId,
         '-d', '-P', '-F', '#{pane_id}',
         '-c', worker.cwd,
@@ -610,7 +592,7 @@ export function messageStillInInputLine(captured, message) {
 
 async function paneInCopyMode(paneId) {
     try {
-        const result = await tmuxCmdAsync(['display-message', '-t', paneId, '-p', '#{pane_in_mode}']);
+        const result = await tmuxExecAsync(['display-message', '-t', paneId, '-p', '#{pane_in_mode}']);
         return result.stdout.trim() === '1';
     } catch {
         return false;
@@ -727,7 +709,7 @@ function isTmuxPaneNotFoundError(error) {
 
 export async function getWorkerLiveness(paneId) {
     try {
-        const result = await tmuxCmdAsync(['display-message', '-t', paneId, '-p', '#{pane_dead}']);
+        const result = await tmuxExecAsync(['display-message', '-t', paneId, '-p', '#{pane_dead}']);
         return result.stdout.trim() === '0' ? 'alive' : 'dead';
     } catch (error) {
         return isTmuxPaneNotFoundError(error) ? 'dead' : 'unknown';
@@ -775,7 +757,7 @@ export async function killTeamSession(sessionName, workerPaneIds, leaderPaneId, 
     if (process.env.MY_TEAM_ALLOW_KILL_CURRENT_SESSION !== '1' && process.env.TMUX) {
         try {
             // from a pane a grouped session (control-tower's ct-<session>) shares, #S is the grouped one
-            const current = await tmuxCmdAsync(['display-message', '-p', '#{session_group}|#S']);
+            const current = await tmuxExecAsync(['display-message', '-p', '#{session_group}|#S']);
             if (current.stdout.trim().split('|').includes(sessionTarget)) return;
         } catch { /* best effort */ }
     }

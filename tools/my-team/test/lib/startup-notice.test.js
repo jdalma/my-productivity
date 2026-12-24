@@ -131,6 +131,19 @@ test('sendStartupNotices types each notice into its pane and nothing into a pane
     assert.deepEqual(lines('b'), [], 'nothing typed where there is nothing to say');
 });
 
+test('sendStartupNotices types into every pane at once: a slow pane holds up no other, and the undelivered keep the team order', { timeout: 10_000 }, async () => {
+    let started = 0;
+    let release;
+    const allStarted = new Promise((r) => { release = r; });
+    const send = async (_session, pane) => {
+        if (++started === 3) release();
+        await allStarted;
+        return pane === '%2';
+    };
+    const workers = ['a', 'b', 'c', 'd'].map((name, i) => ({ name, pane_id: `%${i + 1}`, notice: name === 'd' ? null : 'hi' }));
+    assert.deepEqual(await sendStartupNotices('s', workers, send), ['a', 'c']);
+});
+
 test('(T66a, R2 L2) many changed sections still make one line within the send limit, and it reaches the pane', async (t) => {
     const many = (n, body) => Array.from({ length: n }, (_, i) => `## A rather long section title number ${i} for the overlay\n${body}\n`).join('');
     const line = notice({ previous: `# T\n${many(30, 'old')}`, current: `# T\n${many(30, 'new')}` });

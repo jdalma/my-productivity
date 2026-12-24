@@ -94,6 +94,58 @@ sh "$scan" --since=1.day HEAD > "$work/out" 2>&1; check "(L5) an option that is 
 sh "$scan" HEAD -- a.txt > "$work/out" 2>&1; check "(L5) a pathspec" 2 $?
 sh "$scan" "$mid" --not --remotes=origin > "$work/out" 2>&1; check "(L5) --not --remotes is a range" 0 $?
 
+# what awk and grep can stop at or skip, in every locale the scan may be started in
+printf '%s\n' 'internal\.example\.com' 'example-secret-team' '예시비밀팀' '모의.밀팀' '가상[가-힣]밀팀' '(^|[^a-z])acme([^a-z]|$)' '\bzorg\b' > "$work/korean"
+printf 'subject\n\nbad \377 byte\nabout example-secret-team\n' > "$work/msg"
+printf 'plain \377 bytes\nsee internal.example.com\n\377 internal.example.com \352\nx\377acme y\nzorg\260\372other\n' > bytes.txt
+{ yes 'filler line of text' | head -n 500; printf 'a \000 internal.example.com\nexample-secret-team\n'; } > nul.txt
+printf '예시비밀팀\n모의비밀팀\n가상비밀팀\n\377 모의비밀팀\n모의 비밀 팀\n' > ko.txt
+printf '++ internal.example.com\n++ b/other.txt\nexample-secret-team\n' > plus.txt
+git add -A; git commit -q --cleanup=verbatim -F "$work/msg" 2>/dev/null
+short=$(git rev-parse --short HEAD)
+for l in C C.UTF-8 en_US.UTF-8; do
+    LC_ALL=$l PUBLIC_SCAN_PATTERNS="$work/korean" sh "$scan" "$mid..HEAD" > "$work/out" 2>&1; check "(bytes, $l) refused" 1 $?
+    contains "(bytes, $l) a line after one that is not UTF-8" "$work/out" "bytes.txt:2: see internal.example.com"
+    contains "(bytes, $l) a line that is not UTF-8" "$work/out" "bytes.txt:3: "
+    contains "(bytes, $l) a word such a byte sets apart" "$work/out" "bytes.txt:4: x acme y"
+    contains "(bytes, $l) a word such bytes end" "$work/out" "bytes.txt:5: zorg"
+    contains "(bytes, $l) a message line after one that is not UTF-8" "$work/out" "$short message:4: about example-secret-team"
+    contains "(bytes, $l) a line with a NUL" "$work/out" "nul.txt:501: "
+    contains "(bytes, $l) the line after it" "$work/out" "nul.txt:502: example-secret-team"
+    contains "(bytes, $l) a Korean pattern" "$work/out" "ko.txt:1: 예시비밀팀"
+    contains "(bytes, $l) a Korean pattern with a dot" "$work/out" "ko.txt:2: 모의비밀팀"
+    contains "(bytes, $l) a Korean pattern with a range" "$work/out" "ko.txt:3: 가상비밀팀"
+    contains "(bytes, $l) a Korean pattern in a line that is not UTF-8" "$work/out" "ko.txt:4: "
+    contains "(bytes, $l) a line that starts with '++ '" "$work/out" "plus.txt:1: ++ internal.example.com"
+    contains "(bytes, $l) the file and line after such lines" "$work/out" "plus.txt:3: example-secret-team"
+    contains "(bytes, $l) nothing else" "$work/out" "public-scan: 13 hit(s)"
+done
+git reset -q --hard "$mid"
+printf 'plain \377 bytes\n++ clean\n' > bytes.txt; commit -m bytes
+sh "$scan" "$mid..HEAD" > "$work/out" 2>&1; check "(bytes) with nothing to find they pass" 0 $?
+git reset -q --hard "$mid"
+
+# a git, awk or grep that fails is no pass
+mkdir "$work/bin"
+echo clean > ok.txt; commit -m ok
+broken() {  # broken <name> <program> <words of the call that fails>
+    printf '#!/bin/sh\ncase "$*" in %s) exit 128 ;; esac\nexec "%s" "$@"\n' "$3" "$(command -v "$2")" > "$work/bin/$2"
+    chmod +x "$work/bin/$2"
+    PATH="$work/bin:$PATH" sh "$scan" "$mid..HEAD" > "$work/out" 2>&1; check "(broken) $1" 2 $?
+    rm "$work/bin/$2"
+}
+broken "git cannot give the added lines" git '*diff-tree*-p*'
+broken "git cannot give the paths" git '*--name-status*'
+broken "git cannot give the message" git '*format=%B*'
+broken "git cannot give the people" git '*format=%an*'
+broken "awk stops on the added lines" awk '*@@*'
+broken "awk stops on the paths" awk '*NF*'
+broken "grep fails" grep '*-n*'
+broken "perl fails" perl '*'
+broken "sed cannot split the range" sed '*'
+broken "git cannot give an object's type" git 'cat-file*'
+git reset -q --hard "$mid"
+
 # (g) the hook: a dirty commit is refused and stays off the remote, a clean one goes
 sh "$here/install-pre-push.sh" > "$work/out" 2>&1; check "(g) install" 0 $?
 echo plain > p.txt; commit -m "plain"

@@ -301,6 +301,14 @@ func goalCardMatches(_ n: GoalNode, query: String) -> Bool {
     return q.isEmpty || [n.ref, n.task, n.title].compactMap { $0 }.contains { $0.localizedCaseInsensitiveContains(q) }
 }
 
+/// The first card the search finds in `goals`, given in the order the view lists them: one that is drawn (not in a
+/// folded goal or a cycle) and whose task is on the board.
+func firstFoundCard(_ goals: [GoalOrder], query: String, folds: [String: Bool]) -> GoalNode? {
+    goals.filter { $0.cycle == nil && !goalFolded($0, stored: folds) }
+        .flatMap { $0.waves.flatMap(waveCards) }
+        .first { $0.state != nil && goalCardMatches($0, query: query) }
+}
+
 /// The card the detail's 목표 line goes to: that goal's (by its file, two goals may share a G number) card of the task.
 struct OrderScroll: Equatable {
     var task: String

@@ -404,6 +404,39 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
                         queue: queue)
 }
 
+/// The sidebar with the search applied, and without it.
+struct BoardModels: Equatable {
+    /// What the two lists show: the lines the search leaves.
+    var list: SidebarModel
+    /// The same without the search; the history's filter and page limit still apply.
+    var unsearched: SidebarModel
+    /// The first line of `list`; nil with nothing typed or nothing found.
+    var firstResult: RowID?
+}
+
+func boardModels(board: Board, history: [HistorySession], query: String, filter: HistoryFilter, historyLimit: Int,
+                 home: String, taskBoards: [String: TaskBoardStatus] = [:]) -> BoardModels {
+    func model(_ query: String) -> SidebarModel {
+        sidebarModel(board: board, history: history, query: query, filter: filter, historyLimit: historyLimit, home: home,
+                     taskBoards: taskBoards)
+    }
+    let unsearched = model("")
+    let list = query.isEmpty ? unsearched : model(query)
+    return BoardModels(list: list, unsearched: unsearched, firstResult: firstResult(in: list, query: query))
+}
+
+/// The first line of `model`, the sidebar as `query` leaves it, in the order the sidebar shows them. A team the search
+/// names comes before its workers; one listed only for a worker it holds does not.
+private func firstResult(in model: SidebarModel, query: String) -> RowID? {
+    let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    guard !q.isEmpty else { return nil }
+    if let team = model.teams.first {
+        let named = [team.name, team.group].contains { $0?.lowercased().contains(q) == true }
+        return named ? .team(team.name) : team.rows.first?.id
+    }
+    return model.agents.first?.rows.first?.id ?? model.history.first.map { .history($0.transcriptPath) }
+}
+
 /// The lines ⌘1 to ⌘9 go to, with the names the 이동 menu shows for them. Give it the whole sidebar, not a search's:
 /// a search would renumber the lines.
 func numberedLines(_ model: SidebarModel) -> [(id: RowID, title: String)] {

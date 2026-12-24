@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import TowerCore
 
@@ -682,10 +683,36 @@ private func unlock(_ path: String, _ mode: Int = 0o644) { try? FileManager.defa
     #expect(usageCost(tokens, model: "claude-haiku-4-5-20251001") == usageCost(tokens, model: "claude-haiku-4-5"), "a dated id is its model")
 }
 
+@Test func opus56AndSonnet56ArePricedInEachTokenKind() {
+    // a different amount of each kind, so that two rates in each other's place change the sum
+    let tokens = UsageTokens(output: 1_000_000, cacheRead: 20_000_000, cacheCreation: 7_000_000, input: 5_000_000, cacheCreation1h: 4_000_000)
+    // 5 × input + 3 × 5m write + 4 × 1h write + 20 × read + 1 × output
+    for (model, dollars) in [("claude-opus-5-6", 20.0 + 15 + 32 + 4 + 20), ("claude-sonnet-5-6", 10.0 + 7.5 + 16 + 2 + 10)] {
+        let cost = usageCost(tokens, model: model)
+        #expect(cost.map { abs($0 - dollars) < 1e-9 } == true, "\(model): \(String(describing: cost))")
+    }
+}
+
 @Test func aModelWithoutAPriceHasNoCostAndIsNamed() {
     let tokens = UsageTokens(output: 1_000_000)
     #expect(usageCost(tokens, model: "model-a") == nil)
     #expect(usageCost(tokens, model: "claude-opus-5-5-preview") == nil, "only an 8-digit date is dropped")
     let total = usageCostTotal([UsageRank(name: "claude-sonnet-5-5", tokens: tokens), UsageRank(name: "model-a", tokens: tokens)])
     #expect(total == UsageCostTotal(dollars: 10, unpriced: ["model-a"]))
+}
+
+@Test func whatReadingATranscriptLeavesIsFreedBeforeTheNextOne() async throws {
+    let t = try Transcripts()
+    defer { try? FileManager.default.removeItem(atPath: t.dir) }
+    for n in 1...3 { try t.add(t.session("s\(n)"), [response("m\(n)", "2026-03-10T08:00:00Z", output: 1, cwd: "/w/\(n)")]) }
+    let temporaries = Temporaries()
+    let alive = OSAllocatedUnfairLock(initialState: [Int]())
+    // asked once for each file: each has a folder of its own
+    let ledger = t.ledger { _ in
+        alive.withLock { $0.append(temporaries.alive) }
+        temporaries.leaveOne()
+        return nil
+    }
+    await ledger.refresh(now: now)
+    #expect(alive.withLock { $0 } == [0, 0, 0])
 }

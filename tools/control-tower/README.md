@@ -45,7 +45,7 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   rest) and 새는 곳 (cache written again after a pause longer than the cache was kept, 5 minutes or an hour, and
   sessions compacted 3 times or more). A sentence is only shown when its sample is large enough, and names what it
   compares with. 사용량 and each model line of 어디에 also show an estimated cost in USD at the API prices in
-  `UsageCost.swift` (copied from Anthropic's pricing page on 2026-12-20), which is not what a subscription bills. A
+  `UsageCost.swift` (copied from Anthropic's pricing page on 2026-12-24), which is not what a subscription bills. A
   model without a price there shows 단가 없음: Claude Haiku 5.5 is one, as its price depends on each request's prompt
   length and the app keeps hourly sums. Fast mode, US-only inference and batch discounts are not counted, and a day
   stored before the app kept the 1-hour cache share prices every cache write at the 5-minute rate. Click a sentence to scroll to its group; double-click a project to search the sidebar for it, a
@@ -83,7 +83,9 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   count and `멈춤 N 숨김`, all of the workers the line lists by the state each shows. VoiceOver adds the task
   board's panel counts or why its read failed.
   Teams start folded: a click on the line opens its workers and is kept; a search opens every team; a worker picked
-  from elsewhere opens its team. With the list focused, ← folds the selected worker's team and → unfolds it; with
+  from elsewhere opens its team. A search changes the two lists only: the screen shown stays. Return in the search
+  field opens the first result and types into its terminal; ↓ goes to the list, on that result.
+  With the list focused, ← folds the selected worker's team and → unfolds it; with
   no folded team under the selection, → unfolds the first folded team down the list.
   The button opens the team's task board window and does not fold the team; its tooltip is the decisions waiting
   for the user (not at 0), then 시작 전, 결정 기다리는 작업 (when it has one), 진행 중, 리뷰 중 and 보류 (when it has one), or why the read failed (the
@@ -141,7 +143,8 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   The last progress record is under it. A narrow list puts the step, to-do, people and tags on the second line.
   Click a panel's head to fold or unfold it, or Option-click to fold or unfold every panel. A folded head keeps its
   counts and gathers its lines' warnings. Folds are kept per team across launches. A search shows what it finds in
-  folded panels. Picking a task from elsewhere opens its panel. A new decision opens a folded 사용자 결정 once.
+  folded panels; Return and ↓ in the search field pick the first one and go to the list.
+  Picking a task from elsewhere opens its panel. A new decision opens a folded 사용자 결정 once.
   The toolbar's pink `결정 N` goes to the decisions. 끝남 shows its last 5 until 모두 보기. 지난 결정 opens under the
   waiting ones. ↑ and ↓ move through the lines across panels, passing a folded panel's.
   The layout is yours, kept per team with the folds: drag a panel by its head to move it (a line shows where it
@@ -243,7 +246,11 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   window in front they go to the sidebar's Nth team or single terminal.
   A decision's line shows its number (`D#6`) where a task line shows its id, then the question; its tooltip and
   VoiceOver begin with `D#6, ` and the question. A decision's detail has its brief, the answer, and its tasks; a task's detail has its decisions. A waiting decision
-  is your turn too: it is in the menu bar count and the dropdown, and a new one sends a notification that opens it.
+  is answered in its own detail, which `답하기` under it in a task's detail opens. The choice and the words stay while
+  you look at another task or close the window, until my-team has recorded the answer or the app quits. When my-team
+  does not confirm an answer, the reason shows beside 보내기 and, wherever you are by then, on the board window or in a
+  notification, and the board is read again; for a decision answered meanwhile it says yours was not recorded. A
+  waiting decision is your turn too: it is in the menu bar count and the dropdown, and a new one sends a notification that opens it.
   A task's detail reads as a document: where it is (`shop 작업판 › 진행 중 › T5`), the title, a decision that waits
   for you on a pink ground, then its properties in two columns (state and whose move it is, assignee, reviewer, the
   to-do bar, its decisions, findings, the tasks around it). Under them, the goal, the to-do list as check boxes, the
@@ -350,7 +357,7 @@ Prints `my turn N` while N > 0. Prints nothing and exits 0 when N is 0 or `.buil
 | `sysctl` / libproc | processes, Codex processes and their open rollout files |
 | `tmux list-panes` / `list-clients` / `capture-pane` | worker liveness, pane titles, attached sessions, permission prompts |
 | transcript tails (last 200 KB) | last user / assistant message |
-| a session's worktree (its `cwd`'s git repository): `git ls-files`, the files the user opens in the board's editor, FSEvents on the folder | the editor and its folder tree. Files open locked; the app writes only a file the user unlocked, when they save it, and only over the bytes the edit started from. When the disk changed under an edit that is not saved, nothing is written or merged by itself: a banner asks (비교, 디스크로 다시 읽기, 덮어쓰기, 내 편집 유지), and only 덮어쓰기 writes. It never creates a file, nor writes one that was deleted |
+| a session's worktree (its `cwd`'s git repository): `git ls-files`, the files the user opens in the board's editor, FSEvents on the folder | the editor and its folder tree. Files open locked; the app writes only a file the user unlocked, when they save it, and only over the bytes the edit started from. When the disk changed under an edit that is not saved, nothing is written or merged by itself: a banner asks (비교, 디스크로 다시 읽기, 덮어쓰기, 내 편집 유지), and only 덮어쓰기 writes. It never creates a file, nor writes one that was deleted: such a file's text stays in its tab, and its banner copies it (내용 복사) |
 | `~/.claude/projects/*/<id>.jsonl` (`CLAUDE_CONFIG_DIR`), `~/.codex/sessions/**/rollout-*.jsonl` and `session_index.jsonl` (`CODEX_HOME`), first and last 256 KB each | session history: title, workspace, branch, last prompt; only `entrypoint: cli` Claude sessions and Codex TUI / CLI / Desktop sessions |
 
 `MY_TEAM_STATE_ROOT_BASE` overrides `~/.my-team/sessions`, as it does for my-team. Requires `tmux`.
@@ -369,11 +376,13 @@ building it with `scripts/bundle-app.sh` needs node for the editor page (Menu ba
 ```bash
 swift test
 CT_GCD_BLOCKING_TESTS=1 swift test --filter EveryGCDWorker
+(cd editor-web && npm ci && npm test)
 ```
 
 The second run is the tests that block every GCD worker for up to 20 s (`blockEveryGCDWorker`): they check that a
 timeout fires on a thread of its own (T130, T223). `swift test` skips them, since beside them any test waiting on
-work off the main actor waited those 20 s as well. CI runs both.
+work off the main actor waited those 20 s as well. The third is the editor page's file commands, run in node on
+stand-ins for Monaco: no page is built or opened. CI runs all three.
 
 `CT_DASHBOARD_SHOTS=<folder> swift test --filter Dashboard` draws the dashboard in every combination of brightness,
 width and scale, and the bar hover in every size, and writes each as a PNG in that folder to look at. A plain

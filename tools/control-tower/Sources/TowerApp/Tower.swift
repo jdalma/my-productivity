@@ -44,6 +44,9 @@ final class Tower {
     var taskPicks = TaskBoardPicks() {
         didSet { if taskPicks != oldValue { reloadTaskBoards() } }
     }
+    @ObservationIgnored private(set) lazy var decisionAnswers = DecisionAnswers(
+        record: { [unowned self] in await answerDecision(team: $0, decision: $1, chosen: $2, answer: $3) },
+        tell: { [unowned self] in show($0) })
     /// The picked tasks' families, last read; one stays while a read of it fails.
     private(set) var taskFamilies: [TaskRef: TaskFamilyState] = [:]
     /// The windows on screen; BoardView, DiffWindow and TaskBoardWindow set it.
@@ -341,8 +344,9 @@ final class Tower {
     }
 
     /// The user's answer to `decision` (T174), by my-team's board-answer as `user`; once recorded the board shows it
-    /// answered and is read again. The test instance writes the call to its actions log instead.
-    func answerDecision(team: String, decision: BoardDecision, chosen: String, answer: String) async -> DecisionAnswerOutcome {
+    /// answered. The board is read again either way: a refusal can mean the decision was closed or its options edited
+    /// since the last read. The test instance writes the call to its actions log instead.
+    private func answerDecision(team: String, decision: BoardDecision, chosen: String, answer: String) async -> DecisionAnswerOutcome {
         let outcome: DecisionAnswerOutcome
         if let dryRun = towerDryRun {
             recordDryRun("board-answer \(team) \(decision.id) \(chosen): \(answer)", to: dryRun)
@@ -354,11 +358,11 @@ final class Tower {
         }
         if case .recorded(let warning) = outcome {
             taskBoards[team]?.answered(decision.id, chosen: chosen, answer: answer, at: Date())
-            lastTaskBoardRead = nil
-            reloadTaskBoards()
             // recorded, but someone it tells may not know yet (R161 L3)
             if let warning { show(Failure(title: "\(decision.id) 답은 기록됨", reason: "알림을 다 보내지 못함: \(warning)")) }
         }
+        lastTaskBoardRead = nil
+        reloadTaskBoards()
         return outcome
     }
 

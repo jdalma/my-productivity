@@ -130,7 +130,7 @@ export function validateConfig(cfg, { configPath } = {}) {
         throw new Error('team_name is required (string)');
     }
     validateTeamName(team_name);
-    // group (optional): the team several feature teams belong to, e.g. "nudake" for nudake-payment and nudake-ecs.
+    // group (optional): the team several feature teams belong to, e.g. "shop" for shop-payment and shop-ecs.
     // Kept in the manifest, so status and Control Tower can tell a team's group; same characters as a team name.
     if (group !== undefined && (typeof group !== 'string' || !/^[a-z0-9][a-z0-9-]{0,48}[a-z0-9]$/.test(group))) {
         throw new Error(`group must match /^[a-z0-9][a-z0-9-]{0,48}[a-z0-9]$/ (like a team name). Got: ${JSON.stringify(group)}`);

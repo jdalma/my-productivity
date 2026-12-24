@@ -14,7 +14,7 @@ import { validateConfig } from '../../src/config/parser.js';
 function check(group) {
     const cwd = mkdtempSync(join(tmpdir(), 'my-team-group-'));
     try {
-        return validateConfig({ team_name: 'nudake-payment', workers: [{ name: 'a', agent_type: 'claude', cwd }], ...(group === undefined ? {} : { group }) });
+        return validateConfig({ team_name: 'shop-payment', workers: [{ name: 'a', agent_type: 'claude', cwd }], ...(group === undefined ? {} : { group }) });
     } finally {
         rmSync(cwd, { recursive: true, force: true });
     }
@@ -25,12 +25,12 @@ test('no group: null', () => {
 });
 
 test('a group with the characters of a team name is kept', () => {
-    assert.equal(check('nudake').group, 'nudake');
+    assert.equal(check('shop').group, 'shop');
     assert.equal(check('shop-api').group, 'shop-api');
 });
 
 test('any other group is refused with the rule', () => {
-    for (const bad of ['', 'Nudake', 'nu dake', '-x', 'x-', 'a', 7, null, ['nudake']]) {
+    for (const bad of ['', 'Shop', 'sh op', '-x', 'x-', 'a', 7, null, ['shop']]) {
         assert.throws(() => check(bad), /group must match/, JSON.stringify(bad));
     }
 });

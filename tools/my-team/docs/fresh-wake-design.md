@@ -53,7 +53,9 @@ board에 남지 않는 맥락은 사용자가 작업 워커 pane에 직접 입�
 | 대상 | `role: worker`이고 `long_lived`가 아닌 워커 | reviewer는 장수 유지. orchestrator와 role 없는 팀(peer 모드)은 제외 |
 | 장수 워커 표시 | config 워커별 `long_lived: true` (기본 false) | 판단 기준을 role이나 board 상태에 묶지 않는다 |
 | 장치 위치 | `queueDirectMessage`의 trigger 단계 | board와 직접 메시지를 함께 덮는다 |
-| 쉰 시간 판단 | `~/.claude/sessions/<pid>.json`의 `tmux`, `status`, `statusUpdatedAt` | harness가 기록해 정확하다. 워커 `status.json`은 모델이 갱신을 빼먹는다 |
+| 쉰 시간 판단 | `~/.claude/sessions/<pid>.json`의 `status`, `statusUpdatedAt` | harness가 기록해 정확하다. 워커 `status.json`은 모델이 갱신을 빼먹는다 |
+| pane의 세션 찾기 | `tmux` 칸이 그 pane인 세션. 없으면 `tmux` 칸이 없는 세션 가운데 부모 프로세스가 `#{pane_pid}`인 것. 한 번 찾은 뒤에는 그 pid의 파일만 다시 읽는다 | Claude Code가 `tmux` 칸을 쓰지 않는 세션이 있다. 2026-12-24에 떠 있던 interactive 세션 20개 중 6개에 칸이 없었고, 칸이 있는 14개는 두 방법의 답이 같았다 |
+| background로 옮긴 대화 | 세션 파일에 `parkedJobId`가 있으면 fresh-wake하지 않는다 | pane의 `status`는 옮긴 때의 `idle`에 멈추고, 대화는 다른 프로세스에서 이어진다 |
 | 판단 불가 시 | 기존 trigger + events 기록 | 장치가 오작동해도 메시지는 처리된다 |
 | 새 context 만드는 법 | 같은 pane에 `/clear` → 재개 줄. 재개 줄은 팀 재기동이 새 conversation의 워커에게 주는 줄(`src/lib/startup-notice.js`의 `recoverNotice`)이다: AGENTS.md를 따르고, board가 있으면 `board-status`, 그다음 `mailbox-list` | 워커 이름, worktree, board 담당자, mailbox가 그대로이고 PM 개입이 없다. `/my-team-resume` 스킬은 board를 읽지 않아 쓰지 않는다 |
 | 동시에 깨우기 | pane별 잠금(`~/.my-team/locks/fresh-wake/<pane id>`를 `mkdir`). 잠금을 못 잡은 보낸 쪽은 아무것도 입력하지 않는다. 5분 넘은 잠금은 넘겨받는다. 이미 잡혀 있는 것 말고 다른 이유로 잠금을 못 만들면 잠금 없이 진행한다. 보낸 쪽마다 TMPDIR이 다를 수 있어 임시 디렉토리에 두지 않는다 | 두 보낸 쪽이 모두 `/clear`를 치는 것을 막는다. 잠금을 잡은 쪽의 재개 줄이 `mailbox-list`를 돌려 나중 메시지도 처리한다 |
@@ -71,11 +73,12 @@ queueDirectMessage
      pane 소유 검사 실패 → 기존처럼 trigger 없음 (refused)
      수신자가 role: worker가 아니거나 long_lived → 기존 trigger
      세션 조회(pane id) 실패 또는 형식 불일치 → 기존 trigger + fresh-wake(skipped)
+     대화를 background로 옮김(`parkedJobId`) → 기존 trigger + fresh-wake(skipped)
      busy, 또는 idle 1시간 미만 → 기존 trigger
      transcript에 마지막 board-land 이후 pane 입력 있음 (또는 transcript 못 읽음) → 기존 trigger + fresh-wake(skipped)
      그 외 → fresh-wake
         pane 잠금을 못 잡음 → 아무것도 입력하지 않음 + fresh-wake(skipped)
-        입력 직전 세션 재조회: busy가 됐으면 기존 trigger
+        입력 직전 세션 재조회: busy가 됐거나 background로 옮겼으면 기존 trigger
         /clear 입력 → sessionId가 바뀔 때까지 최대 10초 대기 → 재개 줄 입력 (어느 경우든)
           바뀜, 재개 줄 입력됨 → fresh-wake(fresh)
           안 바뀜, /clear 입력 실패, 재개 줄 입력 실패 → fresh-wake(failed)
@@ -91,10 +94,13 @@ transcript는 sessions 파일의 `cwd`와 `sessionId`로 찾는다: `~/.claude/p
 
 - `new-message` (my-team trigger)
 - `Team is live` (my-team startup notice)
+- `Worker '<이름>' finished its assignment and has LEFT team` (`remove-worker` 안내문)
 - `<` (harness가 넣는 태그: 명령, 작업 알림 등)
 - `[Request interrupted`
 - `Another Claude session`
 - conversation의 첫 user 줄 (bootstrap)
+
+`isCompactSummary`인 줄(대화 압축 요약)도 사람의 입력이 아니다. 요약 앞의 대화는 같은 파일에 남아 있어 따로 센다.
 
 land는 assistant의 `Bash` tool_use 중 명령에 `api board-land`가 들어 있는 줄로 판정한다. `board-land`라는 말만 나오는 grep, 문서 읽기는 land가 아니다. 거절된 land 호출도 land로 센다.
 
@@ -124,9 +130,9 @@ land는 assistant의 `Bash` tool_use 중 명령에 `api board-land`가 들어 �
 
 `npm test`에 추가한다. 실패하는 테스트를 먼저 쓴다.
 
-- 세션 조회: fixture 디렉토리로 pane 매칭, 다른 pane 무시, 없음, 깨진 JSON, 필드 누락 → `null`
-- pane 입력 판정: fixture transcript로 land 뒤 입력 있음, land 뒤 trigger만 있음, land 없이 입력 있음, 첫 줄 bootstrap만 있음, 파일 없음
-- 분기 판단 표: orchestrator, role 없음, `long_lived`, 세션 `null`, busy, idle 59분, idle 61분, pane 입력 있음
+- 세션 조회: fixture 디렉토리로 pane 매칭, 다른 pane 무시, 없음, 깨진 JSON, 필드 누락 → `null`. `tmux` 칸이 없는 세션은 실제 tmux pane의 자식 프로세스로 찾기
+- pane 입력 판정: fixture transcript로 land 뒤 입력 있음, land 뒤 trigger만 있음, 압축 요약, `remove-worker` 안내문, land 없이 입력 있음, 첫 줄 bootstrap만 있음, 파일 없음
+- 분기 판단 표: orchestrator, role 없음, `long_lived`, 세션 `null`, background로 옮김, busy, idle 59분, idle 61분, pane 입력 있음
 - fresh-wake 실행: 입력 함수, 세션 조회, 잠금을 주입해 `/clear` → `sessionId` 변경 → 재개 줄 순서, `/clear` 뒤 모든 경로가 재개 줄을 입력하는지, 재개 줄 입력 실패, 잠금을 못 잡은 경우, 직전 busy
 - 잠금: 같은 pane 두 번째 요청 거절, 다른 pane 허용, 해제, 1분 넘은 잠금 넘겨받기
 - config: `long_lived` 기본값 false, boolean이 아닌 값은 오류, manifest에 실림, `add-worker --long-lived`
@@ -142,5 +148,5 @@ land는 assistant의 `Bash` tool_use 중 명령에 `api board-land`가 들어 �
 
 ## 가정
 
-- `~/.claude/sessions/<pid>.json`의 `tmux`, `status`, `statusUpdatedAt`, `sessionId`, `cwd`와 transcript jsonl의 줄 형식은 공개 문서가 없는 Claude Code 내부 형식이다. 2026-12-16 Claude Code 2.1.348에서 확인했다. 형식이 바뀌면 판단 불가로 떨어져 기존 동작으로 돌아간다.
+- `~/.claude/sessions/<pid>.json`의 `pid`, `tmux`, `status`, `statusUpdatedAt`, `sessionId`, `cwd`, `parkedJobId`와 transcript jsonl의 줄 형식은 공개 문서가 없는 Claude Code 내부 형식이다. 2026-12-16 Claude Code 2.1.348에서 확인했다. 형식이 바뀌면 판단 불가로 떨어져 기존 동작으로 돌아간다.
 - `statusUpdatedAt`은 마지막 상태 변경 시각이다. idle 상태에서는 idle이 된 시각, 곧 마지막 응답이 끝난 시각으로 본다. 실측에서 워커 `status.json` 기록과 4초 차이였다.

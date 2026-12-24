@@ -224,6 +224,7 @@ private func read(_ files: EditorFiles, _ path: String) async -> String? {
     #expect(NSDictionary(dictionary: try json(EditorCommand.overwrite(path: "/w/a", diskHash: "h2")))
             == ["kind": "overwrite", "path": "/w/a", "diskHash": "h2"])
     #expect(NSDictionary(dictionary: try json(EditorCommand.getText(path: "/w/a"))) == ["kind": "getText", "path": "/w/a"])
+    #expect(NSDictionary(dictionary: try json(EditorCommand.showBuffer(path: "/w/a"))) == ["kind": "showBuffer", "path": "/w/a"])
 }
 
 @Test func anOpenFileIsReadAgainFromTheDiskForAReload() async {

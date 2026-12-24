@@ -370,3 +370,15 @@ private func ended(_ agent: AgentKind, live: Bool = false, workspace: String = "
     #expect(Set(keys) == ["id", "agent", "title", "workspace", "branch", "created_at", "updated_at", "last_prompt",
                           "transcript_path", "live", "resume_command"])
 }
+
+@Test func whatParsingAFileLeavesIsFreedBeforeTheNextFile() {
+    let files = (1...3).map { TranscriptFile(path: "/t/\($0).jsonl", agent: .claude, mtime: Date(timeIntervalSince1970: 0), size: 1) }
+    let temporaries = Temporaries()
+    var alive: [Int] = []
+    _ = HistoryCache().facts(files) { _ in
+        alive.append(temporaries.alive)
+        temporaries.leaveOne()
+        return nil
+    }
+    #expect(alive == [0, 0, 0])
+}

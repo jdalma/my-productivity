@@ -64,6 +64,7 @@ jobs:
         working-directory: tools/control-tower/editor-web
         run: |
           npm ci --no-audit --no-fund
+          npm test
           npm run build
           test -f ../Sources/TowerCore/Resources/editor/index.html
       - name: control-tower drawing page

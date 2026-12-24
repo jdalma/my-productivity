@@ -19,6 +19,8 @@ struct BoardView: View {
     @State private var keyboardRequests = 0
     /// Bumped to put the keyboard in the search field.
     @State private var searchFocus = 0
+    /// The sidebar list that has the keyboard.
+    @FocusState private var listKeyboard: SidebarPane?
     /// The window's editor and folder tree, under a live session's terminal (D#8 b: this window's own).
     @State private var ide = IdeState()
     @Environment(\.openWindow) private var openWindow
@@ -30,17 +32,15 @@ struct BoardView: View {
     private let home = homeDirectory()
 
     var body: some View {
-        let model = tower.board.map {
-            sidebarModel(board: $0, history: tower.history, query: query, filter: filter, historyLimit: historyLimit, home: home,
-                         taskBoards: tower.taskBoards.compactMapValues(\.status))
-        }
+        let models = tower.board.map(readModels)
+        let model = models?.unsearched
         let title = model.map { screenTitle(nav.current, model: $0, history: tower.history, usage: tower.usage.report) }
         VStack(alignment: .leading, spacing: 0) {
             if let error = tower.myTeamError {
                 MyTeamErrorLine(error: error).scaledFont(.callout).padding([.horizontal, .top])
             }
-            if let board = tower.board, let model {
-                content(board, model)
+            if let board = tower.board, let models {
+                content(board, models)
             } else {
                 ProgressView("수집 중…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -81,7 +81,7 @@ struct BoardView: View {
                     .disabled(!nav.canGoForward).help("앞으로 (⌘])")
             }
             ToolbarItem {
-                SearchField(text: $query, prompt: "검색", focusRequest: searchFocus)
+                SearchField(text: $query, prompt: "검색", focusRequest: searchFocus, onReturn: openFirstResult, onDown: stepIntoList)
                     .frame(width: 240)
                     .help("세션, 팀, 워크스페이스, 제목 (⌘F, ⌘K)")
             }
@@ -135,7 +135,7 @@ struct BoardView: View {
             tower.windows.board = true
             logAction(.boardOpened)
         }
-        .onChange(of: model.map { diffTotalKeys($0.teams, taskBoards: tower.taskBoardStatuses) { opened.isExpanded($0, query: query) } } ?? [],
+        .onChange(of: models.map { diffTotalKeys($0.list.teams, taskBoards: tower.taskBoardStatuses) { opened.isExpanded($0, query: query) } } ?? [],
                   initial: true) {
             tower.diffTotals.keys = $1
         }
@@ -150,6 +150,30 @@ struct BoardView: View {
     private var scale: FontScale { FontScale(stored: storedScale) }
 
     private var selection: RowID { nav.current.row }
+
+    private func readModels(_ board: Board) -> BoardModels {
+        boardModels(board: board, history: tower.history, query: query, filter: filter, historyLimit: historyLimit, home: home,
+                    taskBoards: tower.taskBoardStatuses)
+    }
+
+    private var firstResult: RowID? { tower.board.flatMap { readModels($0).firstResult } }
+
+    private func openFirstResult() -> Bool {
+        guard let firstResult else { return false }
+        pick(Screen(firstResult))
+        typeInto(Screen(firstResult))
+        return true
+    }
+
+    /// Gives the list the keyboard on the search's first result; with nothing typed, on the line of the screen shown.
+    private func stepIntoList() -> Bool {
+        let searching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard let line = searching ? firstResult : selection else { return false }
+        // picking the line shown again would reset its tmux window's zoom
+        if line != selection { pick(Screen(line)) }
+        listKeyboard = SidebarPane.history.shown(line) == nil ? .live : .history
+        return true
+    }
 
     /// Goes to `screen` from outside the sidebar: a search could hide its row, a folded team hide it.
     private func go(_ screen: Screen) {
@@ -226,8 +250,9 @@ struct BoardView: View {
         openWindow(id: "taskBoard", value: tower.taskPicks.open(team, task: task))
     }
 
-    private func content(_ board: Board, _ model: SidebarModel) -> some View {
-        NavigationSplitView {
+    private func content(_ board: Board, _ models: BoardModels) -> some View {
+        let model = models.list
+        return NavigationSplitView {
             GeometryReader { geo in
                 let h = SidebarSplit.heights(total: geo.size.height, ratio: splitRatio)
                 // each list's head sits above it on the sidebar's own material, not as a bar over its rows (T124, MU13 c);
@@ -248,7 +273,7 @@ struct BoardView: View {
             }
             .navigationSplitViewColumnWidth(min: 300, ideal: 360, max: 520)
         } detail: {
-            DetailView(board: board, model: model, history: tower.history, selection: selection,
+            DetailView(board: board, model: models.unsearched, history: tower.history, selection: selection,
                        starting: tower.launches.teams, repick: repicks,
                        keyboard: keyboardScreen == nav.current ? keyboardRequests : 0, home: home,
                        taskBoards: tower.taskBoards, resumes: tower.resumes.targets, ide: ide,
@@ -266,7 +291,7 @@ struct BoardView: View {
                            teams: board.teams,
                            openProject: { query = $0 },
                            openSession: { path in
-                               usageSessionTarget(path, model: model, history: tower.history).map { id in { go(Screen(id)) } }
+                               usageSessionTarget(path, model: models.unsearched, history: tower.history).map { id in { go(Screen(id)) } }
                            },
                            sessionTitle: { path in tower.history.first { $0.transcriptPath == path }.map(historyTitle) }))
         }
@@ -328,6 +353,7 @@ struct BoardView: View {
                 }
             }
         }
+        .focused($listKeyboard, equals: .live)
         .contextMenu(forSelectionType: RowID.self) { rowMenu($0, model) } primaryAction: { rowAction($0, model) }
         .onKeyPress(.rightArrow) { arrow(unfold: true, model) }
         .onKeyPress(.leftArrow) { arrow(unfold: false, model) }
@@ -365,6 +391,7 @@ struct BoardView: View {
                     .buttonStyle(.link)
             }
         }
+        .focused($listKeyboard, equals: .history)
         .contextMenu(forSelectionType: RowID.self) { rowMenu($0, model) } primaryAction: { rowAction($0, model) }
     }
 
@@ -1264,6 +1291,9 @@ struct SearchField: NSViewRepresentable {
     let prompt: String
     /// A new value puts the keyboard in the field.
     let focusRequest: Int
+    /// What Return and ↓ do in the field; false leaves the key to the field.
+    var onReturn: () -> Bool = { false }
+    var onDown: () -> Bool = { false }
 
     func makeNSView(context: Context) -> NSSearchField {
         let field = NSSearchField()
@@ -1276,6 +1306,8 @@ struct SearchField: NSViewRepresentable {
     func updateNSView(_ field: NSSearchField, context: Context) {
         context.coordinator.text = $text
         if field.placeholderString != prompt { field.placeholderString = prompt }
+        context.coordinator.onReturn = onReturn
+        context.coordinator.onDown = onDown
         if field.stringValue != text { field.stringValue = text }
         if context.coordinator.focused != focusRequest {
             context.coordinator.focused = focusRequest
@@ -1288,6 +1320,8 @@ struct SearchField: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, NSSearchFieldDelegate {
         var text: Binding<String>
         var focused: Int
+        var onReturn: () -> Bool = { false }
+        var onDown: () -> Bool = { false }
 
         init(text: Binding<String>, focused: Int) {
             self.text = text
@@ -1296,6 +1330,14 @@ struct SearchField: NSViewRepresentable {
 
         func controlTextDidChange(_ note: Notification) {
             if let field = note.object as? NSSearchField { text.wrappedValue = field.stringValue }
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
+            switch command {
+            case #selector(NSResponder.insertNewline(_:)): onReturn()
+            case #selector(NSResponder.moveDown(_:)): onDown()
+            default: false
+            }
         }
     }
 }

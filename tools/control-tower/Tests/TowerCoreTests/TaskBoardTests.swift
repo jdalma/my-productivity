@@ -228,6 +228,16 @@ private func status(_ json: String) throws -> TaskBoardStatus {
     #expect(p[.held]?.map(\.child) == [false], "a child in another panel than its parent stands alone")
 }
 
+@Test func theDonePanelStartsWithWhatFinishedLast() throws {
+    func done(_ id: String, day: Int, parent: String? = nil, priority: Int = 100, state: String = "done") -> String {
+        task(id, state, parent: parent, priority: priority, updated: "2026-11-\(day)T00:00:00.000Z")
+    }
+    let tasks = [done("T1", day: 12, priority: 1), done("T2", day: 14), done("T10", day: 20), done("T3", day: 13), done("T3a", day: 15, parent: "T3"),
+                 done("T3b", day: 18, parent: "T3"), done("T4", day: 16, state: "cancelled"), done("T5", day: 14, priority: 50)]
+    #expect(taskPanels(try status(statusJSON(tasks: tasks)))[.done]?.map(\.task.id) == ["T10", "T3", "T3b", "T3a", "T4", "T5", "T2", "T1"],
+            "T3 finished before T4, its child T3b after; at one time, by priority")
+}
+
 /// T152 (v4 §7.2): the step a line shows from its state; a waiting task's from where it goes back to.
 @Test func eachStateIsAStepAndACancelledOneHasNone() throws {
     let s = try status(statusJSON(tasks: ["new", "ready", "doing", "changes", "review", "held", "done", "cancelled"].map { task($0, $0) }))

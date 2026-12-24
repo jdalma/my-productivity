@@ -403,8 +403,8 @@ struct TaskBoardView: View {
     @State private var allWorkers = false
     /// Too narrow for the list and the detail side by side.
     @State private var narrow = false
-    /// The to-do item count of each unfinished task's ticket, by path (T128): read off the main thread, once each.
-    @State private var ticketItems: [String: Int] = [:]
+    /// The to-do item count of each unfinished task's ticket, by path (T128).
+    @State private var ticketItems: [String: TicketCount] = [:]
     /// The list's width beside the detail, app-wide; 0 until the divider is first dragged (T89).
     @AppStorage("taskBoardListWidth") private var storedListWidth = 0.0
     /// Each team's folded panels, kept across launches (v4 §7.7).
@@ -633,15 +633,10 @@ struct TaskBoardView: View {
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { narrow = $0 < SplitLimits(scale: scale).beside }
             }
-            .task(id: status.map(ticketsToCount)) {
-                let paths = status.map(ticketsToCount)?.filter { ticketItems[$0] == nil } ?? []
-                guard !paths.isEmpty else { return }
-                let counts = await Task.detached {
-                    paths.map { p -> (String, Int) in
-                        if case .read(let o, _) = readTicket(p) { (p, o.items.count) } else { (p, 0) }
-                    }
-                }.value
-                for (p, n) in counts { ticketItems[p] = n }
+            .task(id: [now, status.map(ticketsToCount)] as [AnyHashable]) {
+                let paths = status.map(ticketsToCount) ?? [], known = ticketItems
+                let changed = await Task.detached { changedTicketCounts(paths, known: known) }.value
+                if !changed.isEmpty { ticketItems.merge(changed) { $1 } }
             }
         } else if let failure = state?.shownFailure {
             failed(failure)
@@ -677,7 +672,7 @@ struct TaskBoardView: View {
                 TaskPanelList(team: team, status: s, query: query, now: now, selected: selectedTask, pick: pick,
                               prefs: prefs, doneOpen: $doneOpen, pastOpen: $pastOpen, headTarget: $headTarget, arrange: arrange,
                               moveRequest: moveRequest,
-                              todoTotals: ticketItems,
+                              todoTotals: ticketItems.mapValues(\.items),
                               workerRow: workerRow, select: select, decisionsRequest: decisionsRequest, keyboardRequest: keyboardRequest, columnRoom: $columnRoom)
             }
             Divider()

@@ -452,8 +452,9 @@ func reasons(_ t: TaskBoardTask, findings: [TaskBoardFinding]) -> [ActionReason]
     }
 }
 
-/// Every task in its panel, by priority then id (the board's own order); a child right under its parent when both
-/// are in one panel. `.decisions` has no tasks; a panel with none has an empty list.
+/// Every task in its panel, by priority then id (the board's own order), in the done panel the last to finish first; a
+/// child right under its parent when both are in one panel, a family in the done panel going by its latest.
+/// `.decisions` has no tasks; a panel with none has an empty list.
 public func taskPanels(_ s: TaskBoardStatus) -> [TaskPanel: [TaskLine]] {
     let byTask = Dictionary(grouping: s.openFindings, by: \.taskId)
     let open = openDecisions(s)
@@ -467,10 +468,18 @@ public func taskPanels(_ s: TaskBoardStatus) -> [TaskPanel: [TaskLine]] {
         return TaskLine(task: t, child: false, reasons: reasons(t, findings: f), findingCount: f.count, severities: counts,
                         decisions: open.filter { $0.related.contains(t.id) }.map(\.id), stale: stale[t.id], gone: gone[t.id])
     }
-    let order = { (a: TaskLine, b: TaskLine) in (a.task.priority, a.task.id) < (b.task.priority, b.task.id) }
     var out: [TaskPanel: [TaskLine]] = [:]
     for p in TaskPanel.allCases {
         let mine = lines.filter { panel(of: $0.task) == p && p != .decisions }
+        var finished: [String: String] = [:]
+        for t in mine.map(\.task) where p == .done {
+            let at = stateSince(t) ?? ""
+            for id in [t.id, t.parentId].compactMap({ $0 }) { finished[id] = max(finished[id] ?? "", at) }
+        }
+        let order = { (a: TaskLine, b: TaskLine) in
+            let (x, y) = (finished[a.task.id] ?? "", finished[b.task.id] ?? "")
+            return x == y ? (a.task.priority, a.task.id) < (b.task.priority, b.task.id) : x > y
+        }
         let ids = Set(mine.map(\.task.id))
         let tops = mine.filter { $0.task.parentId.map { !ids.contains($0) } ?? true }.sorted(by: order)
         out[p] = tops.flatMap { top in

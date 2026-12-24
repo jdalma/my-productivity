@@ -138,15 +138,15 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   A ready, doing or changes task the board lists as having its assignee gone (`assignee_gone`; my-team asks tmux) has an
   orange `담당 pane 없음` tag, `담당 팀에서 빠짐` when the assignee left the roster, on its line and beside 담당 in its detail.
   A my-team without the list shows neither.
-  A line shows the task's state icon, id, title, step (등록 → 배정 → 작업 → 리뷰 → 끝), to-do bar (`4/6` from the ticket),
-  assignee → reviewer, tags (결정, findings, `pm 차례 · …`, 수정 요청, 취소됨, 제출 직전) and how long it has stood.
+  A line shows the task's state icon, id, title, step (등록 → 배정 → 작업 → 리뷰 → 끝), to-do bar (`4/6` from the ticket,
+  read again when its file changes), assignee → reviewer, tags (결정, findings, `pm 차례 · …`, 수정 요청, 취소됨, 제출 직전) and how long it has stood.
   The last progress record is under it. A narrow list puts the step, to-do, people and tags on the second line.
   Click a panel's head to fold or unfold it, or Option-click to fold or unfold every panel. A folded head keeps its
   counts and gathers its lines' warnings. Folds are kept per team across launches. A search shows what it finds in
   folded panels; Return and ↓ in the search field pick the first one and go to the list.
   Picking a task from elsewhere opens its panel. A new decision opens a folded 사용자 결정 once.
-  The toolbar's pink `결정 N` goes to the decisions. 끝남 shows its last 5 until 모두 보기. 지난 결정 opens under the
-  waiting ones. ↑ and ↓ move through the lines across panels, passing a folded panel's.
+  The toolbar's pink `결정 N` goes to the decisions. 끝남 starts with the last to finish, a family by its latest, and
+  shows 5 until 모두 보기. 지난 결정 opens under the waiting ones. ↑ and ↓ move through the lines across panels, passing a folded panel's.
   The layout is yours, kept per team with the folds: drag a panel by its head to move it (a line shows where it
   goes), or use View › 묶음 (⌥⌘↑ / ⌥⌘↓ move the panel whose head you last clicked, else the picked task) or the
   head's right-click menu. Panels also stand side by side in columns, as many as the list has room for (a column

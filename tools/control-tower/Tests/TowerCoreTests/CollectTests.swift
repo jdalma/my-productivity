@@ -64,6 +64,20 @@ private func deps(
     #expect(w.handle == "pane:my-team-demo-team-abc:%1")
 }
 
+/// tmux names the session of the client in front: a Claude started while the app's terminal shows its pane records the
+/// app's own session of the group.
+@Test func aClaudeThatRecordedTheAppsOwnSessionIsInThePanesSession() throws {
+    var i = try input()
+    let n = try #require(i.claude.firstIndex { $0.pid == 101 })
+    i.claude[n].tmux?.session = "ct-my-team-demo-team-abc"
+    let w = worker(board(i), "alpha")
+    #expect(w.pid == 101)
+    #expect(w.tmux?.session == "my-team-demo-team-abc")
+    // the same with no team: a single session
+    i.teams = []
+    #expect(board(i).loose.first { $0.pid == 101 }?.handle == "pane:my-team-demo-team-abc:%1")
+}
+
 @Test func workerMatchedByCodexViaAncestorShellPid() throws {
     let b = try board()
     let w = worker(b, "beta")

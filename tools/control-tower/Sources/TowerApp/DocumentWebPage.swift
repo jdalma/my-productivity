@@ -3,12 +3,9 @@ import Network
 import TowerCore
 import WebKit
 
-/// What the viewer's web view shows.
 enum WebDocument: Sendable {
     case html(Data)
-    /// `type`: its Content-Type.
     case image(Data, type: String)
-    /// An Excalidraw file's text, drawn by the page editor-web builds, in `pages`.
     case drawing(String, pages: String)
 
     var start: URL {
@@ -18,7 +15,6 @@ enum WebDocument: Sendable {
         }
     }
 
-    /// Everything the page can load, by path. Whatever else it asks for, a file beside the document too, is not there.
     func answer(_ path: String) -> PageAnswer? {
         switch (self, path) {
         case (.html(let data), "/"):
@@ -50,23 +46,20 @@ enum WebDocumentState: Equatable {
     case failed(String)
 }
 
-/// A document in a web view with nothing around it: no message handler, no file but the document, no network, no
-/// address but its own. An HTML document's script runs, since a mock or a chart is often drawn by one, and it may be
-/// anyone's. Its policy and the navigation rule refuse what it asks for. What a policy does not cover is taken away:
-/// WebRTC by Lockdown Mode, name lookups by `stopNameLookups`, anything left by a proxy that leads nowhere.
+/// An HTML document's script runs, since a mock or a chart is often drawn by one, and it may be anyone's.
+/// What a Content-Security-Policy does not cover is taken away: WebRTC by Lockdown Mode, name lookups by
+/// `stopNameLookups`, anything left by a proxy that leads nowhere.
 @MainActor final class DocumentWebPage: WKWebView, WKNavigationDelegate, ZoomingDocument {
     nonisolated static let scheme = "ctdoc"
 
     private let pages: PageScheme
     private var document: WebDocument
-    /// The picture's own width; nil for HTML, which has none.
     private var naturalWidth: Double?
     private var fitted = true
     private var loaded = false
     private(set) var state = WebDocumentState.loading { didSet { if state != oldValue { changed?(state) } } }
     var changed: ((WebDocumentState) -> Void)?
-    /// A web address the document asked for, by a pressed link or by its script. The page stays where it is.
-    var stayed: ((URL) -> Void)?
+    var linkRefused: ((URL) -> Void)?
 
     init(_ document: WebDocument) {
         self.document = document
@@ -88,7 +81,6 @@ enum WebDocumentState: Equatable {
 
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
 
-    /// The document changed on disk: the new one in its place, scrolled and zoomed as the reader left it.
     func show(_ new: WebDocument) {
         document = new
         pages.answer = new.answer
@@ -96,7 +88,6 @@ enum WebDocumentState: Equatable {
         if case .drawing = new, loaded { measure() } else { reload() }
     }
 
-    /// Port 9 of this Mac, where nothing listens, for every address, with no way past it.
     private static var nowhere: ProxyConfiguration {
         var proxy = ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: 9))
         proxy.allowFailover = false
@@ -107,7 +98,7 @@ enum WebDocumentState: Equatable {
         guard let url = action.request.url else { return .cancel }
         let isTheDocument = url.scheme == Self.scheme && url.path == document.start.path
         if isTheDocument, action.targetFrame?.isMainFrame == true, !action.shouldPerformDownload { return .allow }
-        if ["http", "https"].contains(url.scheme) { stayed?(url) }
+        if ["http", "https"].contains(url.scheme) { linkRefused?(url) }
         return .cancel
     }
 
@@ -130,7 +121,6 @@ enum WebDocumentState: Equatable {
         state = .failed("문서를 보이지 못했습니다: \(thrown ?? error.localizedDescription)")
     }
 
-    /// Draws a drawing, and asks a picture how wide it is; one that has no width was not read.
     private func measure() {
         // WebKit may call the navigation finished before the page's module script ran
         let ready = "if (document.readyState !== 'complete') await new Promise(done => addEventListener('load', done)); "

@@ -7,10 +7,8 @@ import UniformTypeIdentifiers
 struct DocumentPage: Equatable {
     var title: String
     var path: String
-    /// The file is read only while its real path is in here.
-    var folder: String
-    /// Where the document was published, when it was.
-    var address: URL?
+    var allowedFolder: String
+    var webAddress: URL?
 }
 
 enum ZoomStep { case smaller, fit, larger }
@@ -21,7 +19,6 @@ let documentZoomStep = 1.25
     func zoom(_ step: ZoomStep)
 }
 
-/// A document as it was read, ready for what draws its kind.
 enum DocumentContent: Sendable {
     case markdown([MarkdownBlock])
     case text(String)
@@ -30,12 +27,11 @@ enum DocumentContent: Sendable {
     case unreadable(String)
 }
 
-/// Reads a document for the viewer: how each kind is drawn is decided here and nowhere else.
 func readForViewer(_ page: DocumentPage, drawingPages: String? = editorPageFolder?.path) -> DocumentContent {
     guard let kind = DocumentKind(path: page.path) else { return .unreadable("뷰어가 그리지 못하는 종류의 파일입니다: \(page.path)") }
     let limit = kind == .markdown ? 1 << 20 : kind == .text ? 8 << 20 : 64 << 20
     let data: Data
-    switch readDocumentData(page.path, folder: page.folder, what: "문서", limit: limit) {
+    switch readDocumentData(page.path, folder: page.allowedFolder, what: "문서", limit: limit) {
     case .unreadable(let why): return .unreadable(why)
     case .read(let read): data = read
     }
@@ -56,7 +52,6 @@ func readForViewer(_ page: DocumentPage, drawingPages: String? = editorPageFolde
     }
 }
 
-/// One open document: its file, read again when it changes, and the view that draws it.
 @MainActor @Observable final class DocumentReader {
     enum Shown {
         case loading
@@ -69,8 +64,7 @@ func readForViewer(_ page: DocumentPage, drawingPages: String? = editorPageFolde
 
     let page: DocumentPage
     private(set) var shown = Shown.loading
-    /// The web address the document last asked for and did not get.
-    private(set) var stayed: URL?
+    private(set) var refusedLink: URL?
     @ObservationIgnored private var web: DocumentWebPage?
     @ObservationIgnored private var pdf: DocumentPDFView?
     @ObservationIgnored private var text: DocumentTextView?
@@ -81,8 +75,6 @@ func readForViewer(_ page: DocumentPage, drawingPages: String? = editorPageFolde
         if case .view(let view) = shown { view as? any ZoomingDocument } else { nil }
     }
 
-    /// Shows the file, and again each time its time or size changes, until the task is cancelled. Looking at the one
-    /// file also finds it replaced, gone, or back.
     func follow() async {
         var last: FileStamp??
         while !Task.isCancelled {
@@ -132,7 +124,7 @@ func readForViewer(_ page: DocumentPage, drawingPages: String? = editorPageFolde
                     case .failed(let why): shown = .failed(why)
                     }
                 }
-                new.stayed = { [weak self] in self?.stayed = $0 }
+                new.linkRefused = { [weak self] in self?.refusedLink = $0 }
                 web = new
                 shown = .view(new)
             }
@@ -151,7 +143,6 @@ private final class PDFLinks: NSObject, @preconcurrency PDFViewDelegate {
 final class DocumentPDFView: PDFView, ZoomingDocument {
     private let links = PDFLinks()
 
-    /// The new document at the page and the size the reader had.
     func show(_ new: PDFDocument) {
         delegate = links
         guard let old = document else {
@@ -215,10 +206,8 @@ private struct ReaderView: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) { (nsView as? DocumentTextView)?.setScale(scale) }
 }
 
-/// A document in the detail's place, read-only.
 struct DocumentViewer: View {
     let page: DocumentPage
-    /// The editor the settings name, for 다른 앱으로 열기.
     let storedEditor: String
     let close: () -> Void
     @State private var reader: DocumentReader
@@ -252,7 +241,7 @@ struct DocumentViewer: View {
                 Button("다른 앱으로 열기") {
                     notice = openElsewhere(page.path, stored: storedEditor) { why in Task { @MainActor in notice = why } }
                 }
-                if let address = page.address {
+                if let address = page.webAddress {
                     Button("브라우저에서 열기") { openInWebBrowser(address) }.help(address.absoluteString)
                 }
                 Spacer(minLength: 8)
@@ -264,7 +253,7 @@ struct DocumentViewer: View {
             }
             .controlSize(.small)
             if let notice { said(notice) }
-            if let stayed = reader.stayed { said("뷰어는 문서 안의 링크를 열지 않습니다: \(stayed.absoluteString)") }
+            if let refused = reader.refusedLink { said("뷰어는 문서 안의 링크를 열지 않습니다: \(refused.absoluteString)") }
         }
     }
 

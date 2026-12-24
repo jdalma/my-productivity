@@ -28,7 +28,6 @@ private func row(_ link: String?, folder: String, title: String = "Example") -> 
     DocumentRow(id: 0, line: DocumentLine(title: title, link: link, note: "an example note"), target: documentTarget(link, folder: folder))
 }
 
-/// `path` as `openFile` writes it to the log.
 private func logged(_ path: String) -> String { URL(fileURLWithPath: path).resolvingSymlinksInPath().path }
 
 private func lines(_ path: String) -> [String] {

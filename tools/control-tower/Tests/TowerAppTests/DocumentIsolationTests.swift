@@ -6,13 +6,8 @@ import TowerTestSupport
 import WebKit
 @testable import TowerApp
 
-// A document's script against the viewer's web view: what it asks of the network, of other files and of the app. Every
-// way out is tried in a plain web view too, so a way that stopped working by itself does not pass as closed.
-
-/// False on a macOS without the switch `stopNameLookups` turns: a document's script does not run at all there.
 @MainActor private var scriptsRun: Bool { stopNameLookups(WKPreferences()) }
 
-/// Counts what reaches 127.0.0.1: the path of each HTTP request, `tcp` for a connection that sent none, `udp`.
 private final class Outside: @unchecked Sendable {
     private let queue = DispatchQueue(label: "outside")
     private let tcp: NWListener, udp: NWListener
@@ -67,7 +62,6 @@ private final class Outside: @unchecked Sendable {
     return false
 }
 
-/// Tries each way out by its name; `window.tried` is set once all of them had their time.
 private func escapingPage(_ ports: (tcp: Int, udp: Int)) -> String {
     """
     <!doctype html><meta charset="utf-8"><title>escape</title>
@@ -147,7 +141,6 @@ private func escapingPage(_ ports: (tcp: Int, udp: Int)) -> String {
     _ = (window, plainWindow)
 }
 
-/// Reads each address it is given and says which ones gave it something.
 private func readingPage(_ addresses: [String]) throws -> String {
     let list = String(decoding: try JSONEncoder().encode(addresses), as: UTF8.self)
     return """
@@ -204,7 +197,6 @@ private func readingPage(_ addresses: [String]) throws -> String {
         #expect(try await shown.evaluateJavaScript("window.handlers") as? Int == 0, "no function of the app to call")
     }
 
-    // the same page as a file, let into its folder: it does read the file, so the page above did try
     let plain = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
     let plainWindow = inAWindow(plain)
     plain.loadFileURL(page, allowingReadAccessTo: folder)
@@ -215,8 +207,7 @@ private func readingPage(_ addresses: [String]) throws -> String {
     _ = (window, plainWindow)
 }
 
-/// The names asked for on the local network (multicast DNS), which carry what a page puts in them. Python listens:
-/// a socket of the test process joins the group and gets none of the packets (macOS 26).
+/// Python listens: a socket of the test process joins the group and gets none of the packets (macOS 26).
 private final class NameLookups {
     private let python = Process()
     private let packets = FileManager.default.temporaryDirectory.appending(path: "tower-lookups-\(UUID().uuidString)")

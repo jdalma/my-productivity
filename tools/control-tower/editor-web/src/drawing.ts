@@ -1,5 +1,4 @@
-// The page the document viewer draws an Excalidraw file with (DocumentWebPage.swift). The app calls `show` with the
-// file's text; the drawing is an SVG, so there is nothing to edit. The package carries its fonts: nothing is fetched.
+// The package carries its fonts: nothing is fetched.
 import { exportScene } from '@excalidraw/utils'
 
 type Shown = { width: number; height: number } | { error: string }

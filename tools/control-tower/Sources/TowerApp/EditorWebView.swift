@@ -313,21 +313,17 @@ private final class WeakReplyHandler: NSObject, WKScriptMessageHandlerWithReply 
     }
 }
 
-/// What a page of the app's own scheme gets for a path.
 struct PageAnswer {
     var data: Data
     var type: String
-    /// The Content-Security-Policy it comes with.
     var policy: String?
 }
 
-/// A file of the built pages, and nothing outside their folder (`editorPageFile`).
 func builtPageAnswer(_ folder: String, _ path: String) -> PageAnswer? {
     guard let file = editorPageFile(folder: folder, urlPath: path), let data = FileManager.default.contents(atPath: file) else { return nil }
     return PageAnswer(data: data, type: editorContentType(URL(fileURLWithPath: file).pathExtension))
 }
 
-/// Serves a scheme of the app's own: `answer` gets the URL's path, nil is a 404.
 final class PageScheme: NSObject, WKURLSchemeHandler {
     var answer: (String) -> PageAnswer?
 

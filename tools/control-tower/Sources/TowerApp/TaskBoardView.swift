@@ -670,7 +670,7 @@ struct TaskBoardView: View {
                                               failed: { why in Task { @MainActor in documentNotice = why } }) { path in
                     pick(nil)
                     overviewShown = false
-                    shownPage = DocumentPage(title: row.line.title, path: path, folder: folder)
+                    shownPage = DocumentPage(title: row.line.title, path: path, allowedFolder: folder)
                 }
             }
         }
@@ -743,7 +743,7 @@ struct TaskBoardView: View {
         pick(nil)
         overviewShown = false
         shownPage = DocumentPage(title: [g.id, g.title].compactMap { $0 }.joined(separator: " "), path: g.path,
-                                 folder: documents?.folder ?? (g.path as NSString).deletingLastPathComponent)
+                                 allowedFolder: documents?.folder ?? (g.path as NSString).deletingLastPathComponent)
     }
 
     /// The tickets whose to-do count the lines show: every unfinished task's (v4 §7.2).

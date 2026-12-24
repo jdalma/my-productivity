@@ -42,7 +42,6 @@ private let drawing = """
  "appState":{"viewBackgroundColor":"#ffffff"},"files":{}}
 """
 
-/// The page editor-web builds, nil where it was not built (CI's first run, a Mac without node).
 private let builtPages: String? = {
     let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appending(path: "../../Sources/TowerCore/Resources/editor").standardizedFileURL.path
     return FileManager.default.fileExists(atPath: folder + "/drawing.html") ? folder : nil
@@ -77,7 +76,7 @@ private func why(_ content: DocumentContent) -> String? {
     defer { try? FileManager.default.removeItem(atPath: folder) }
     func read(_ name: String, _ text: String = "x", pages: String? = "/pages") throws -> DocumentContent {
         try text.write(toFile: "\(folder)/\(name)", atomically: true, encoding: .utf8)
-        return readForViewer(DocumentPage(title: name, path: "\(folder)/\(name)", folder: folder), drawingPages: pages)
+        return readForViewer(DocumentPage(title: name, path: "\(folder)/\(name)", allowedFolder: folder), drawingPages: pages)
     }
     guard case .markdown(let blocks) = try read("a.md", "# Title") else { Issue.record("Markdown"); return }
     #expect(blocks == markdownBlocks("# Title"))
@@ -96,15 +95,15 @@ private func why(_ content: DocumentContent) -> String? {
     #expect(why(try read("a.excalidraw", pages: nil))?.contains("editor-web") == true)
     #expect(why(try read("a.zip"))?.contains("그리지 못하는 종류") == true)
     try Data([0xB0, 0xA1]).write(to: URL(fileURLWithPath: "\(folder)/euc.txt"))
-    #expect(why(readForViewer(DocumentPage(title: "", path: "\(folder)/euc.txt", folder: folder)))?.contains("UTF-8") == true)
-    #expect(why(readForViewer(DocumentPage(title: "", path: "\(folder)/a.png", folder: folder + "/other")))?.contains("폴더 밖") == true)
+    #expect(why(readForViewer(DocumentPage(title: "", path: "\(folder)/euc.txt", allowedFolder: folder)))?.contains("UTF-8") == true)
+    #expect(why(readForViewer(DocumentPage(title: "", path: "\(folder)/a.png", allowedFolder: folder + "/other")))?.contains("폴더 밖") == true)
 }
 
 @MainActor @Test(.timeLimit(.minutes(testPatienceMinutes))) func theViewerFollowsItsFile() async throws {
     let folder = try scratch(), path = folder + "/a.txt"
     defer { try? FileManager.default.removeItem(atPath: folder) }
     try "first".write(toFile: path, atomically: true, encoding: .utf8)
-    let reader = DocumentReader(DocumentPage(title: "a", path: path, folder: folder))
+    let reader = DocumentReader(DocumentPage(title: "a", path: path, allowedFolder: folder))
     let following = Task { await reader.follow() }
     defer { following.cancel() }
     func text() -> String? {
@@ -122,7 +121,7 @@ private func why(_ content: DocumentContent) -> String? {
 }
 
 @MainActor @Test func aPDFKeepsItsPageWhenItChangesAndSaysWhyItDoesNotShow() throws {
-    let reader = DocumentReader(DocumentPage(title: "", path: "/a.pdf", folder: "/"))
+    let reader = DocumentReader(DocumentPage(title: "", path: "/a.pdf", allowedFolder: "/"))
     reader.show(.pdf(pdf(pages: 5)))
     guard case .view(let view) = reader.shown, let shown = view as? DocumentPDFView else { Issue.record("not a PDF view"); return }
     let window = inAWindow(shown)
@@ -173,7 +172,7 @@ private func why(_ content: DocumentContent) -> String? {
 }
 
 @MainActor @Test(.timeLimit(.minutes(testPatienceMinutes))) func aBrokenPictureSaysSoAndShowsOnceItIsWhole() async throws {
-    let reader = DocumentReader(DocumentPage(title: "", path: "/a.png", folder: "/"))
+    let reader = DocumentReader(DocumentPage(title: "", path: "/a.png", allowedFolder: "/"))
     reader.show(.web(.image(Data("not a picture".utf8), type: "image/png")))
     #expect(await eventually { if case .failed(let why) = reader.shown { why.contains("그림을 읽지 못했습니다") } else { false } })
     reader.show(.web(.image(picture(.png, width: 30), type: "image/png")))
@@ -181,7 +180,7 @@ private func why(_ content: DocumentContent) -> String? {
 }
 
 @MainActor @Test(.timeLimit(.minutes(testPatienceMinutes))) func aPageShowsAgainWhenItsFileIsBack() async throws {
-    let reader = DocumentReader(DocumentPage(title: "", path: "/a.html", folder: "/"))
+    let reader = DocumentReader(DocumentPage(title: "", path: "/a.html", allowedFolder: "/"))
     func shows() -> Bool { if case .view(let view) = reader.shown { (view as? DocumentWebPage)?.state == .shown } else { false } }
     reader.show(.web(.html(Data("<p>here</p>".utf8))))
     #expect(await eventually { shows() })
@@ -192,16 +191,16 @@ private func why(_ content: DocumentContent) -> String? {
 }
 
 @MainActor @Test(.timeLimit(.minutes(testPatienceMinutes))) func aLinkInAPageStaysInTheViewer() async throws {
-    let reader = DocumentReader(DocumentPage(title: "", path: "/a.html", folder: "/"))
+    let reader = DocumentReader(DocumentPage(title: "", path: "/a.html", allowedFolder: "/"))
     reader.show(.web(.html(Data("<a id=in href='#part'>in</a><a id=out href='https://example.com/out'>out</a><p id=part>한글</p>".utf8))))
     guard case .view(let view) = reader.shown, let page = view as? DocumentWebPage else { Issue.record("not a page"); return }
     #expect(await settled(page) == .shown)
     #expect(try await page.evaluateJavaScript("document.getElementById('part').textContent") as? String == "한글")
     _ = try await page.evaluateJavaScript("document.getElementById('in').click()")
     #expect(await eventually { page.url?.fragment() == "part" }, "a link to a place in the document works")
-    #expect(reader.stayed == nil)
+    #expect(reader.refusedLink == nil)
     _ = try await page.evaluateJavaScript("document.getElementById('out').click()")
-    #expect(await eventually { reader.stayed?.absoluteString == "https://example.com/out" })
+    #expect(await eventually { reader.refusedLink?.absoluteString == "https://example.com/out" })
     #expect(page.url?.scheme == DocumentWebPage.scheme)
 }
 
@@ -210,8 +209,7 @@ func aDrawingIsDrawnWithoutTheNetwork() async throws {
     let page = DocumentWebPage(.drawing(drawing, pages: builtPages!))
     let window = inAWindow(page, width: 224)
     #expect(await settled(page) == .shown)
-    // 400 wide and a margin of 24 on each side; the deleted one far to the right is not part of it
-    #expect(page.pageZoom == 0.5)
+    #expect(page.pageZoom == 0.5, "400 and a margin of 24 on each side; the deleted one far to the right is no part of it")
     #expect(try await page.evaluateJavaScript("document.querySelector('svg').textContent.includes('예시 그림')") as? Bool == true)
     #expect(try await page.evaluateJavaScript("performance.getEntriesByType('resource').filter(e => !e.name.startsWith('ctdoc:') && !e.name.startsWith('data:') && !e.name.startsWith('blob:')).length") as? Int == 0)
     #expect(try await page.evaluateJavaScript("document.querySelector('.style-fonts')?.textContent.includes('data:font') === true") as? Bool == true, "its fonts came with it")

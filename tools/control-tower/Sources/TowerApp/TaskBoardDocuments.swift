@@ -13,8 +13,7 @@ enum DocumentAction: Equatable {
 /// `TOWER_DOCS_FILTER=<words>`: what 문서 걸러 보기 holds when the app starts. Typing does not reach the test instance.
 let documentsFilterAtStart = ProcessInfo.processInfo.environment["TOWER_DOCS_FILTER"] ?? ""
 
-/// What a click on the line does, judged again at the click. A file of a `DocumentKind` opens in the viewer. A line of
-/// the index may name any other file, which leaves the app; the folder's own list has none.
+/// What a click on the line does, judged again at the click.
 func actionOnOpen(_ row: DocumentRow, folder: String) -> DocumentAction {
     let target = if row.isFromFolder, case .file(let listed) = row.target { documentTarget(path: listed, folder: folder) }
         else { documentTarget(row.line.link, folder: folder) }
@@ -35,7 +34,6 @@ enum DocumentFileOpen: Equatable {
     case needsEditor(notInstalled: String?)
     case app(String)
     case defaultApp
-    /// In the viewer.
     case window
 }
 
@@ -126,8 +124,8 @@ func fileOpensByRow(_ rows: [DocumentRow], stored: String) -> [Int: DocumentFile
     Dictionary(rows.compactMap { r in documentFileOpen(r, stored: stored).map { (r.id, $0) } }, uniquingKeysWith: { a, _ in a })
 }
 
-/// Opens a line; `show` takes the path of a file for the viewer. The line to show the user, nil when it went as asked.
-/// Under `TOWER_DRY_RUN` what would leave the app is a line in the log instead.
+/// Opens a line. The line to show the user, nil when it went as asked. Under `TOWER_DRY_RUN` what would leave the app
+/// is a line in the log instead.
 @MainActor func openDocument(_ row: DocumentRow, folder: String, stored: String, dryRun: String? = towerDryRun,
                              appURL: (String) -> URL? = { installedApp($0) },
                              failed: @escaping @Sendable (String) -> Void = { _ in }, show: (String) -> Void) -> String? {
@@ -144,8 +142,7 @@ func openInWebBrowser(_ url: URL, dryRun: String? = towerDryRun) {
     if let dryRun { recordDryRun("open-url \(url.absoluteString)", to: dryRun) } else { NSWorkspace.shared.open(url) }
 }
 
-/// The viewer's 다른 앱으로 열기: an `.html` file in the macOS default app for it, a drawing in its own app or in Finder,
-/// any other in the editor the settings name. As `openDocument`, the line to show the user.
+/// The line to show the user, nil when it went as asked.
 func openElsewhere(_ path: String, stored: String, dryRun: String? = towerDryRun, appURL: (String) -> URL? = { installedApp($0) },
                    drawingApp: (URL) -> URL? = defaultApp, failed: @escaping @Sendable (String) -> Void) -> String? {
     if isDrawing(path) { return openDrawing(path, dryRun: dryRun, app: drawingApp, failed: failed) }

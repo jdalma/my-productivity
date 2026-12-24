@@ -34,7 +34,6 @@ def write(path, text):
 
 
 def png(width, height):
-    """A gradient, red to the right and green downward."""
     rows = b"".join(b"\0" + b"".join(bytes((x * 255 // width, y * 255 // height, 160)) for x in range(width)) for y in range(height))
 
     def chunk(kind, data):
@@ -45,7 +44,6 @@ def png(width, height):
 
 
 def pdf(pages):
-    """A page for each text."""
     objects = ["<< /Type /Catalog /Pages 2 0 R >>",
                f"<< /Type /Pages /Count {len(pages)} /Kids [{' '.join(f'{4 + 2 * i} 0 R' for i in range(len(pages)))}] >>",
                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
@@ -63,7 +61,6 @@ def pdf(pages):
 
 
 def drawing():
-    """Two boxes, an arrow and words in English and Korean, as Excalidraw saves them."""
     def element(i, kind, x, y, w, h, **more):
         return {"id": f"example-{i}", "type": kind, "x": x, "y": y, "width": w, "height": h, "angle": 0, "strokeColor": "#1e1e1e",
                 "backgroundColor": "transparent", "fillStyle": "solid", "strokeWidth": 2, "strokeStyle": "solid", "roughness": 1,

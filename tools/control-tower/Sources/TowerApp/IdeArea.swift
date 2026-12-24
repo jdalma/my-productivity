@@ -43,6 +43,11 @@ final class IdeState {
     /// The open findings of the task a link came from, beside their lines in whichever file the editor shows (G4 W5).
     private(set) var findingMarks: [FindingMark] = []
     var status: String { session?.status ?? "" }
+    /// The buffer the editor shows; nil while a task board link's file is in its place.
+    var shownBuffer: String? { session?.outside == nil ? buffers.shown : nil }
+    var banner: EditorBanner? { shownBuffer == nil ? nil : buffers.banner }
+    /// One open file needs no tab, except while a link's file is in its place: the tab is the way back to it.
+    var showsTabs: Bool { buffers.tabs.count > 1 || (shownBuffer == nil && !buffers.tabs.isEmpty) }
 
     /// Which of the terminal and the editor each screen with a terminal shows.
     var screens = IdeScreens()
@@ -305,19 +310,20 @@ struct IdeArea: View {
         VStack(spacing: 0) {
             bar.padding(.horizontal, 8).padding(.vertical, 4)
             Divider()
-            // buffers (I7): the open files once there are two, and the shown file's banner
-            if state.buffers.tabs.count > 1 {
-                IdeTabs(buffers: state.buffers, written: state.session.map { Set($0.writes.last.keys) } ?? []) { state.showTab($0) }
+            if state.showsTabs {
+                IdeTabs(buffers: state.buffers, shown: state.shownBuffer, written: state.session.map { Set($0.writes.last.keys) } ?? []) { state.showTab($0) }
                 Divider()
             }
-            if let banner = state.buffers.banner {
-                IdeBanner(banner: banner) { choice in Task { await state.session?.choose(choice) } }
+            if let banner = state.banner {
+                IdeBanner(banner: banner, copy: { Task { await state.session?.copyShown() } }) { choice in
+                    Task { await state.session?.choose(choice) }
+                }
                 Divider()
             }
-            if let shown = state.buffers.shown, let problem = state.buffers.files[shown]?.saveProblem {
+            if let shown = state.shownBuffer, let problem = state.buffers.files[shown]?.saveProblem {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
-                    Text(problem).scaledFont(.callout).lineLimit(2)
+                    Text(splitPath(shown).name + " · " + problem).scaledFont(.callout).lineLimit(2)
                     Spacer(minLength: 8)
                     Button("닫기") { state.session?.dismissSaveProblem(shown) }
                 }

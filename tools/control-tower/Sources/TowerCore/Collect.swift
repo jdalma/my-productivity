@@ -96,7 +96,9 @@ func join(teams: [TeamSeed], panes: [Pane], claude: [ClaudeRecord], codex: [Code
         // Claude Code records its pane in `tmux`, but not always (T111): without it, the ancestors, as for Codex;
         // a Claude started inside another Claude is that one's child, not the pane's worker
         let pane = c.tmux.map { paneById[$0.pane] } ?? paneAbove(c.pid, inside: claudePids)
-        let tmux = c.tmux ?? pane.map(tmuxOf)
+        // one started while the app's terminal shows its pane records the app's own session (`ct-…`), not the pane's
+        let recorded = c.tmux.flatMap { $0.session.hasPrefix("ct-") && pane != nil ? nil : $0 }
+        let tmux = recorded ?? pane.map(tmuxOf)
         let title = pane?.title.nonEmpty ?? c.name.nonEmpty ?? ""
         let proc = Proc(pid: c.pid, cwd: c.cwd, startedAt: c.startedAt, status: c.status, since: c.since,
                         transcript: c.transcript, title: title)

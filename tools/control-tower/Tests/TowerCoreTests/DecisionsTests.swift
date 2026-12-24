@@ -173,8 +173,6 @@ private func waitOfT1(at: String) throws -> TaskBoardStatus {
     let r = { (status: Int32, out: String) in CommandResult(status: status, stdout: out, stderr: "") }
     #expect(decisionAnswerOutcome(r(0, #"{"ok":true,"decision":{"id":"D#1"},"notified":["pm"]}"#)) == .recorded(warning: nil))
     #expect(decisionAnswerOutcome(r(0, #"{"ok":true,"notified":[],"warning":"pm pane busy"}"#)) == .recorded(warning: "pm pane busy"))
-    #expect(decisionAnswerOutcome(r(1, #"{"ok":false,"code":"invalid-transition","message":"already answered"}"#))
-        == .failed("already answered"))
     // a my-team from before T173 takes `user` for a worker it does not know
     guard case .failed(let old) = decisionAnswerOutcome(r(1, #"{"ok":false,"code":"forbidden","message":"'user' is not in team lab"}"#)) else {
         Issue.record("not a failure"); return
@@ -182,6 +180,13 @@ private func waitOfT1(at: String) throws -> TaskBoardStatus {
     #expect(old.contains("설치된 my-team"))
     #expect(decisionAnswerOutcome(r(2, "boom")) == .failed("my-team이 2로 끝났습니다: boom"))
     #expect(decisionAnswerOutcome(nil) == .failed("my-team을 실행하지 못했습니다"))
+}
+
+/// my-team's words for a board-ask already answered and for a task that no longer waits.
+@Test(arguments: ["D#1 is already answered", "T5 is doing; answer needs waiting"])
+func anAnswerToADecisionClosedMeanwhileSaysItWasNotRecorded(said: String) {
+    let r = CommandResult(status: 1, stdout: #"{"ok":false,"code":"invalid-transition","message":"\#(said)"}"#, stderr: "")
+    #expect(decisionAnswerOutcome(r) == .failed("이미 답이 기록됐거나 철회한 결정입니다. 이번에 보낸 답은 기록되지 않았습니다."))
 }
 
 @Test func anAnsweredDecisionShowsAsAnsweredBeforeTheNextRead() throws {

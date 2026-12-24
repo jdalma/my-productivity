@@ -209,6 +209,8 @@ public enum FileOpRefusal: String, Hashable, Sendable, Error {
     case badName
     /// File operations are locked until the user unlocks them (D#5 b).
     case locked
+    /// An open file would take the place of one that the disk no longer has and whose edit is not saved.
+    case unsaved
 }
 
 public enum FileOpResult: Hashable, Sendable {

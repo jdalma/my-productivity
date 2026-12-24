@@ -53,7 +53,9 @@ private func fixtureBoard() throws -> Board { try JSONDecoder().decode(Board.sel
         .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
     #expect(files.count > 5)
     for f in files {
+        // tmux's own `-c`, the folder planResume's session starts in, is no shell's
         let src = try String(contentsOf: f, encoding: .utf8)
+            .replacingOccurrences(of: #""new-session", "-d", "-s", name, "-c", s.workspace"#, with: "")
         for banned in ["send-keys", "send-text", "kill-session", "kill-pane", "kill-server", "kill-window", "/bin/sh", "/bin/bash", "\"-c\""] {
             #expect(!src.contains(banned), "\(f.lastPathComponent) contains \(banned)")
         }

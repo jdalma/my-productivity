@@ -276,7 +276,7 @@ private func fixtureDocuments(_ mode: String? = nil) throws -> (t: String, docum
     #expect(closed.map(\.line.title) == ["Report not written yet", "Outside the folder", "Link out of the folder", "A file address",
                                          "an example line without a link"])
     #expect(closed.dropFirst().map(\.target) == [.blocked(.outside), .blocked(.outside), .blocked(.scheme), .blocked(.noLink)])
-    #expect(d.rows[2].target == .web(URL(string: "https://example.com/canvas")!))
+    #expect(d.rows[3].target == .web(URL(string: "https://example.com/canvas")!))
     #expect(d.rows[0].line.note == "shapes, sizes and an example table (T5)")
     let index = try String(contentsOfFile: d.indexPath, encoding: .utf8)
     #expect(index.matches(of: #/https?://[^\s)]+/#).allSatisfy { $0.output.contains("://example.com") })

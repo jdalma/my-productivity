@@ -386,6 +386,8 @@ struct TaskBoardView: View {
     /// The team's goal order (T214); nil before the first read.
     var goalOrder: GoalOrderRead?
     @State private var query = ""
+    /// A new value gives the list shown the keyboard.
+    @State private var keyboardRequest = 0
     /// A new value scrolls the 순서 view to the picked task's card.
     @State private var orderScrollTo: OrderScroll?
     @State private var doneOpen = false
@@ -500,7 +502,14 @@ struct TaskBoardView: View {
                 Button("다시 읽기", systemImage: "arrow.clockwise", action: reload).help("다시 읽기 (⌘R)")
             }
             ToolbarItem {
-                SearchField(text: $query, prompt: "작업 검색", focusRequest: searchFocus)
+                SearchField(text: $query, prompt: "작업 검색", focusRequest: searchFocus, onReturn: {
+                    guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+                    keyboardRequest += 1
+                    return true
+                }, onDown: {
+                    keyboardRequest += 1
+                    return true
+                })
                     .frame(width: 200)
                     .help("id, 제목, 담당, 리뷰어, 지적에서 찾기 (⌘F)")
             }
@@ -654,23 +663,23 @@ struct TaskBoardView: View {
             if mode == .order {
                 GoalOrderList(read: goalOrder, query: query, selected: selectedTask, pick: pick, prefs: prefs,
                               openGoalFile: openGoalFile, reload: reload,
-                              scrollTo: orderScrollTo, scrolled: { orderScrollTo = nil })
+                              scrollTo: orderScrollTo, scrolled: { orderScrollTo = nil }, keyboardRequest: keyboardRequest)
             } else {
                 TaskPanelList(team: team, status: s, query: query, now: now, selected: selectedTask, pick: pick,
                               prefs: prefs, doneOpen: $doneOpen, pastOpen: $pastOpen, headTarget: $headTarget, arrange: arrange,
                               moveRequest: moveRequest,
                               todoTotals: ticketItems,
-                              workerRow: workerRow, select: select, decisionsRequest: decisionsRequest, columnRoom: $columnRoom)
+                              workerRow: workerRow, select: select, decisionsRequest: decisionsRequest, keyboardRequest: keyboardRequest, columnRoom: $columnRoom)
             }
             Divider()
             DocumentsArea(documents: documents, fileOpens: documentFileOpens, storedEditor: storedEditor, notice: documentNotice,
                           shownPagePath: shownPage?.path, maxHeight: listHeight * DocumentsArea.listShare) { row in
                 guard let folder = documents?.folder else { return }
-                documentNotice = openDocument(row, folder: folder, index: documents?.rows ?? [], stored: storedEditor,
+                documentNotice = openDocument(row, folder: folder, stored: storedEditor,
                                               failed: { why in Task { @MainActor in documentNotice = why } }) { path in
                     pick(nil)
                     overviewShown = false
-                    shownPage = DocumentPage(title: row.line.title, path: path, folder: folder)
+                    shownPage = DocumentPage(title: row.line.title, path: path, allowedFolder: folder)
                 }
             }
         }
@@ -693,11 +702,9 @@ struct TaskBoardView: View {
     @ViewBuilder
     private func detailContent(_ s: TaskBoardStatus, line: TaskLine?, decision: BoardDecision?, now: Date) -> some View {
         if let page = shownPage {
-            DocumentPageView(title: page.title, path: page.path, folder: page.folder) { shownPage = nil }
+            DocumentViewer(page: page, storedEditor: storedEditor) { shownPage = nil }.id(page.path)
         } else if let decision {
-            // its own view for each decision: a choice and words made for one never go with another's answer (R161 S2)
             DecisionDetailView(decision: decision, tasks: s.tasks, team: team, now: now, pick: pick)
-                .id(decision.id)
         } else if let line {
             let shownFamily = family?.ref == TaskRef(team: team, task: line.task.id) ? family : nil
             // the board window has an editor for a worker in a tmux pane: links open there, else they stay text (D#17)
@@ -743,7 +750,7 @@ struct TaskBoardView: View {
         pick(nil)
         overviewShown = false
         shownPage = DocumentPage(title: [g.id, g.title].compactMap { $0 }.joined(separator: " "), path: g.path,
-                                 folder: documents?.folder ?? (g.path as NSString).deletingLastPathComponent)
+                                 allowedFolder: documents?.folder ?? (g.path as NSString).deletingLastPathComponent)
     }
 
     /// The tickets whose to-do count the lines show: every unfinished task's (v4 §7.2).

@@ -10,6 +10,7 @@ export default defineConfig({
     emptyOutDir: true,
     assetsInlineLimit: 0,
     chunkSizeWarningLimit: 4096,
+    rollupOptions: { input: ['index.html', 'drawing.html'] },
   },
   worker: { format: 'es' },
 })

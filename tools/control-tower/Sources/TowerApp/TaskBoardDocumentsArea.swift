@@ -102,18 +102,18 @@ struct DocumentsArea: View {
             }
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .task(id: [folder, unfolded && allOpen ? "shown" : "", storedEditor] + picked.sorted()) { await readFolder() }
+        .task(id: [folder, unfolded && allOpen ? "shown" : "", storedEditor]) { await readFolder() }
     }
 
     private func readFolder() async {
         guard unfolded, allOpen, !folder.isEmpty else { return }
-        let (folder, storedEditor, picked) = (folder, storedEditor, picked)
+        let (folder, storedEditor) = (folder, storedEditor)
         while !Task.isCancelled {
             let known = folderFiles
             let (list, files, opens) = await Task.detached { () -> (FolderList, [FolderDocument], [Int: DocumentFileOpen]) in
                 guard case .listed(let files) = listFolderDocuments(folder, known: known) else { return (.missing, [], [:]) }
                 let rows = TowerCore.folderRows(files)
-                return (.rows(rows), files, fileOpensByRow(rows, stored: storedEditor, picked: picked))
+                return (.rows(rows), files, fileOpensByRow(rows, stored: storedEditor))
             }.value
             guard !Task.isCancelled else { return }
             (folderList, folderFiles, folderOpens) = (list, files, opens)
@@ -205,7 +205,7 @@ struct DocumentsArea: View {
         let blocks = blocks
         HStack(spacing: 8) {
             listHead("모든 문서", count: folderRows.isEmpty ? "" : documentCount(blocks.map(\.count).reduce(0, +), of: folderRows.count),
-                     open: $allOpen, help: "문서 폴더의 Markdown, HTML, PDF 파일")
+                     open: $allOpen, help: "문서 폴더의 Markdown, HTML, PDF, Excalidraw, 이미지, 글 파일")
             Spacer(minLength: 8)
             if allOpen {
                 Picker("모든 문서 순서", selection: $byFolder) {

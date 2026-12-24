@@ -71,9 +71,7 @@ struct TaskBoardWindow: View {
                 ProgressView("수집 중…").frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .environment(\.answerDecision) { d, chosen, answer in
-            await tower.answerDecision(team: target.team, decision: d, chosen: chosen, answer: answer)
-        }
+        .environment(\.decisionAnswers, tower.decisionAnswers)
         .navigationTitle("\(target.team) 작업판")
         .scaledFont(.body)
         .frame(minWidth: 520, minHeight: 360)

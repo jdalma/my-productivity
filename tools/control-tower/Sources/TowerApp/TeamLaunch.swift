@@ -198,7 +198,7 @@ func newTeamCommand(teams: String, claude: String) -> [String] {
 
 /// What Claude is asked first in a new-team terminal.
 let newTeamPrompt = """
-    ~/teams 에 my-team 팀을 새로 만들고 띄운다. 먼저 나에게 팀의 목적, 어느 팀(group, 예: nudake)의 피처인지, 필요한 워커(이름·역할·작업 폴더·할 일)를 묻는다. \
+    ~/teams 에 my-team 팀을 새로 만들고 띄운다. 먼저 나에게 팀의 목적, 어느 팀(group, 예: shop)의 피처인지, 필요한 워커(이름·역할·작업 폴더·할 일)를 묻는다. \
     답을 들으면 my-team 스킬의 config 형식으로 ~/teams/<team_name>.json 을 쓰고, 팀을 알려 줬으면 그 값을 "group" 에 넣는다. 기존 ~/teams/*.json 을 참고하되 \
     보드가 이어 띄우기용으로 쓴 *.resume.json 은 옛 세션 id가 들어 있으니 참고하지 않고, \
     같은 git 저장소를 고치는 워커가 둘 이상이면 워커마다 `git worktree add <저장소>/.worktrees/<워커> -b <team>/<워커>` 로 \

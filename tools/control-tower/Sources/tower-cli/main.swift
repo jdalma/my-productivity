@@ -8,6 +8,8 @@ import TowerCore
 // --usage [today|week|month] [--timing]: Claude Code token usage for the period (week when not given) as JSON, after
 //   reading what is new in the transcripts. --timing: the seconds and the files of that reading on stderr, and of
 //   one more right after it.
+// --outputs <team> [--timing]: the documents the team made outside its documents folder and the artifacts it
+//   published, as JSON. --timing: the seconds of each reading, and of one more right after the last, on stderr.
 let args = Array(CommandLine.arguments.dropFirst())
 
 func printJSON(_ value: some Encodable, dates: JSONEncoder.DateEncodingStrategy = .deferredToDate) throws {
@@ -53,6 +55,22 @@ struct DiffSummary: Encodable {
     }
 }
 
+/// `--outputs` output.
+struct OutputsSummary: Encodable {
+    struct Document: Encodable { var path, kind, title: String; var worker: String?; var modified: Date }
+    struct Artifact: Encodable { var address, title, worker: String; var published: Date; var source: String?; var matches: Bool? }
+
+    var documents: [Document]
+    var artifacts: [Artifact]
+
+    init(_ o: TeamOutputs) {
+        documents = o.documents.map { Document(path: $0.path, kind: $0.kind.rawValue, title: $0.title, worker: $0.worker, modified: $0.modified) }
+        artifacts = o.artifacts.map {
+            Artifact(address: $0.address, title: $0.title, worker: $0.worker, published: $0.publishedAt, source: $0.source?.path, matches: $0.source?.matchesPublished)
+        }
+    }
+}
+
 if args.contains("--count") {
     let n = myTurnCount(await collect())
     if n > 0 { print(n) }
@@ -90,7 +108,29 @@ if args.contains("--count") {
         }
     }
     try printJSON(ledger.report(period), dates: .iso8601)
+} else if let i = args.firstIndex(of: "--outputs"), args.indices.contains(i + 1) {
+    let team = args[i + 1]
+    var board: TaskBoardStatus?
+    switch readTaskBoard(team: team) {
+    case .ok(let status): board = status
+    case .failed(let why): FileHandle.standardError.write(Data("without the task board: \(why)\n".utf8))
+    }
+    var outputs = TeamOutputs()
+    func read() async {
+        let started = Date()
+        outputs = await TeamOutputsLedger.shared.outputs(team: team, board: board)
+        if args.contains("--timing") {
+            FileHandle.standardError.write(Data(String(format: "read %.2fs, task families left %d\n", Date().timeIntervalSince(started), outputs.unreadFamilies).utf8))
+        }
+    }
+    var before: Int
+    repeat {
+        before = outputs.unreadFamilies
+        await read()
+    } while outputs.unreadFamilies > 0 && (before == 0 || outputs.unreadFamilies < before)
+    if args.contains("--timing") { await read() }
+    try printJSON(OutputsSummary(outputs), dates: .iso8601)
 } else {
-    FileHandle.standardError.write(Data("usage: tower-cli --once | --count | --history [--limit N] | --diff <dir> | --usage [today|week|month] [--timing]\n".utf8))
+    FileHandle.standardError.write(Data("usage: tower-cli --once | --count | --history [--limit N] | --diff <dir> | --usage [today|week|month] [--timing] | --outputs <team> [--timing]\n".utf8))
     exit(2)
 }

@@ -19,20 +19,17 @@
  */
 
 import { join, basename, dirname, resolve } from 'path';
-import { appendFile, mkdir, readFile, writeFile } from 'fs/promises';
+import { appendFile, mkdir, readFile } from 'fs/promises';
 import { execFileSync } from 'child_process';
 import { homedir } from 'os';
 
 import { loadManifest, manifestPathForTeam, resolveTeamManifest } from './_manifest.js';
 import { WORKER_NAME_PATTERN, validateWorker } from '../config/parser.js';
-import { AGENT_CLI, stripSessionArgs, validateAgentCLIs } from './start.js';
+import { validateAgentCLIs } from './start.js';
 import { sanitizeName } from '../lib/team-name.js';
 import { USER } from '../board/core/rules.js';
-import { ensureWorkerStateDir, generateWorkerOverlay } from '../lib/worker-bootstrap.js';
 import { atomicWriteJson } from '../lib/fs-utils.js';
-import { guardLaunch } from '../lib/worker-guard.js';
-import { protocolReloadHook } from '../lib/protocol-reload.js';
-import { statusHooks } from '../lib/status-hook.js';
+import { AGENT_CLI, manifestEntry, overlayPathOf, prepareWorker, rosterEntry, stripSessionArgs } from '../lib/worker-launch.js';
 import {
     isWorkerAlive, addWorkerPane, sendToWorker,
     spawnWorkerInPane, waitForPaneReady,
@@ -113,6 +110,7 @@ export async function runAddWorker(opts, deps = {}) {
     // deny rules are this worker's own (--deny push,repo-write): never inherited from the caller (T59)
     if (opts.deny !== undefined) newWorker.deny = String(opts.deny).split(',').map((r) => r.trim()).filter(Boolean);
     if (opts.longLived) newWorker.long_lived = true;
+    if (opts.extraPrompt !== undefined) newWorker.extra_prompt = opts.extraPrompt;
 
     // Resolve --team as EITHER a team name OR a tmux session name (what
     // `tmux ls` shows). resolveTeamManifest scans manifests by session_name
@@ -226,38 +224,10 @@ async function addValidatedWorker(opts, deps, manifest, anchor, newWorker) {
     if (launchArgs.length === 0 && Array.isArray(caller?.launch_args)) launchArgs = stripSessionArgs(caller.launch_args, caller.agent_type);
 
     // ── Step 2: state dir + new worker AGENTS.md (idempotent; no pane yet) ──
-    const stateRoot = manifest.state_root;
-    await ensureWorkerStateDir(opts.team, opts.name, stateRoot);
-
-    // New roster = existing workers + the newcomer. Descriptions come from the
-    // manifest (start persists them), so the newcomer sees real peer roles.
-    const description = (validated.description ?? '').split('\n')[0].trim(); // one line, same as start
-    const teamRoster = [
-        ...manifest.workers.map((w) => ({ name: w.name, agentType: w.agent_type, role: w.description ?? '', teamRole: w.role ?? null })),
-        { name: opts.name, agentType: opts.agentType, role: description, teamRole: workerRole },
-    ];
-    const overlay = generateWorkerOverlay({
-        teamName: opts.team,
-        workerName: opts.name,
-        agentType: opts.agentType,
-        workerRole,
-        bootstrapInstructions: opts.extraPrompt ?? '',
-        instructionStateRoot: stateRoot,
-        cwd,
-        teamRoster,
-        board: manifest.board ?? null,
-        knowledge: manifest.knowledge ?? null,
-    });
-    const overlayPath = join(stateRoot, 'workers', opts.name, 'AGENTS.md');
-    await writeFile(overlayPath, overlay, 'utf-8');
-
-    // deny rules, the protocol reload after a compaction and the status.json writes: hooks passed with
-    // --settings, kept out of the manifest's launch_args (T59)
-    const guard = guardLaunch({
-        agentType: opts.agentType, deny: validated.deny, cwd, workerDir: join(stateRoot, 'workers', opts.name), launchArgs,
-        hooks: { SessionStart: [protocolReloadHook(overlayPath, overlay)], ...statusHooks(join(stateRoot, 'workers', opts.name, 'status.json')) },
-    });
-    if (guard.warning) console.warn(`[my-team] worker '${opts.name}': ${guard.warning}`);
+    // The roster is the existing workers (the manifest keeps their descriptions) + the newcomer.
+    const worker = { ...validated, role: workerRole, launch_args: launchArgs };
+    const { launch } = await prepareWorker(manifest, worker, [...manifest.workers, worker].map(rosterEntry));
+    const overlayPath = overlayPathOf(manifest, opts.name);
 
     // ── Step 3: split a new pane (every failure past here kills this pane) ──
     const { paneId } = await _addWorkerPane(
@@ -266,18 +236,7 @@ async function addValidatedWorker(opts, deps, manifest, anchor, newWorker) {
 
     try {
         // ── Step 4: spawn the worker CLI (full envVars block, like start) ──
-        const startConfig = {
-            teamName: opts.team,
-            workerName: opts.name,
-            launchBinary: AGENT_CLI[opts.agentType].bin,
-            launchArgs: [...launchArgs, ...guard.args],
-            envVars: {
-                MY_TEAM_WORKER: `${opts.team}/${opts.name}`,
-                MY_TEAM_STATE_ROOT: stateRoot,
-                OMC_TEAM_WORKER: `${opts.team}/${opts.name}`,
-            },
-        };
-        const launched = await _spawnWorkerInPane(manifest.session_name, paneId, startConfig);
+        const launched = await _spawnWorkerInPane(manifest.session_name, paneId, launch);
         if (launched === false) {
             console.warn(`[my-team] '${opts.name}' pane ${paneId} created but CLI NOT launched (see warning above)`);
         }
@@ -298,17 +257,7 @@ async function addValidatedWorker(opts, deps, manifest, anchor, newWorker) {
         } catch {
             throw new Error('team was shut down mid-operation (manifest gone)');
         }
-        fresh.workers.push({
-            name: opts.name,
-            pane_id: paneId,
-            cwd,
-            agent_type: opts.agentType,
-            role: workerRole,
-            long_lived: validated.long_lived,
-            description,
-            launch_args: stripSessionArgs(launchArgs, opts.agentType),
-            overlay_path: overlayPath,
-        });
+        fresh.workers.push(manifestEntry(manifest, worker, paneId));
         atomicWriteJson(manifestPathForTeam(opts.team, opts.stateRoot), fresh);
     } catch (err) {
         // Rollback: discard the orphan pane, leave the manifest untouched.

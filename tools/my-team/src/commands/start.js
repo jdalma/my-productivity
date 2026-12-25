@@ -16,7 +16,7 @@
  */
 
 import { execFileSync } from 'child_process';
-import { mkdir, readFile, writeFile, rm, rename } from 'fs/promises';
+import { mkdir, readFile, rm, rename } from 'fs/promises';
 import { existsSync } from 'fs';
 import { homedir } from 'os';
 import { join, normalize, sep } from 'path';
@@ -24,53 +24,18 @@ import { join, normalize, sep } from 'path';
 import { loadConfig, autoDiscoverConfig, missingKnowledge, parseInlineWorkerSpec, validateConfig } from '../config/parser.js';
 import { setStateRoot } from '../lib/state-root.js';
 import {
-    createTeamSession, spawnWorkerInPane, waitForPaneReady,
+    createTeamSession, sendToWorker, spawnWorkerInPane, waitForPaneReady,
     isUnixLikeOnWindows, sanitizeName,
 } from '../lib/tmux-session.js';
 import { tmuxExecAsync } from '../lib/tmux-utils.js';
-import {
-    generateWorkerOverlay, ensureWorkerStateDir,
-} from '../lib/worker-bootstrap.js';
 import { atomicWriteJson } from '../lib/fs-utils.js';
-import { guardLaunch } from '../lib/worker-guard.js';
-import { protocolReloadHook } from '../lib/protocol-reload.js';
-import { statusHooks } from '../lib/status-hook.js';
+import { AGENT_CLI, manifestEntry, overlayPathOf, prepareWorker, rosterEntry } from '../lib/worker-launch.js';
 import { listPanes, runningByManifest } from '../lib/team-liveness.js';
 import { lastHandoff, sendStartupNotices, startupNotice } from '../lib/startup-notice.js';
 import { mailAndState } from './status.js';
 import { decisionsOf } from '../board/core/queries.js';
 import { TERMINAL } from '../board/core/rules.js';
 import { migrateBoardFile, openBoardFileReadonly } from '../board/compose.js';
-
-/** AGENT_TYPE → CLI binary name + install hint. */
-export const AGENT_CLI = {
-    claude: { bin: 'claude', hint: 'npm install -g @anthropic-ai/claude-code' },
-    codex: { bin: 'codex', hint: 'npm install -g @openai/codex' },
-    gemini: { bin: 'gemini', hint: 'npm install -g @google/gemini-cli' },
-    cursor: { bin: 'cursor-agent', hint: 'install cursor-agent CLI' },
-};
-
-/**
- * Drop claude session-binding args (--resume <sid>, --session-id <uuid>, ...)
- * before launch_args are persisted to the manifest. They are valid for this one
- * launch only: add-worker copies the caller's persisted launch_args, so a kept
- * `--resume <sid>` would boot the new peer inside the caller's conversation.
- * Claude-only: other CLIs reuse these letters (codex `-c <key=value>` is config).
- */
-export function stripSessionArgs(args, agentType) {
-    if (agentType !== 'claude') return [...args];
-    const out = [];
-    for (let i = 0; i < args.length; i++) {
-        const a = args[i];
-        if (a === '--resume' || a === '-r' || a === '--session-id') {
-            if (args[i + 1] !== undefined && !args[i + 1].startsWith('-')) i++;
-        } else if (!(a.startsWith('--resume=') || a.startsWith('--session-id=')
-            || a === '--continue' || a === '-c' || a === '--fork-session')) {
-            out.push(a);
-        }
-    }
-    return out;
-}
 
 /**
  * Guard against moving a dangerous path aside. A team's state_root is expected
@@ -244,7 +209,14 @@ export function validateAgentCLIs(config) {
     }
 }
 
-export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
+export async function runStart(opts, deps = {}) {
+    const {
+        listPanes: panes = listPanes,
+        createTeamSession: _createTeamSession = createTeamSession,
+        spawnWorkerInPane: _spawnWorkerInPane = spawnWorkerInPane,
+        waitForPaneReady: _waitForPaneReady = waitForPaneReady,
+        sendToWorker: _sendToWorker = sendToWorker,
+    } = deps;
     const callerCwd = process.cwd();
     const config = resolveConfig(opts, callerCwd);
 
@@ -296,7 +268,7 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
 
     console.log(`[my-team] Creating tmux topology for team '${config.team_name}' with ${workerSpecs.length} worker(s)...`);
 
-    const session = await createTeamSession(config.team_name, workerSpecs, {
+    const session = await _createTeamSession(config.team_name, workerSpecs, {
         newWindow: config.new_window,
         detached: config.detached,
     });
@@ -320,18 +292,9 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
         workers: [],
     };
 
-    // Build roster once so every worker's AGENTS.md can list its peers by name.
-    // Names here are the same strings used as to_worker in send-message and as
+    // The names here are the same strings used as to_worker in send-message and as
     // pane titles, so workers can call each other by what they see on screen.
-    // `role` prefers the worker's `description` (a one-liner written for peers)
-    // and falls back to `extra_prompt` (the worker's own instructions) so
-    // configs predating the `description` field still surface something.
-    const teamRoster = config.workers.map((peer) => ({
-        name: peer.name,
-        agentType: peer.agent_type,
-        role: peer.description || peer.extra_prompt || '',
-        teamRole: peer.role ?? null,
-    }));
+    const teamRoster = config.workers.map(rosterEntry);
 
     for (let i = 0; i < config.workers.length; i++) {
         const w = config.workers[i];
@@ -340,34 +303,14 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
             throw new Error(`tmux did not return a pane for worker '${w.name}'`);
         }
 
-        // 1. state directory
-        await ensureWorkerStateDir(config.team_name, w.name, config.state_root);
-        const workerDir = join(config.state_root, 'workers', w.name);
-        await mkdir(workerDir, { recursive: true });
-
-        // 2. AGENTS.md overlay (per worker)
-        const overlay = generateWorkerOverlay({
-            teamName: config.team_name,
-            workerName: w.name,
-            agentType: w.agent_type,
-            workerRole: w.role ?? null,
-            bootstrapInstructions: w.extra_prompt,
-            instructionStateRoot: config.state_root,
-            cwd: w.cwd,
-            teamRoster,
-            board: config.board,
-            knowledge: config.knowledge,
-            solo: config.solo,
-        });
-        const overlayPath = join(workerDir, 'AGENTS.md');
+        const overlayPath = overlayPathOf(config, w.name);
         // under --continue, the one the worker read last time: its startup notice depends on what changed (T66)
         const previousOverlay = opts.continue ? await readFile(overlayPath, 'utf-8').catch(() => null) : null;
-        await writeFile(overlayPath, overlay, 'utf-8');
+        const { overlay, launch } = await prepareWorker(config, w, teamRoster);
         overlays.set(w.name, { previous: previousOverlay, current: overlay });
 
-        // 5. spawn CLI in pane
-        const agentBin = AGENT_CLI[w.agent_type].bin;
-        const launchArgs = Array.isArray(w.launch_args) ? w.launch_args : [];
+        const agentBin = launch.launchBinary;
+        const launchArgs = w.launch_args;
 
         // Warn on known dangerous flags but do not block — caller owns the risk.
         const dangerousFlags = launchArgs.filter((a) => /^--dangerously-/.test(a));
@@ -377,28 +320,7 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
             );
         }
 
-        // deny rules, the protocol reload after a compaction and the status.json writes: hooks passed with
-        // --settings, kept out of the manifest's launch_args (T59)
-        const guard = guardLaunch({
-            agentType: w.agent_type, deny: w.deny, cwd: w.cwd, workerDir, launchArgs,
-            hooks: { SessionStart: [protocolReloadHook(overlayPath, overlay)], ...statusHooks(join(workerDir, 'status.json')) },
-        });
-        if (guard.warning) console.warn(`[my-team] worker '${w.name}': ${guard.warning}`);
-
-        const startConfig = {
-            teamName: config.team_name,
-            workerName: w.name,
-            launchBinary: agentBin,
-            launchArgs: [...launchArgs, ...guard.args],
-            envVars: {
-                ...(w.env || {}),
-                // after the config's env, so nothing there can rename the worker (T58)
-                MY_TEAM_WORKER: `${config.team_name}/${w.name}`,
-                MY_TEAM_STATE_ROOT: config.state_root,
-                OMC_TEAM_WORKER: `${config.team_name}/${w.name}`, // OMC compat
-            },
-        };
-        const launched = await spawnWorkerInPane(session.sessionName, pane.paneId, startConfig);
+        const launched = await _spawnWorkerInPane(session.sessionName, pane.paneId, launch);
         const argsHint = launchArgs.length > 0 ? ` args=[${launchArgs.join(' ')}]` : '';
         if (launched === false) {
             console.warn(`[my-team] worker '${w.name}' pane ${pane.paneId} created but CLI NOT launched (see warning above)`);
@@ -406,28 +328,13 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
             console.log(`[my-team] Spawned worker '${w.name}' in pane ${pane.paneId} (cwd: ${w.cwd}, cli: ${agentBin}${argsHint})`);
         }
 
-        manifest.workers.push({
-            name: w.name,
-            pane_id: pane.paneId,
-            cwd: w.cwd,
-            agent_type: w.agent_type,
-            // Persisted so send-message can enforce role routing per call.
-            role: w.role ?? null,
-            // Persisted so a message to this worker can tell whether to wake it in a new conversation.
-            long_lived: w.long_lived === true,
-            // Persisted so the roster served by mailbox-list / api roster and
-            // add-worker's overlay carry the same one-liner peers saw at boot.
-            description: (w.description || w.extra_prompt || '').split('\n')[0].trim(),
-            // Persisted so a worker-initiated add-worker can inherit them.
-            launch_args: stripSessionArgs(launchArgs, w.agent_type),
-            overlay_path: overlayPath,
-        });
+        manifest.workers.push(manifestEntry(config, w, pane.paneId));
     }
 
     // Wait for all panes ready (best effort), then send startup triggers
     console.log('[my-team] Waiting for workers to be ready...');
     await Promise.all(
-        manifest.workers.map((w) => waitForPaneReady(w.pane_id, { timeoutMs: 30000 }))
+        manifest.workers.map((w) => _waitForPaneReady(w.pane_id, { timeoutMs: 30000 }))
     );
 
     // Re-assert @worker_name after workers are ready. The createTeamSession
@@ -455,7 +362,7 @@ export async function runStart(opts, { listPanes: panes = listPanes } = {}) {
         if (notice === null) console.log(`[my-team] '${w.name}' resumes with the same AGENTS.md and no mail: no startup notice.`);
         notices.push({ name: w.name, pane_id: w.pane_id, notice });
     }
-    for (const { name, refused } of await sendStartupNotices(session.sessionName, notices)) {
+    for (const { name, refused } of await sendStartupNotices(session.sessionName, notices, _sendToWorker)) {
         const { pane_id, notice } = notices.find((n) => n.name === name);
         console.warn(`[my-team] startup notice NOT delivered to '${name}' (pane ${pane_id}): ${refused}. Check that pane, then type: ${notice}`);
     }

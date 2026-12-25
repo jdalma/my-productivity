@@ -22,7 +22,7 @@ import { join } from 'path';
 import { execFileSync } from 'child_process';
 
 import { runAddWorker } from '../../src/commands/add-worker.js';
-import { stripSessionArgs } from '../../src/commands/start.js';
+import { stripSessionArgs } from '../../src/lib/worker-launch.js';
 
 /** A real, existing dir to use as a valid --cwd (the worker's cwd must exist). */
 const VALID_CWD = tmpdir();

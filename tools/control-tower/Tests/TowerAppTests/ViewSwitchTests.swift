@@ -180,6 +180,30 @@ private let worker = session("pane:my-team-t:%1", tmux: TmuxRef(session: "my-tea
     #expect(NSHostingView(rootView: WorkerScreenBar(state: state, screen: "pane:%1", openDiff: {})).fittingSize.width <= 428)
 }
 
+private struct CoverProbe: View {
+    @Environment(\.terminalCovered) private var covered
+    let seen: (Bool) -> Void
+    var body: some View { Text("terminal").onChange(of: covered, initial: true) { seen($1) } }
+}
+
+/// The terminal under an editor is told so, and told again when its screen shows it.
+@MainActor @Test func theTerminalUnderAnEditorKnowsItIsCovered() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "tower-cover-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: dir + "/work", withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    try "<html></html>".write(toFile: dir + "/index.html", atomically: true, encoding: .utf8)
+    let state = IdeState(page: URL(fileURLWithPath: dir))
+    var seen: [Bool] = []
+    let window = OffscreenWindow(IdeArea(root: dir + "/work", at: "", state: state, screen: "pane:%1",
+                                         terminal: AnyView(CoverProbe { seen.append($0) })), height: 300)
+    defer { window.close() }
+    #expect(try await window.until { seen == [false] })
+    state.screens.show(editor: true, on: "pane:%1")
+    #expect(try await window.until { seen == [false, true] })
+    state.screens.show(editor: false, on: "pane:%1")
+    #expect(try await window.until { seen == [false, true, false] })
+}
+
 /// The editor's own line of buttons has no 터미널: the way back is the switch over the screen, and ⇧⌘T. Every screen
 /// that shows an editor over a terminal (a team's, a worker's, a single session's in tmux) has that switch.
 @MainActor @Test func theEditorsBarHasNoTerminalButton() throws {

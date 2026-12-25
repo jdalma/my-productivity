@@ -159,6 +159,11 @@ def role_context(overlay_path):
     return rest.rstrip("\n") if sep else None
 
 
+def saved(entry, *keys):
+    # my-team의 설정 검사는 null을 거부한다
+    return {k: entry[k] for k in keys if entry.get(k) is not None}
+
+
 def resume_team(g):
     root, manifest = Path(g["state_root"]), g["manifest"]
     if not manifest:
@@ -178,9 +183,12 @@ def resume_team(g):
         if s and w["agent_type"] == "claude":
             args += ["--resume", s["id"]]
         cfg = {"name": w["name"], "cwd": w["cwd"], "agent_type": w["agent_type"], "launch_args": args}
-        extra = role_context(w.get("overlay_path") or root / "workers" / w["name"] / "AGENTS.md")
+        extra = w.get("extra_prompt")
+        if extra is None:  # 이 칸이 없는 옛 manifest: 브리프는 AGENTS.md에만 있다
+            extra = role_context(w.get("overlay_path") or root / "workers" / w["name"] / "AGENTS.md")
         if extra:
             cfg["extra_prompt"] = extra
+        cfg.update(saved(w, "deny", "long_lived", "env"))
         if w.get("role"):
             cfg["role"] = w["role"]
         # description이 없던 config면 start.js가 extra_prompt 첫 줄을 저장해 둔다. 되돌려 넘기면
@@ -189,8 +197,9 @@ def resume_team(g):
             cfg["description"] = w["description"]
         workers.append(cfg)
         print(f"  {w['name']:<16} {'resume ' + s['id'] if s and '--resume' in args else '새 세션 (최근 트랜스크립트 없음)'}")
-    config = {"team_name": manifest["team_name"], "state_root": str(root), "detached": True, "workers": workers}
-    # ponytail: 원 config의 env는 manifest에 없어 복원 불가. 필요해지면 start.js가 manifest에 env를 저장하게 한다
+    # start는 --continue여도 이 값을 이전 manifest에서 이어받지 않는다
+    config = {"team_name": manifest["team_name"], "state_root": str(root), "detached": True,
+              **saved(manifest, "board", "knowledge", "group", "solo"), "workers": workers}
     with tempfile.NamedTemporaryFile("w", suffix=".json", prefix=f"resume-{manifest['team_name']}-", delete=False) as f:
         json.dump(config, f, ensure_ascii=False, indent=2)
     try:

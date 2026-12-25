@@ -38,8 +38,8 @@ python3 <skill-dir>/scripts/sessions.py resume team:my-app 0b1c...-sessionId
 ```
 
 - 단일: Ghostty 새 탭을 세션 cwd에서 열고 `claude-yolo --resume <sid>` 입력
-- 팀: `~/.my-team/sessions/<team>/manifest.json` + 각 워커 `AGENTS.md`의 `## Role Context`로 config를 재구성 → claude 워커에 `--resume <sid>` 추가 → `my-team start --detached --continue` → Ghostty 새 탭에서 `tmux attach`. 같은 state_root(shutdown된 팀은 복원한 `.bak`)를 쓰므로 mailbox는 유지된다.
+- 팀: `~/.my-team/sessions/<team>/manifest.json`으로 config를 재구성 → claude 워커에 `--resume <sid>` 추가 → `my-team start --detached --continue` → Ghostty 새 탭에서 `tmux attach`. 같은 state_root(shutdown된 팀은 복원한 `.bak`)를 쓰므로 mailbox는 유지된다.
   - 최근 N일 안에 트랜스크립트가 없는 워커는 새 세션으로 뜬다 (출력에 표시됨)
-  - 원 config의 `env`는 manifest에 없어 복원되지 않는다
+  - 팀의 `board`, `knowledge`, `group`, `solo`와 워커의 `deny`, `long_lived`, `env`, `extra_prompt`는 manifest의 값을 쓴다. 옛 manifest에 `extra_prompt`가 없으면 `AGENTS.md`의 `## Role Context`에서 읽는다. 나머지는 manifest에 없으면 복원되지 않는다
 
 출력의 `건너뜀:` 줄과 실패를 그대로 보고한다.

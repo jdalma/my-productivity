@@ -17,7 +17,9 @@ try { current = JSON.parse(readFileSync(file, 'utf-8')); } catch {}
 
 // prints nothing: a UserPromptSubmit hook's stdout would go into the worker's context
 const reason = state === 'blocked' ? input.message ?? input.last_assistant_message ?? input.error : null;
-const next = statusToWrite(current, state, reason, new Date().toISOString(), input.hook_event_name === 'StopFailure');
-if (next) {
+const failed = input.hook_event_name === 'StopFailure';
+const next = statusToWrite(current, state, reason, new Date().toISOString(), failed);
+// an agent_id: a subagent failed, and the worker's own turn goes on
+if (next && !(failed && input.agent_id)) {
     try { atomicWriteJson(file, next); } catch {}
 }

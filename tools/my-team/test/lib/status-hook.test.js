@@ -44,6 +44,14 @@ test('a turn ended by an API error is blocked with the error text; one ended by 
     assert.equal(read(file).state, 'idle');
 }));
 
+test('a subagent ended by an API error leaves the working worker\'s state', () => withFile((file) => {
+    fire(file, 'UserPromptSubmit');
+    fire(file, 'StopFailure', { agent_id: 'a1', agent_type: 'general-purpose', error: 'unknown', last_assistant_message: 'API Error: 400' });
+    assert.equal(read(file).state, 'working');
+    fire(file, 'Notification', { agent_id: 'a1', notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' });
+    assert.equal(read(file).state, 'blocked', 'its permission prompt waits on the user all the same');
+}));
+
 test('the Notification hook is only for prompts that wait on the user, not the idle reminder of every wait', () => {
     const [{ matcher }] = statusHooks('/s/status.json').Notification;
     const types = matcher.split('|');

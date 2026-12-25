@@ -22,7 +22,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 @Test func aTeamRowAttachesItsWholeWindowWithoutChoosingAPane() {
     let t = AttachTarget(session: "my-team-x", window: "@5", pane: nil, othersAttached: false)
     #expect(attachCommand(t, tmux: tmux) == tmux + [
-        "-u", "has-session", "-t", "=my-team-x", ";", "new-session", "-A", "-t", "=my-team-x", "-s", "ct-my-team-x", ";",
+        "-u", "has-session", "-t", "=my-team-x", ";", "has-session", "-t", "@5", ";", "new-session", "-A", "-t", "=my-team-x", "-s", "ct-my-team-x", ";",
         "set-option", "destroy-unattached", "on", ";", "set-option", "mouse", "on", ";", "set-option", "status", "off", ";",
         "set-hook", "-u", "after-select-pane", ";",
         "select-window", "-t", "ct-my-team-x:@5",
@@ -32,6 +32,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 @Test func aWorkerRowAlsoMakesItsPaneActive() {
     let t = AttachTarget(session: "my-team-x", window: "@5", pane: "%7", othersAttached: false)
     #expect(attachCommand(t, tmux: tmux).suffix(4) == [";", "select-pane", "-t", "%7"])
+    #expect(attachCommand(t, tmux: tmux).dropFirst(8).prefix(3) == ["has-session", "-t", "%7"], "asked for before the client attaches")
 }
 
 @Test func aSingleSessionAttachesItsWindow() throws {
@@ -55,7 +56,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     let argv = attachCommand(t, tmux: tmux)
     #expect(argv.filter { $0 == "=a.b:c 한글" }.count == 2, "the session to check and group with is named as it is")
     #expect(argv.contains("ct-a_b_c 한글") && argv.contains("ct-a_b_c 한글:@1"))
-    #expect(argv.filter { $0 == ";" }.count == 7)
+    #expect(argv.filter { $0 == ";" }.count == 8)
 }
 
 @Test func theCommandsAfterAttachingAreArgvToo() {
@@ -201,7 +202,7 @@ private func listPanes(_ names: [(String, String)], layout: String = teamLayout)
     let b = AttachTarget(session: "s", window: "@1", pane: "%2", othersAttached: false, zoom: true)
     #expect(followCommands(from: team, to: a, tmux: ["tmux"]) == [zoomPaneCommand("%1", tmux: ["tmux"])])
     #expect(followCommands(from: a, to: b, tmux: ["tmux"]) == [zoomPaneCommand("%2", tmux: ["tmux"])])
-    #expect(followCommands(from: b, to: team, tmux: ["tmux"]) == [unzoomCommand("ct-s:@1", tmux: ["tmux"])])
+    #expect(followCommands(from: b, to: team, tmux: ["tmux"]) == [unzoomCommand("@1", tmux: ["tmux"])])
     #expect(unzoomCommand("ct-s:@1", tmux: ["tmux"]) == ["tmux", "if-shell", "-F", "-t", "ct-s:@1", "#{window_zoomed_flag}",
                                                          "resize-pane -Z -t ct-s:@1"])
 }
@@ -218,7 +219,7 @@ private func listPanes(_ names: [(String, String)], layout: String = teamLayout)
     let a = AttachTarget(session: "s", window: "@1", pane: nil, othersAttached: false, zoom: false)
     let b = AttachTarget(session: "s", window: "@2", pane: nil, othersAttached: false, zoom: false)
     #expect(followCommands(from: a, to: b, tmux: ["tmux"])
-        == [["tmux", "select-window", "-t", "ct-s:@2"], unzoomCommand("ct-s:@2", tmux: ["tmux"])])
+        == [["tmux", "select-window", "-t", "ct-s:@2"], unzoomCommand("@2", tmux: ["tmux"])])
 }
 
 /// The line of the screen shown, picked again, asks for its zoom again: a pane zoomed with the mouse since is undone.
@@ -226,7 +227,7 @@ private func listPanes(_ names: [(String, String)], layout: String = teamLayout)
     let team = AttachTarget(session: "s", window: "@1", pane: nil, othersAttached: false, zoom: false)
     let worker = AttachTarget(session: "s", window: "@1", pane: "%2", othersAttached: false, zoom: true)
     let loose = AttachTarget(session: "solo", window: "@3", pane: nil, othersAttached: true)
-    #expect(zoomCommands(team, tmux: ["tmux"]) == [unzoomCommand("ct-s:@1", tmux: ["tmux"])])
+    #expect(zoomCommands(team, tmux: ["tmux"]) == [unzoomCommand("@1", tmux: ["tmux"])])
     #expect(zoomCommands(worker, tmux: ["tmux"]) == [zoomPaneCommand("%2", tmux: ["tmux"])])
     #expect(zoomCommands(loose, tmux: ["tmux"]).isEmpty)
 }

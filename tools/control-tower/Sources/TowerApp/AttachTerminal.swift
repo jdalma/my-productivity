@@ -13,6 +13,11 @@ final class AttachLink {
     @ObservationIgnored var picked: ((String) -> Void)?
 }
 
+extension EnvironmentValues {
+    /// The editor is over the terminal.
+    @Entry var terminalCovered = false
+}
+
 /// A tmux window in the detail, filling the height under its head: a tmux client of the app's own, in a session
 /// grouped with the one the user's terminal has (`attachCommand`), so the user's window and active pane stay.
 /// What the user types while the terminal has the keyboard goes to tmux. The caller shows `link.gone`'s reason
@@ -75,6 +80,7 @@ private struct AttachRepresentable: NSViewRepresentable {
         if view.look != look { view.apply(look) }
         context.coordinator.update(in: view, target)
         context.coordinator.reapply(repick)
+        view.covered = context.environment.terminalCovered
         context.coordinator.takeKeyboard(keyboard, view)
     }
 
@@ -86,10 +92,14 @@ private struct AttachRepresentable: NSViewRepresentable {
 @MainActor
 final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
     private let link: AttachLink
+    private let tmux: [String]
     private var target: AttachTarget?
     private var running = false
 
-    init(link: AttachLink) { self.link = link }
+    init(link: AttachLink, tmux: [String] = towerTmux) {
+        self.link = link
+        self.tmux = tmux
+    }
 
     /// The child's own environment: tmux refuses to start inside another tmux (`TMUX`), and the terminal says what
     /// it is. LANG falls back to a UTF-8 locale, which a GUI app launched by launchd lacks.
@@ -104,7 +114,7 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
 
     func start(in view: AttachTerminalView, _ target: AttachTarget) {
         self.target = target
-        let argv = attachCommand(target)
+        let argv = attachCommand(target, tmux: tmux)
         if let dryRun = attachDryRun() {
             recordDryRun(shellCommandLine(argv), to: dryRun)
             link.gone = "시험용 인스턴스에 tmux 소켓(TOWER_TMUX_SOCKET)이 없어 tmux에 붙지 않고 명령만 기록합니다."
@@ -112,9 +122,32 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         }
         link.gone = nil
         view.processDelegate = self
-        view.zoomPane = { [weak self] n in self?.zoomPane(number: n) }
+        takeFKeys(view)
         running = true
         view.startProcess(executable: argv[0], args: Array(argv.dropFirst()), environment: Self.environment())
+    }
+
+    /// Only a team's and a worker's screens zoom a pane: a single session's program has the F keys.
+    private func takeFKeys(_ view: AttachTerminalView) {
+        view.zoomPane = target?.zoom == nil ? nil : { [weak self] n in self?.zoomPane(number: n) }
+    }
+
+    /// Changes what the attached client shows. When tmux refuses, the terminal still shows what it did, which the user
+    /// would take for what they picked: it gives way to the reason and "다시 붙기".
+    private func show(_ commands: [[String]], then done: @escaping () -> Void = {}) {
+        guard !commands.isEmpty else { return }
+        Task {
+            do {
+                try await FocusRunner.run(commands, dryRun: attachDryRun())
+                done()
+            } catch {
+                notShown((error as? CommandError)?.output ?? error.localizedDescription)
+            }
+        }
+    }
+
+    private func notShown(_ reason: String) {
+        if running { link.gone = "고른 화면을 보이지 못했습니다(\(reason))." }
     }
 
     /// The `repick` of the last update: a new one sends the target's zoom again (`zoomCommands`), which F1 to F12 in
@@ -142,21 +175,21 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
     func reapply(_ n: Int) {
         defer { repick = n }
         guard let last = repick, last != n, running, let target else { return }
-        let commands = zoomCommands(target)
-        if !commands.isEmpty { Task { try? await FocusRunner.run(commands, dryRun: attachDryRun()) } }
+        show(zoomCommands(target, tmux: tmux))
     }
 
     func update(in view: AttachTerminalView, _ new: AttachTarget) {
         guard let old = target, old != new else { return }
         // another group gets a view of its own (`TerminalArea` keys it by group): one view never runs two clients
-        guard let commands = followCommands(from: old, to: new) else { return }
+        guard let commands = followCommands(from: old, to: new, tmux: tmux) else { return }
         target = new
-        if !commands.isEmpty { Task { try? await FocusRunner.run(commands, dryRun: attachDryRun()) } }
+        takeFKeys(view)
+        show(commands)
         if new.othersAttached != old.othersAttached, running {
-            let group = new.groupName, ignore = new.othersAttached
+            let group = new.groupName, ignore = new.othersAttached, tmux = tmux
             Task.detached {
-                guard let tty = appClientTTY(group: group) else { return }
-                try? await FocusRunner.run([sizeCommand(clientTTY: tty, ignore: ignore)], dryRun: attachDryRun())
+                guard let tty = appClientTTY(group: group, tmux: tmux) else { return }
+                try? await FocusRunner.run([sizeCommand(clientTTY: tty, ignore: ignore, tmux: tmux)], dryRun: attachDryRun())
             }
         }
     }
@@ -164,13 +197,14 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
     /// F1 is the window's first worker pane (`numberedPanes`); a number past its last pane does nothing.
     func zoomPane(number n: Int) {
         guard running, let t = target else { return }
-        let window = "\(t.groupName):\(t.window)"
-        let link = link
-        Task.detached {
-            let panes = readNumberedPanes(window: window)
+        // not through the app's own session, which the client may still be making
+        let window = t.window, tmux = tmux
+        Task {
+            guard let panes = await Task.detached(operation: { readNumberedPanes(window: window, tmux: tmux) }).value else {
+                return notShown("tmux가 팀의 pane을 알려 주지 않았습니다")
+            }
             guard n < panes.count else { return }
-            try? await FocusRunner.run([zoomPaneCommand(panes[n])], dryRun: attachDryRun())
-            await MainActor.run { link.picked?(panes[n]) }
+            show([zoomPaneCommand(panes[n], tmux: tmux)]) { self.link.picked?(panes[n]) }
         }
     }
 
@@ -189,7 +223,7 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         running = false
         switch exitCode {
         case 0: link.gone = "tmux 클라이언트가 떨어졌습니다."
-        case let code?: link.gone = "터미널이 붙지 못했습니다(tmux 종료 코드 \(code)). tmux 서버나 세션이 없을 수 있습니다."
+        case let code?: link.gone = "터미널이 붙지 못했습니다(tmux 종료 코드 \(code)). tmux 서버나 세션, pane이 없을 수 있습니다."
         case nil: link.gone = "tmux 클라이언트가 신호로 끝났습니다."
         }
     }
@@ -249,6 +283,14 @@ final class AttachTerminalView: LocalProcessTerminalView {
         super.unmarkText()
     }
 
+    /// Ends the syllable being composed, as the input method does before a key it sees: the program reads it first.
+    private func commitComposing() {
+        guard hasMarkedText(), let (marked, _) = lastMarked else { return }
+        // SwiftTerm's insertText drops an attributed string, which input methods mark with
+        insertText((marked as? NSAttributedString)?.string ?? marked, replacementRange: NSRange(location: NSNotFound, length: 0))
+        inputContext?.discardMarkedText()
+    }
+
     private func outputArrived() {
         guard !redeliveryQueued else { return }
         redeliveryQueued = true
@@ -263,8 +305,12 @@ final class AttachTerminalView: LocalProcessTerminalView {
         super.setMarkedText(s, selectedRange: r, replacementRange: NSRange(location: NSNotFound, length: 0))
     }
 
-    override init(frame: CGRect) {
+    override convenience init(frame: CGRect) { self.init(frame: frame, testInstance: testInstanceWindows) }
+
+    init(frame: CGRect, testInstance: TestInstanceWindows?) {
         super.init(frame: frame)
+        // its windows are where nobody sees them, and are still captured
+        if testInstance != nil { suspendsRenderingWhenNotVisible = false }
         focusRingType = .none
         setProcessOutputHandler { [weak self] in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.outputArrived() } }
@@ -274,6 +320,21 @@ final class AttachTerminalView: LocalProcessTerminalView {
     required init?(coder: NSCoder) { nil }
 
     var look: TerminalLook?
+    /// The editor is over it: it is hidden, which stops its drawing, and has no keyboard, so that what the user types
+    /// next never reaches it unseen. Its tmux client and its size stay.
+    var covered = false {
+        didSet {
+            guard covered != oldValue else { return }
+            guard covered else { isHidden = false; return }
+            // a hop later: SwiftUI is in an update here, which the change of first responder would reach into
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.covered else { return }
+                // before AppKit gives a hidden view's keyboard to the next view
+                if self.window?.firstResponder === self { self.window?.makeFirstResponder(nil) }
+                self.isHidden = true
+            }
+        }
+    }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -296,8 +357,8 @@ final class AttachTerminalView: LocalProcessTerminalView {
 
     // Esc, ⌘←, ⌘→, ⌘V and ⌘C for a focused terminal, taken before AppKit offers them to anything else. Esc: the 이동 menu's
     // Esc must not take it from tmux. ⌘K is not taken: the board's search gets it, and the keyboard leaves the terminal.
-    // F1 to F12 are taken wherever the keyboard is in the window but in an editor (`terminalTakesPaneKeys`): picking a
-    // team is enough to move between its workers.
+    // A team's and a worker's screens take F1 to F12 wherever the keyboard is in the window but in an editor
+    // (`terminalTakesPaneKeys`): picking a team is enough to move between its workers.
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         stopFollowing()
@@ -333,14 +394,17 @@ final class AttachTerminalView: LocalProcessTerminalView {
     /// Whether the view took a key pressed in `window`, and acted on it. `pane`: `paneNumber` of the key.
     func takesKey(in window: NSWindow?, pane: Int?, mods: NSEvent.ModifierFlags, code: UInt16, key: String?) -> Bool {
         guard let window, window === self.window else { return false }
-        if let pane, terminalTakesPaneKeys(focus: KeyFocus(responder: window.firstResponder)) {
-            zoomPane?(pane)
+        if let pane, let zoomPane, terminalTakesPaneKeys(focus: KeyFocus(responder: window.firstResponder)) {
+            zoomPane(pane)
             return true
         }
         guard window.firstResponder === self else { return false }
-        if mods.isEmpty, code == 53 { send(data: [0x1b][...]); return true }
-        if let byte = lineEndKey(mods: mods, code: code) { send(data: [byte][...]); return true }
-        if mods == .command, key == "v" { paste(self); return true }
+        if let byte = mods.isEmpty && code == 53 ? 0x1b : lineEndKey(mods: mods, code: code) {
+            commitComposing()
+            send(data: [byte][...])
+            return true
+        }
+        if mods == .command, key == "v" { commitComposing(); paste(self); return true }
         if mods == .command, key == "c", selectionActive { copy(self); return true }
         return false
     }

@@ -195,6 +195,23 @@ func aKilledAppLeavesNoSessionOfItsOwn() throws {
     }
 }
 
+/// Attached to the window all the same, the client would show another worker's pane as if it were the one asked for.
+@Test(.enabled(if: realTmux != nil))
+func aPaneOrWindowThatIsGoneIsNotAttachedTo() throws {
+    try withServer { server in
+        var pane = team, window = team
+        pane.pane = "%99"
+        window.window = "@99"
+        for gone in [pane, window] {
+            let pty = try Pty(attachCommand(gone, tmux: server.tmux), cols: 120, rows: 40)
+            defer { pty.end() }
+            try eventually("the client ends or attaches") { !pty.process.isRunning || server.clients() == ["ct-team"] }
+            #expect(!pty.process.isRunning && pty.process.terminationStatus == 1, "\(gone.pane ?? gone.window)")
+        }
+        #expect(server.sessions() == ["team"])
+    }
+}
+
 @Test(.enabled(if: realTmux != nil))
 func whatIsTypedGoesToTheWorkersPane() throws {
     try withServer { server in
@@ -432,6 +449,27 @@ func aTeamsLinePickedAgainUndoesAZoomMadeSince() throws {
         #expect(try zoomed(server) == "1 %0")
         for c in zoomCommands(whole, tmux: server.tmux) { _ = try runCommand(c, timeout: 10, unset: ["TMUX", "TMUX_PANE"]) }
         #expect(try zoomed(server).hasPrefix("0 "))
+    }
+}
+
+/// A second click, on the team's line again or after a worker's, comes before the client the first one starts is attached.
+@Test(.enabled(if: realTmux != nil))
+func showingTheWholeTeamNeedsNoAttachedClient() throws {
+    try withServer { server in
+        var whole = team
+        whole.zoom = false
+        var worker = team
+        (worker.pane, worker.zoom) = ("%0", true)
+        for commands in [zoomCommands(whole, tmux: server.tmux), try #require(followCommands(from: worker, to: whole, tmux: server.tmux))] {
+            try server.run(zoomPaneCommand("%0", tmux: []))
+            for c in commands {
+                let r = try runCommand(c, timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+                #expect(r.status == 0, "\(r.stderr)")
+            }
+            #expect(try server.run(["display-message", "-p", "-t", "team", "#{window_zoomed_flag}"]) == "0")
+        }
+        try server.run(["set-option", "-p", "-t", "%1", "@worker_name", "w"])
+        #expect(readNumberedPanes(window: whole.window, tmux: server.tmux) == ["%1"], "what F1 to F12 number")
     }
 }
 

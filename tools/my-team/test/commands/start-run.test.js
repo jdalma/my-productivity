@@ -178,6 +178,23 @@ test('--continue without a previous state says so, and names the newest backup t
     });
 });
 
+test('--continue after a new start that was stopped halfway names the backup that start made', async (t) => {
+    const { base, config, stateRoot, out, deps } = setup(t);
+    lastRun(stateRoot);
+    writeFileSync(join(stateRoot, 'events.jsonl'), '{}\n');
+    await assert.rejects(runStart({ config }, { ...deps, spawnWorkerInPane: async () => { throw new Error('stopped'); } }), /stopped/);
+    const [backup] = names(base).filter((n) => n.endsWith('.bak'));
+    out.length = 0;
+    await runStart({ config, continue: true }, deps);
+    assert.equal(out.filter((l) => l.includes(join(base, backup))).length, 1, out.join('\n'));
+
+    // a run that was used is what --continue is for: its older backups are no news
+    writeFileSync(join(stateRoot, 'events.jsonl'), '{}\n');
+    out.length = 0;
+    await runStart({ config, continue: true }, deps);
+    assert.deepEqual(out.filter((l) => l.includes('.bak')), []);
+});
+
 test('--continue names the workers only the last run had, with their unread mail, in one line', async (t) => {
     const { config, stateRoot, out, deps } = setup(t);
     lastRun(stateRoot, { workers: ['pm', 'dev', 'added', 'other'], mail: { added: 2, dev: 1 } });

@@ -8,10 +8,9 @@
  */
 
 import { readFileSync, existsSync, statSync } from 'fs';
-import { isAbsolute, join, normalize, resolve, dirname } from 'path';
+import { isAbsolute, join, resolve, dirname } from 'path';
 import { homedir } from 'os';
 
-import { validateResolvedPath } from '../lib/fs-utils.js';
 import { getStateRootBase } from '../lib/state-root.js';
 import { validateTeamName } from '../lib/team-name.js';
 import { DENY_RULES } from '../lib/worker-guard.js';
@@ -149,20 +148,14 @@ export function validateConfig(cfg, { configPath } = {}) {
     }
 
     // AC-24: state_root must be absolute or ~
-    let resolvedStateRoot;
+    const resolvedStateRoot = join(getStateRootBase(), team_name);
     if (state_root !== undefined) {
         if (typeof state_root !== 'string' || !isAbsoluteOrTilde(state_root)) {
             throw new Error(`state_root must be absolute or start with '~'. Got: ${JSON.stringify(state_root)}`);
         }
-        resolvedStateRoot = normalize(expandTilde(state_root));
-        const base = getStateRootBase();
-        try {
-            validateResolvedPath(dirname(resolvedStateRoot), base);
-        } catch {
-            throw new Error(`state_root ${resolvedStateRoot} is not under ${base}, where the other commands look for a team. Leave state_root out, or set MY_TEAM_STATE_ROOT_BASE to the folder the teams are in.`);
+        if (resolve(expandTilde(state_root)) !== resolvedStateRoot) {
+            throw new Error(`state_root ${state_root} is not ${resolvedStateRoot}, where the other commands look for this team. Leave state_root out, or set MY_TEAM_STATE_ROOT_BASE to the folder the teams are in.`);
         }
-    } else {
-        resolvedStateRoot = join(getStateRootBase(), team_name);
     }
 
     if (!Array.isArray(workers) || workers.length === 0) {

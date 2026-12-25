@@ -46,10 +46,16 @@ test('the default state_root is under MY_TEAM_STATE_ROOT_BASE when it is set, as
     assert.equal(withBase(undefined, () => validateConfig(cfg()).state_root), join(homedir(), '.my-team', 'sessions', 'demo'));
 });
 
-test('a state_root outside the base is refused: no other command would find the team', () => {
+test('a relative MY_TEAM_STATE_ROOT_BASE is made absolute: the workers get the path in folders of their own', () => {
+    assert.equal(withBase('other-base', () => validateConfig(cfg()).state_root), join(process.cwd(), 'other-base', 'demo'));
+});
+
+test('a state_root other than <base>/<team> is refused: no other command would find the team', () => {
     withBase('/tmp/other-base', () => {
-        assert.equal(validateConfig(cfg({ state_root: '/tmp/other-base/copy' })).state_root, '/tmp/other-base/copy');
-        for (const out of ['/tmp/elsewhere/demo', '/tmp/other-base', '/tmp/other-base/../demo', '/tmp/other-base-2/demo']) {
+        for (const same of ['/tmp/other-base/demo', '/tmp/other-base/demo/', '/tmp/x/../other-base/demo']) {
+            assert.equal(validateConfig(cfg({ state_root: same })).state_root, '/tmp/other-base/demo', same);
+        }
+        for (const out of ['/tmp/other-base/copy', '/tmp/elsewhere/demo', '/tmp/other-base', '/tmp/other-base/../demo', '/tmp/other-base-2/demo']) {
             assert.throws(() => validateConfig(cfg({ state_root: out })), /state_root.*MY_TEAM_STATE_ROOT_BASE/s, out);
         }
     });

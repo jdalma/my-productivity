@@ -4,7 +4,7 @@
  */
 
 import { homedir } from 'os';
-import { dirname, join, normalize } from 'path';
+import { dirname, join, resolve } from 'path';
 
 function expandTilde(p) {
     if (p === '~') return homedir();
@@ -15,7 +15,7 @@ function expandTilde(p) {
 /** Base directory for sessions. */
 export function getStateRootBase() {
     const override = process.env.MY_TEAM_STATE_ROOT_BASE?.trim();
-    if (override) return normalize(expandTilde(override));
+    if (override) return resolve(expandTilde(override));
     return join(homedir(), '.my-team', 'sessions');
 }
 

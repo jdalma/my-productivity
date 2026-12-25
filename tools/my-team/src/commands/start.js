@@ -28,6 +28,7 @@ import {
 } from '../lib/tmux-session.js';
 import { tmuxExecAsync } from '../lib/tmux-utils.js';
 import { atomicWriteJson } from '../lib/fs-utils.js';
+import { eventsLogPath } from '../lib/events.js';
 import { tryPidLock } from '../lib/pid-lock.js';
 import { AGENT_CLI, manifestEntry, overlayPathOf, prepareWorker, rosterEntry } from '../lib/worker-launch.js';
 import { shellQuote } from '../lib/worker-guard.js';
@@ -129,13 +130,15 @@ function newestBackup(stateRoot) {
  * Readies `stateRoot` for a run. A new team (`keep` false) never inherits a
  * previous run's mail, work files or events: an existing state_root moves to
  * <state_root>.<timestamp>.bak first, and the start stops if it cannot. `keep` (--continue)
- * uses it as it is, or starts a new team when it holds no run, and says where the newest backup is.
+ * uses it as it is, or starts a new team when it holds no run. When there is no run, or one that was never used (a new
+ * start stopped halfway, after it had moved the state), it says where the newest backup is.
  */
 export async function prepareStateRoot(stateRoot, { keep }) {
     if (keep) {
-        if (!existsSync(join(stateRoot, 'manifest.json'))) {
-            const backup = newestBackup(stateRoot);
-            console.log(`[my-team] --continue: no previous state at ${stateRoot}; starting a new team.`
+        const ran = existsSync(join(stateRoot, 'manifest.json'));
+        const backup = ran && existsSync(eventsLogPath(stateRoot)) ? null : newestBackup(stateRoot);
+        if (!ran || backup) {
+            console.log(`[my-team] --continue: ${ran ? `the last run at ${stateRoot} has no message and no board change.` : `no previous state at ${stateRoot}; starting a new team.`}`
                 + (backup ? ` The newest backup is ${backup}. To continue from it, shut this team down, put that folder in place of ${stateRoot}, and start again.` : ''));
         }
         if (existsSync(join(stateRoot, 'board.db'))) {

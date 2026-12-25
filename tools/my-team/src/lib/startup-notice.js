@@ -9,9 +9,9 @@
  */
 
 import { existsSync, readdirSync, statSync } from 'fs';
-import { dirname, join } from 'path';
+import { homedir } from 'os';
+import { join } from 'path';
 
-import { getStateRootBase } from './state-root.js';
 import { sendToWorker } from './tmux-session.js';
 
 /** sendToWorker refuses a longer message, and the worker then gets nothing (R2 L2). */
@@ -104,7 +104,7 @@ export function recoverNotice(overlayPath, { board = false, handoff = null } = {
  * names a worker that did not answer). Only a bundle made after `since` (the last run's start) counts: an older
  * one belongs to an earlier run. null when there is none.
  */
-export function lastHandoff(team, worker, since, base = join(dirname(getStateRootBase()), 'handoffs')) {
+export function lastHandoff(team, worker, since, base = join(homedir(), '.my-team', 'handoffs')) {
     const dir = join(base, team);
     const start = Date.parse(since ?? '');
     if (!existsSync(dir) || Number.isNaN(start)) return null;

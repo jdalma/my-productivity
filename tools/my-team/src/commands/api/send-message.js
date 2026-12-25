@@ -41,7 +41,6 @@
  */
 
 import { loadManifest } from '../_manifest.js';
-import { setStateRoot } from '../../lib/state-root.js';
 import { AWAITS_ANSWER, MESSAGE_KINDS, logRefusedTrigger, logWake, queueDirectMessage } from '../../lib/tmux-comm.js';
 import { appendMessageEvent } from '../../lib/events.js';
 import { wakeTarget } from '../../lib/fresh-wake.js';
@@ -162,7 +161,6 @@ export async function runApiSendMessage(input, deps = {}) {
 
     const manifest = loadManifest(team_name);
     process.env.MY_TEAM_STATE_ROOT = manifest.state_root;
-    setStateRoot(manifest.state_root);
 
     // Both sender and recipient must be known team members. Sanitizer already
     // removed traversal characters; these checks enforce roster membership so

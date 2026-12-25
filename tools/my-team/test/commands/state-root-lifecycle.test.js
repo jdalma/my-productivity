@@ -441,6 +441,7 @@ test('a start with no manifest is refused while a detached session of the team i
     writeFileSync(config, JSON.stringify({ team_name: 'demo-team', state_root: join(base, 'demo-team'),
         workers: [{ name: 'pm', agent_type: 'claude', cwd: tmpdir() }] }));
     const start = (listPanes) => runStart({ config, dryRun: true }, { listPanes });
+    process.env.MY_TEAM_STATE_ROOT_BASE = base;
     const out = quiet();
     try {
         await assert.rejects(start(async () => [{ session: 'my-team-demo-team-abc1', paneId: '%1', worker: '' }]), /already running/);
@@ -448,6 +449,7 @@ test('a start with no manifest is refused while a detached session of the team i
         assert.equal((await start(async () => [{ session: 'my-team-other-abc1', paneId: '%1', worker: 'pm' }])).dryRun, true);
     } finally {
         out.restore();
+        delete process.env.MY_TEAM_STATE_ROOT_BASE;
         delete process.env.MY_TEAM_STATE_ROOT;
         rmSync(base, { recursive: true, force: true });
     }

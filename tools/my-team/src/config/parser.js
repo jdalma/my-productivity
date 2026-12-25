@@ -8,9 +8,11 @@
  */
 
 import { readFileSync, existsSync, statSync } from 'fs';
-import { isAbsolute, join, resolve, dirname } from 'path';
+import { isAbsolute, join, normalize, resolve, dirname } from 'path';
 import { homedir } from 'os';
 
+import { validateResolvedPath } from '../lib/fs-utils.js';
+import { getStateRootBase } from '../lib/state-root.js';
 import { validateTeamName } from '../lib/team-name.js';
 import { DENY_RULES } from '../lib/worker-guard.js';
 import { USER } from '../board/core/rules.js';
@@ -19,7 +21,16 @@ const VALID_AGENT_TYPES = new Set(['claude', 'codex', 'gemini', 'cursor']);
 const VALID_ROLES = new Set(['orchestrator', 'worker']);
 
 /** Who and where a worker is: my-team sets them at launch, a config may not (T58). */
-const IDENTITY_KEYS = new Set(['MY_TEAM_WORKER', 'OMC_TEAM_WORKER', 'MY_TEAM_STATE_ROOT']);
+const IDENTITY_KEYS = new Set(['MY_TEAM_WORKER', 'OMC_TEAM_WORKER', 'MY_TEAM_STATE_ROOT', 'MY_TEAM_STATE_ROOT_BASE']);
+
+const TEAM_FIELDS = ['team_name', 'group', 'state_root', 'new_window', 'detached', 'board', 'knowledge', 'solo', 'workers'];
+const WORKER_FIELDS = ['name', 'cwd', 'agent_type', 'role', 'description', 'extra_prompt', 'extra_prompt_file', 'env', 'launch_args', 'deny', 'long_lived'];
+
+/** Refuses a name my-team does not know: dropped without a word, `denny` for `deny` is a worker with no rules. */
+function refuseUnknown(object, known, where) {
+    const unknown = Object.keys(object).filter((key) => !known.includes(key));
+    if (unknown.length) throw new Error(`${where} has no ${unknown.map((key) => `'${key}'`).join(', ')}. It takes: ${known.join(', ')}`);
+}
 
 export const WORKER_NAME_PATTERN = /^[a-zA-Z0-9-]+$/;
 
@@ -121,9 +132,10 @@ export function validateConfig(cfg, { configPath } = {}) {
     }
 
     const { team_name, group, state_root, new_window, detached, board, knowledge, solo, workers } = cfg;
-    // solo (optional, T143): the orchestrator does the work itself; my-team solo sets it
-    if (solo !== undefined && typeof solo !== 'boolean') {
-        throw new Error(`solo must be true or false. Got: ${JSON.stringify(solo)}`);
+    refuseUnknown(cfg, TEAM_FIELDS, 'A team config');
+    // solo: the orchestrator does the work itself; my-team solo sets it
+    for (const [name, value] of Object.entries({ solo, new_window, detached })) {
+        if (value !== undefined && typeof value !== 'boolean') throw new Error(`${name} must be true or false. Got: ${JSON.stringify(value)}`);
     }
 
     if (typeof team_name !== 'string' || !team_name) {
@@ -142,9 +154,15 @@ export function validateConfig(cfg, { configPath } = {}) {
         if (typeof state_root !== 'string' || !isAbsoluteOrTilde(state_root)) {
             throw new Error(`state_root must be absolute or start with '~'. Got: ${JSON.stringify(state_root)}`);
         }
-        resolvedStateRoot = expandTilde(state_root);
+        resolvedStateRoot = normalize(expandTilde(state_root));
+        const base = getStateRootBase();
+        try {
+            validateResolvedPath(dirname(resolvedStateRoot), base);
+        } catch {
+            throw new Error(`state_root ${resolvedStateRoot} is not under ${base}, where the other commands look for a team. Leave state_root out, or set MY_TEAM_STATE_ROOT_BASE to the folder the teams are in.`);
+        }
     } else {
-        resolvedStateRoot = join(homedir(), '.my-team', 'sessions', team_name);
+        resolvedStateRoot = join(getStateRootBase(), team_name);
     }
 
     if (!Array.isArray(workers) || workers.length === 0) {
@@ -220,16 +238,19 @@ export function validateWorker(w, idx, seen) {
         );
     }
 
+    for (const field of ['extra_prompt', 'extra_prompt_file']) {
+        if (w[field] !== undefined && typeof w[field] !== 'string') throw new Error(`${where}.${field} must be a string`);
+    }
     // extra_prompt resolution (AC-27)
     let extraPrompt = '';
-    if (typeof w.extra_prompt === 'string' && w.extra_prompt.trim()) {
+    if (w.extra_prompt?.trim()) {
         extraPrompt = w.extra_prompt;
         if (w.extra_prompt_file) {
             console.warn(
                 `[my-team] worker '${w.name}': both extra_prompt and extra_prompt_file set, using inline (file ignored).`
             );
         }
-    } else if (typeof w.extra_prompt_file === 'string' && w.extra_prompt_file) {
+    } else if (w.extra_prompt_file) {
         const filePath = isAbsolute(w.extra_prompt_file)
             ? w.extra_prompt_file
             : expandTilde(w.extra_prompt_file);
@@ -262,6 +283,7 @@ export function validateWorker(w, idx, seen) {
             `${where}.task is no longer supported. Move your task subject/description into 'extra_prompt' (or 'extra_prompt_file'); my-team no longer tracks task lifecycle.`
         );
     }
+    refuseUnknown(w, WORKER_FIELDS, where);
 
     // role (optional): 'orchestrator' initiates/delegates and is the team's
     // cross-team gateway; 'worker' is reply-only (enforced in send-message).
@@ -280,7 +302,7 @@ export function validateWorker(w, idx, seen) {
     // env (optional)
     let env = {};
     if (w.env !== undefined) {
-        if (!w.env || typeof w.env !== 'object') {
+        if (!w.env || typeof w.env !== 'object' || Array.isArray(w.env)) {
             throw new Error(`${where}.env must be an object of string values`);
         }
         for (const [k, v] of Object.entries(w.env)) {

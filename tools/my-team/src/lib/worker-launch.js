@@ -9,6 +9,7 @@ import { writeFile } from 'fs/promises';
 import { join } from 'path';
 
 import { protocolReloadHook } from './protocol-reload.js';
+import { getStateRootBase } from './state-root.js';
 import { statusHooks } from './status-hook.js';
 import { ensureWorkerStateDir, generateWorkerOverlay } from './worker-bootstrap.js';
 import { guardLaunch } from './worker-guard.js';
@@ -113,6 +114,8 @@ export async function prepareWorker(team, worker, teamRoster) {
                 MY_TEAM_WORKER: identity,
                 MY_TEAM_STATE_ROOT: team.state_root,
                 OMC_TEAM_WORKER: identity, // OMC compat
+                // a pane's shell has the tmux server's environment, not the one my-team runs in
+                ...(process.env.MY_TEAM_STATE_ROOT_BASE?.trim() ? { MY_TEAM_STATE_ROOT_BASE: getStateRootBase() } : {}),
             },
         },
     };

@@ -22,7 +22,6 @@ import { homedir } from 'os';
 import { join, normalize, sep } from 'path';
 
 import { loadConfig, autoDiscoverConfig, missingKnowledge, parseInlineWorkerSpec, validateConfig } from '../config/parser.js';
-import { setStateRoot } from '../lib/state-root.js';
 import {
     createTeamSession, sendToWorker, spawnWorkerInPane, waitForPaneReady,
     isUnixLikeOnWindows, sanitizeName,
@@ -235,7 +234,6 @@ export async function runStart(opts, deps = {}) {
 
     // State root setup: env var so OMC-borrowed modules find our root
     process.env.MY_TEAM_STATE_ROOT = config.state_root;
-    setStateRoot(config.state_root);
 
     if (opts.dryRun) {
         console.log('# my-team start --dry-run');

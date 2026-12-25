@@ -7,7 +7,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -96,6 +96,14 @@ test('lastHandoff: the worker file of the newest bundle made since the last run 
     assert.equal(lastHandoff('team', 'pm', '2026-11-22T00:00:00Z', base), join(now, 'team.md'), 'no file of its own: team.md');
     assert.equal(lastHandoff('team', 'core', null, base), null, 'no last run');
     assert.equal(lastHandoff('other', 'core', '2026-11-22T00:00:00Z', base), null, 'no bundle for the team');
+
+    // a trial run with a base of its own does not read the handoffs of the user's team of the same name
+    process.env.MY_TEAM_STATE_ROOT_BASE = join(base, 'sessions');
+    t.after(() => { delete process.env.MY_TEAM_STATE_ROOT_BASE; });
+    assert.equal(lastHandoff('team', 'core', '2026-11-22T00:00:00Z'), null);
+    mkdirSync(join(base, 'handoffs'));
+    renameSync(join(base, 'team'), join(base, 'handoffs', 'team'));
+    assert.equal(lastHandoff('team', 'core', '2026-11-22T00:00:00Z'), join(base, 'handoffs', 'team', '2026-11-22-210000', 'workers', 'core.md'));
 });
 
 test('which launches carry a claude conversation over', () => {

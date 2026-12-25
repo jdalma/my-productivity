@@ -5,11 +5,12 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 import { generateWorkerOverlay } from '../../src/lib/worker-bootstrap.js';
 
 const skill = (name) => readFileSync(new URL(`../../../../plugins/workflow/skills/${name}/SKILL.md`, import.meta.url), 'utf-8');
+const skills = readdirSync(new URL('../../../../plugins/workflow/skills/', import.meta.url)).filter((n) => n.startsWith('my-team'));
 const design = readFileSync(new URL('../../docs/fresh-wake-design.md', import.meta.url), 'utf-8');
 
 test('the succession command of the instructions and of the skill passes add-worker: its team, and the cwd it shares with the worker it follows', () => {
@@ -52,4 +53,16 @@ test('my-team-resume reads the board before the mail', () => {
     const text = skill('my-team-resume');
     const board = text.indexOf('board-inbox'), open = text.indexOf('"open":true'), mail = text.indexOf('mailbox-list');
     assert.ok(board > 0 && open > 0 && board < mail && open < mail, `${board} ${open} ${mail}`);
+});
+
+test('every board-status a skill names says which part of the board: the whole board does not fit an output', () => {
+    const bare = skills.flatMap((name) => skill(name).split('\n').flatMap((line) => line.split('board-status').slice(1)
+        .filter((after) => !/^.{0,40}?("open":true|`?"?task"?`)/.test(after)).map((after) => `${name}: board-status${after.slice(0, 50)}`)));
+    assert.deepEqual(bare, []);
+});
+
+test('a skill that closes a decision with 철회 says what closes a waiting task\'s question, which takes no 철회', () => {
+    const lines = skills.flatMap((name) => skill(name).split('\n')).filter((line) => line.includes('철회'));
+    assert.ok(lines.length > 0);
+    for (const line of lines) assert.match(line, /`D#…`[^\n]*`철회`[^\n]*대기 질문[^\n]*`기타`/);
 });

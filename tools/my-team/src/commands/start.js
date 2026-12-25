@@ -115,14 +115,18 @@ export async function unfinishedBoardSummary(stateRoot) {
     }
 }
 
-/** The newest backup of `stateRoot` that holds a run (its manifest), or null. A plain `<stateRoot>.bak`, which has no time, counts as the oldest. */
+/**
+ * The newest backup of `stateRoot` that holds a run (its manifest), or null. One that was used (it has events) comes
+ * before a newer one that was not. A plain `<stateRoot>.bak`, which has no time, counts as the oldest.
+ */
 function newestBackup(stateRoot) {
     const dir = dirname(stateRoot), name = basename(stateRoot);
     if (!existsSync(dir)) return null;
     const stamp = (n) => n.slice(name.length + 1, -'.bak'.length);
+    const used = (n) => existsSync(eventsLogPath(join(dir, n)));
     const newest = readdirSync(dir)
         .filter((n) => n.startsWith(`${name}.`) && n.endsWith('.bak') && existsSync(join(dir, n, 'manifest.json')))
-        .sort((a, b) => (stamp(a) < stamp(b) ? 1 : -1))[0];
+        .sort((a, b) => used(b) - used(a) || (stamp(a) < stamp(b) ? 1 : -1))[0];
     return newest ? join(dir, newest) : null;
 }
 
@@ -139,7 +143,7 @@ export async function prepareStateRoot(stateRoot, { keep }) {
         const backup = ran && existsSync(eventsLogPath(stateRoot)) ? null : newestBackup(stateRoot);
         if (!ran || backup) {
             console.log(`[my-team] --continue: ${ran ? `the last run at ${stateRoot} has no message and no board change.` : `no previous state at ${stateRoot}; starting a new team.`}`
-                + (backup ? ` The newest backup is ${backup}. To continue from it, shut this team down, put that folder in place of ${stateRoot}, and start again.` : ''));
+                + (backup ? ` The newest backup of a run is ${backup}. To continue from it, shut this team down, put that folder in place of ${stateRoot}, and start again.` : ''));
         }
         if (existsSync(join(stateRoot, 'board.db'))) {
             // the team is down here (runStart's running guard): the one time its board may move to this schema (T50)

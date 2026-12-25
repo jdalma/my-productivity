@@ -178,12 +178,15 @@ test('--continue without a previous state says so, and names the newest backup t
     });
 });
 
-test('--continue after a new start that was stopped halfway names the backup that start made', async (t) => {
+test('--continue after new starts that were stopped halfway names the backup with the last used run', async (t) => {
     const { base, config, stateRoot, out, deps } = setup(t);
     lastRun(stateRoot);
     writeFileSync(join(stateRoot, 'events.jsonl'), '{}\n');
-    await assert.rejects(runStart({ config }, { ...deps, spawnWorkerInPane: async () => { throw new Error('stopped'); } }), /stopped/);
+    const stopped = () => assert.rejects(runStart({ config }, { ...deps, spawnWorkerInPane: async () => { throw new Error('stopped'); } }), /stopped/);
+    await stopped();
     const [backup] = names(base).filter((n) => n.endsWith('.bak'));
+    await stopped();
+    assert.equal(names(base).filter((n) => n.endsWith('.bak')).length, 2, 'the newer backup is of the first stopped start');
     out.length = 0;
     await runStart({ config, continue: true }, deps);
     assert.equal(out.filter((l) => l.includes(join(base, backup))).length, 1, out.join('\n'));

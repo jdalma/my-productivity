@@ -126,7 +126,7 @@ test('a board team hands out, reports and follows work on the board: no line of 
 
 test('T100: pm is told to read in_hand before assigning and what the load warning means; a worker is not', () => {
     const pm = overlay('pm', 'orchestrator', { board: { store: 'sqlite' } });
-    assert.match(pm, /workers\[\]\.in_hand[^\n]*board-status/);
+    assert.match(pm, /`workers\[\]\.in_hand` in `board-status` with `"open":true`/, 'the whole board is too long to read');
     assert.match(pm, /`warning`[^\n]*board-add or board-assign[^\n]*went through anyway/);
     assert.match(pm, /no other worker who has taken a task is free[^\n]*decide whether the task can run in parallel[^\n]*names a worker with no task yet[^\n]*board-assign[^\n]*only when there is no such worker[^\n]*If it cannot, leave it/);
     assert.doesNotMatch(overlay('dev', 'worker', { board: { store: 'sqlite' } }), /in_hand|loaded worker/);
@@ -246,8 +246,10 @@ test('T226: every render forbids creating tmux panes or sessions; a board team\'
 
 test('T55: a land names its unchecked parts and the check as data; the reviewer procedure lives in the my-team skill', () => {
     const dev = overlay('dev', 'worker', { board: { store: 'sqlite' } });
-    assert.match(dev, /`board-land` \([^)]*check \{cmd, result, counts, failures, excused\}[^)]*unverified\)/);
-    assert.match(dev, /`board-verdict` \([^)]*rerun \{cmd, result, counts, failures, excused\}/);
+    const check = '\\{cmd, result, counts \\{pass, fail, skip\\}, failures \\[\\.\\.\\], excused \\[\\{name, why\\}\\]\\}';
+    assert.match(dev, new RegExp(`\`board-land\` \\(id, commit: full hash, check ${check}, focus \\[\\.\\.\\], closes \\[\\.\\.\\], report, unverified \\[\\.\\.\\]\\)`));
+    assert.match(dev, /the fields in parentheses are its input \(`\[\.\.\]`: a list\)/);
+    assert.match(dev, new RegExp(`\`board-verdict\` \\([^)]*rerun ${check}`));
     const skill = readFileSync(new URL('../../../../plugins/workflow/skills/my-team/SKILL.md', import.meta.url), 'utf-8');
     const section = skill.split('### Reviewing a landing')[1]?.split('\n## ')[0] ?? '';
     for (const re of [/sub-agent를 동시에/, /직접 돌린다/, /review-copy/, /working tree에서는 돌리지 않는다/, /`excused`/, /board 사본/, /brief에 그대로/]) assert.match(section, re);
@@ -374,5 +376,34 @@ test('T173: pm is told an answer the user recorded in the app is not recorded ag
     const board = { board: { store: 'sqlite' } };
     for (const pm of [overlay('pm', 'orchestrator', board), overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('solo', null, board)]) {
         assert.match(pm, /answered_by` `user`[^\n]*the user recorded it[^\n]*do not record it again/);
+    }
+});
+
+const pmGuides = () => {
+    const board = { board: { store: 'sqlite' } };
+    return [overlay('pm', 'orchestrator', board), overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('solo', null, board)];
+};
+
+test('pm is told what to do with each field that names stopped work', () => {
+    for (const pm of pmGuides()) {
+        assert.match(pm, /`assignee_gone`[^\n]*board-assign/);
+        assert.match(pm, /`reviewer_gone`[^\n]*another reviewer[^\n]*board-assign/);
+        assert.match(pm, /`stale_doing`[^\n]*`open_decisions`/);
+        assert.match(pm, /`stale_counts`[^\n]*`old_open_decisions`[^\n]*`old_open_findings`[^\n]*`backlog_findings`/);
+    }
+    assert.doesNotMatch(overlay('dev', 'worker', { board: { store: 'sqlite' } }), /reviewer_gone/);
+});
+
+test('pm asks once, at the team\'s start, whether it pushes approved branches and opens their PRs, and announces the answer', () => {
+    for (const pm of pmGuides()) {
+        assert.match(pm, /push approved branches and open their pull requests[^\n]*once[^\n]*`board-ask`[^\n]*`board-announce`[^\n]*never ask again/);
+        assert.match(pm, /reason to hold a branch back[^\n]*`board-note`/, 'a push it holds back says why on the board');
+        assert.match(pm, /A merge, a change to main and a production deploy are asked each time/);
+    }
+});
+
+test('pm is given examples of what it decides itself: how to verify and measure, not who works or how the code is built', () => {
+    for (const pm of pmGuides()) {
+        assert.match(pm, /Decide every other one yourself[^\n]*how to test, whether to test once more, what to measure first, which criterion to judge by/);
     }
 });

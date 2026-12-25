@@ -95,7 +95,7 @@ add-worker Spawn protocol이 메시지 대신 작업판을 가리키는 문장�
   `--allow-shared-cwd`는 사용자가 정할 일이다. 스폰 규약(`--extra-prompt`에 반드시 넣을 문구, orchestrator에게 1통 보고, ticket 구성)이 따른다.
   작업판 팀에서는 일을 메시지 대신 pm이 작업판 task로 올려 그 peer에게 배정한다.
 - **Retiring a peer you spawned**: 일이 끝나고 머지된 peer는 `remove-worker`로 내보낸다. 작업 중인 peer나 자기 자신은 제거하지 않는다.
-- **Succession**: 사용자가 교대를 지시하면 `my-team` 스킬의 Worker succession 절차를 따른다.
+- **Succession**: 사용자가 교대를 지시하면 `my-team` 스킬의 Worker succession 절차를 따른다. 후임은 전임의 cwd에서 뜨므로 `add-worker`에 `--allow-shared-cwd`를 준다.
 - **Closeout**: 사용자가 마무리를 지시하면 `my-team-closeout` 스킬로 증거 기반 최종 보고를 보낸다. 작업판 팀은 `board-land`와 verdict를 먼저 거친다.
 
 `tmux send-keys` 금지와 `my-team msg` 금지는 실제 사고 대응이다. 워커 LLM이 두 우회 경로를 모두 쓴 사례가 있었다.

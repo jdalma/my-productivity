@@ -127,7 +127,27 @@ private func waitOfT1(at: String) throws -> TaskBoardStatus {
     let input = try #require(try JSONSerialization.jsonObject(with: Data(argv[4].utf8)) as? [String: String])
     #expect(input == ["team_name": "lab", "by": "user", "id": "D#1", "chosen": "B", "answer": "둘 다 본다"])
     let waitInput = decisionAnswerArgv(team: "lab", decision: wait, chosen: "기타", answer: "x", myTeam: "m")[4]
-    #expect(waitInput.contains(#""id":"T1""#), "a wait is answered by its task's id")
+    #expect(waitInput.contains(#""id":"T1:1""#), "a wait is answered by its question's id, so a late answer does not land on the next question")
+}
+
+/// A board from before T146 lists no decisions, and a decision may come without an id: the task's id is all there is.
+@Test func aWaitWithoutAQuestionNumberIsAnsweredByItsTasksId() throws {
+    let s = try board(decisions: nil)
+    let wait = try #require(openDecisions(s).first)
+    #expect(wait.id == "T1:?")
+    #expect(decisionAnswerArgv(team: "lab", decision: wait, chosen: "A", answer: "x", myTeam: "m")[4].contains(#""id":"T1""#))
+    var unnamed = wait
+    unnamed.id = "?2"
+    #expect(decisionAnswerArgv(team: "lab", decision: unnamed, chosen: "A", answer: "x", myTeam: "m")[4].contains(#""id":"T1""#))
+}
+
+/// A my-team that takes no question number looks for a task named `T1:1`.
+@Test func aMyTeamThatTakesNoQuestionNumberIsSaidSo() {
+    let said = { (message: String) in
+        decisionAnswerOutcome(CommandResult(status: 1, stdout: #"{"ok":false,"code":"not-found","message":"\#(message)"}"#, stderr: ""))
+    }
+    #expect(said("no task T1:1") == .failed("설치된 my-team이 앱에서 보낸 답을 받지 않습니다. my-team을 새로 설치하거나, 답을 pm에게 알려 주세요."))
+    #expect(said("no task T1") == .failed("no task T1"))
 }
 
 /// The choice reaches my-team with the letters the board gave. A program started by the app gets its arguments with

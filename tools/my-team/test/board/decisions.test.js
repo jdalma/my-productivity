@@ -157,6 +157,47 @@ both('board-inbox: pm sees every open decision, the asker the answers to its que
     assert.deepEqual((await inbox(store, ROSTER, 'rv')).decisions.answered, []);
 });
 
+both('board-inbox: the cursor comes first; an answer carries the question, the choice and the words, and none the reader recorded', async ({ store, as }) => {
+    await as('pm').add({ id: 'T1', title: 't', assignee: 'core', reviewer: 'rv' });
+    await as('pm').ask({ ...brief('pm이 묻고 pm이 적은 질문'), tasks: ['T1'] });
+    await as('pm').answer({ id: 'D#1', chosen: 'A', answer: '사용자: A' });
+    await as('pm').ask(brief('pm이 묻고 사용자가 앱에서 답한 질문', { tasks: ['T1'] }));
+    await as('user').answer({ id: 'D#2', chosen: 'B', answer: 'B로 한다' });
+    await as('core').wait({ id: 'T1', ...brief('core의 질문') });
+    await as('pm').answer({ id: 'T1', chosen: 'A', answer: '[pm 위임] A' });
+
+    const pm = await inbox(store, ROSTER, 'pm');
+    assert.equal(Object.keys(pm)[0], 'cursor', 'a cut output still shows it');
+    assert.deepEqual(pm.decisions.answered, [
+        { id: 'D#2', tasks: ['T1'], question: 'pm이 묻고 사용자가 앱에서 답한 질문', chosen: 'B', answer: 'B로 한다', answered_by: 'user' },
+    ]);
+    assert.deepEqual((await inbox(store, ROSTER, 'pm', pm.cursor)).decisions.answered, []);
+    assert.deepEqual((await inbox(store, ROSTER, 'core')).decisions.answered, [
+        { id: 'T1:1', tasks: ['T1'], question: 'core의 질문', chosen: 'A', answer: '[pm 위임] A', answered_by: 'pm' },
+    ]);
+});
+
+both('a wait is answered and edited by the id the list gives (T1:2) too; the id of a question no longer open is refused', async ({ store, as, list }) => {
+    await as('pm').add({ id: 'T1', title: 't', assignee: 'core', reviewer: 'rv' });
+    await as('core').take({ id: 'T1' });
+    await as('core').wait({ id: 'T1', ...brief('첫 질문') });
+    await as('pm').answer({ id: 'T1:1', chosen: 'A', answer: '첫 답' });
+    await assert.rejects(as('pm').answer({ id: 'T1:1', chosen: 'A', answer: '늦은 답' }), code('invalid-transition'), 'nothing is asked now');
+    await as('core').wait({ id: 'T1', ...brief('두 번째 질문') });
+
+    const late = (err) => err.code === 'invalid-transition' && /T1:1 is not the question T1 waits on now, T1:2/.test(err.message);
+    await assert.rejects(as('user').answer({ id: 'T1:1', chosen: 'B', answer: '첫 질문의 늦은 답' }), late);
+    await assert.rejects(as('core')['decision-edit']({ id: 'T1:1', question: '고침' }), late);
+    await assert.rejects(as('pm').answer({ id: 'T1:3', chosen: 'B', answer: '없는 질문' }), code('invalid-transition'));
+    await assert.rejects(as('pm').answer({ id: 'T9:1', chosen: 'B', answer: '없는 작업' }), code('not-found'));
+    assert.equal((await store.get('task', 'T1')).state, 'waiting');
+
+    await as('core')['decision-edit']({ id: 'T1:2', question: '두 번째 질문, 고침' });
+    await as('user').answer({ id: 'T1:2', chosen: 'B', answer: '둘째 답' });
+    assert.deepEqual((await list()).map((d) => [d.id, d.question, d.answer]), [['T1:1', '첫 질문', '첫 답'], ['T1:2', '두 번째 질문, 고침', '둘째 답']]);
+    assert.equal((await store.get('task', 'T1')).state, 'doing');
+});
+
 both('R3 M1: a task named D1 waits and is answered as before, apart from the decision D#1', async ({ as, list }) => {
     await as('pm').add({ id: 'D1', title: '이름이 D1인 작업', assignee: 'core', reviewer: 'rv' });
     await as('core').wait({ id: 'D1', ...brief('작업 D1의 질문') });

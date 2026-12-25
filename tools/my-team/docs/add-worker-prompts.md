@@ -75,13 +75,13 @@ they see you in the `roster` field of their next mailbox-list.
 | Message Protocol | send-message / mailbox-list / mark-delivered 예시. 비동기 원칙, reply_to 해석 순서, 자기 폴링 의무는 작업판이 없으면 절마다, 작업판 팀은 `### Mailbox: questions and notices only` 한 절로 | 항상 |
 | Rules | 파일 범위, tmux 직접 조작 금지, 중첩 팀 금지, **Parallel work(스폰 규약)**, 피어 제거, 교대 | 항상 |
 | Agent-Type Guidance | claude/codex/gemini/cursor별 팁 | 항상 (타입별 분기) |
-| Role Context | `--extra-prompt` 원문 | extra-prompt 있을 때만 |
+| Role Context | `--extra-prompt` 원문. 워커가 스폰했으면 끝에 "Spawned by …" 문장(§5) | 둘 중 하나가 있을 때만 |
 
 ### `workerRole` 결정 규칙 (`add-worker.js`)
 
 ```js
 const teamUsesRoles = manifest.workers.some((w) => w.role === 'orchestrator' || w.role === 'worker');
-const workerRole = validated.role ?? (teamUsesRoles ? 'worker' : null);
+worker.role ??= teamUsesRoles ? 'worker' : null;
 ```
 
 - 팀에 role 선언 워커가 하나라도 있으면 새 워커는 `worker`(또는 `--role` 명시값).
@@ -95,7 +95,7 @@ const workerRole = validated.role ?? (teamUsesRoles ? 'worker' : null);
 - `roleGuidance('worker')`: "Message your orchestrator ONLY (a) 결정이 필요할 때 question(kind question) 1통, (b) 완료 시 reply_to 최종 보고 1통. No progress updates, no acknowledgements."
 - `roleGuidance('orchestrator')`: "Expect from each worker at most a question when blocked and one final report when done."
 - 커밋 4faba0e가 추가한 문장이 정확히 이 둘이고, 둘 다 §3의 조건에 따라 peer 팀에서는 렌더링되지 않는다.
-- role 팀이더라도 WORKER 섹션의 "your orchestrator(s)"는 `teamRole === 'orchestrator'` 목록이다. `role: worker`인 부모가 스폰하면 부모는 그 목록에 없다. **부모–자식 관계는 프롬프트 어디에도 모델링돼 있지 않다.**
+- role 팀이더라도 WORKER 섹션의 "your orchestrator(s)"는 `teamRole === 'orchestrator'` 목록이다. `role: worker`인 부모가 스폰하면 부모는 그 목록에 없다. 오버레이의 고정 부분만으로는 부모–자식 관계를 알 수 없어, 그 문장을 `add-worker`가 붙인다(§5).
 
 ### 오히려 잦은 메시징을 유도하던 문구 (peer 모드에서 그대로 적용)
 
@@ -115,7 +115,7 @@ const workerRole = validated.role ?? (teamUsesRoles ? 'worker' : null);
 - 명령 예시에 `--extra-prompt "<the brief below>"` 추가.
 - "coordinate with it directly" 삭제.
 - **Spawn protocol** 3줄 신설:
-  1. `--extra-prompt`에 반드시 넣을 문장을 고정 텍스트로 제공. 스폰한 워커 이름이 치환된다: "Spawned by `<me>`. Message `<me>` ONLY (a) when you need a decision to proceed — one question (kind question) — or (b) when the ticket is done — one final report (reply_to the ticket). No progress updates, no acknowledgements: progress goes to your status file and your pane's stdout."
+  1. 누가 띄웠고 언제 메시지를 보내는지는 `add-worker`가 새 워커의 브리프 끝에 붙이므로 `--extra-prompt`에 적지 말라는 안내(아래 "자동으로 붙는 문장").
   2. 티켓 = goal + inputs(file paths) + deliverable + "reply to this message when done". kind `question`으로 보내 최종 보고가 부모의 `sent_pending`에 잡히게 한다.
   3. 부모는 진행 상황을 묻지 않는다. status 파일 또는 `my-team status`로 읽는다.
 
@@ -134,12 +134,16 @@ node -e "import('./src/lib/worker-bootstrap.js').then(m => {
 })"
 ```
 
-### 남은 한계와 다음 단계 후보
+### 자동으로 붙는 문장
 
-자식 쪽 규칙은 **부모 LLM이 `--extra-prompt`에 지시문을 그대로 옮기는 데 의존**한다. 부모가 누락하면 자식은 이전과 같이 peer 규칙만 받는다. 재발하면 다음 중 하나로 올린다.
+`add-worker`는 호출자를 `MY_TEAM_WORKER`로 식별한다. 그 워커가 팀의 manifest에 있으면 `worker-bootstrap.js`의
+`spawnedByNote`가 만든 문장을 새 워커의 `extra_prompt` 끝에 붙인다. 그래서 Role Context에 나오고, manifest에도 남아
+팀을 다시 띄워도 유지된다. 사용자가 직접 실행했거나 다른 팀의 워커가 실행했으면 붙이지 않는다.
 
-1. `add-worker`가 호출자를 `MY_TEAM_WORKER` env로 식별해 Role Context에 "Spawned by X ..." 문단을 **자동 삽입**. 부모 LLM에 의존하지 않아 확정적이지만, 오버레이 생성기에 parent 파라미터가 늘고 사용자가 직접 add-worker 한 경우와 구분이 필요하다.
-2. 현재 WORKER role 규칙을 peer 모드에도 일반화("티켓을 준 피어에게는 blocked/done 시에만"). 검증된 문장을 재사용하지만 "no leader" 모델 정의와 충돌하는 표현이 생겨 문구 조정이 필요하다.
+- 작업판 팀: "Spawned by `<me>`. Your work comes as a board task: … Message `<me>` ONLY when you need a decision to proceed …"
+- 작업판 없는 팀: "Spawned by `<me>`. Message `<me>` ONLY (a) when you need a decision to proceed … or (b) when the ticket is done …"
+
+첫 줄은 "Spawned by `<me>`."뿐이다. `--description`도 `--extra-prompt`도 없는 워커는 이 줄이 로스터의 한 줄 설명이 된다.
 
 ## 5-1. 대응 2 (2026-09-21): 인사 제거 + 파일 겹침 관리 포기
 
@@ -182,11 +186,11 @@ node -e "import('./src/lib/worker-bootstrap.js').then(m => {
 
 | 통제 주체 | 내용 |
 |---|---|
-| 코드가 고정 | ① 오버레이 전체(Role Context 제외), ③ 조인 통지, ② env |
-| 부모 LLM이 작성 | ① Role Context(`--extra-prompt`), ④ 티켓, `--description` 한 줄 |
+| 코드가 고정 | ① 오버레이 전체(Role Context는 끝에 붙는 "Spawned by" 문장만), ③ 조인 통지, ② env |
+| 부모 LLM이 작성 | ① Role Context의 브리프(`--extra-prompt`), ④ 티켓, `--description` 한 줄 |
 | 사용자 | pane 직접 타이핑 (tmux stdin) |
 
-"부모에게 언제 보고할지"는 코드 고정 부분에 없었고, 지금은 코드 고정 부분(Rules)이 부모에게 "extra-prompt에 이 문장을 넣어라"고 지시하는 상태다.
+"부모에게 언제 보고할지"는 코드가 새 워커의 Role Context 끝에 붙인다(§5).
 
 ## 7. 변경 시 체크리스트
 
@@ -194,5 +198,4 @@ node -e "import('./src/lib/worker-bootstrap.js').then(m => {
 - `workerRole` 결정 로직 변경 → §3 코드 블록
 - 조인 통지 문구 변경 → §2 (role 분기 두 벌 모두)
 - 이탈 통지 대상 규칙 변경 → §5-1 (`remove-worker.js`의 `sent_pending` 조회)
-- Spawn protocol 문구 변경 → §5 (렌더링 확인 명령으로 검증)
-- 자동 삽입(§5 후보 1)으로 전환 시 → §4·§5·§6 전부 갱신
+- Spawn protocol이나 `spawnedByNote` 문구 변경 → §5 (렌더링 확인 명령으로 검증). `my-team-closeout`의 `closeout-context.sh`가 "Spawned by X"를 읽으므로 함께 확인한다

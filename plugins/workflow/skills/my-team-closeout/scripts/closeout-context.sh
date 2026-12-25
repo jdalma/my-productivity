@@ -37,6 +37,7 @@ agents=pathlib.Path(root)/'workers'/target/'AGENTS.md'
 txt=agents.read_text() if agents.exists() else ''
 rc=txt.rsplit('\n## Role Context',1)[1] if '\n## Role Context' in txt else ''   # 마지막 헤더 기준 — Rules 본문의 '## Role Context' 언급·spawn 템플릿 예문을 피한다
 m=re.search(r'Spawned by ([A-Za-z0-9-]+)',rc) or re.search(r'Message ([A-Za-z0-9-]+) ONLY',rc)
+if m and m.group(1) not in [w['name'] for w in rows]: m=None   # 교대로 빠진 전임에게는 보고할 수 없다
 spawner=m.group(1) if m else (orch[0] if orch else None)
 tickets=[]
 arch=pathlib.Path(root)/'archive'/f'{target}.jsonl'

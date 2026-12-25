@@ -53,7 +53,7 @@ my-team config를 함께 만들어 볼게요. 아래 항목을 자유로운 형�
 
 ━━ 워커 (필수, 원하는 만큼 줄로 나열) ━━━━━━━━━━━━━━━━━━━
   각 워커 한 줄에 아래를 담아주세요. 불렛/숫자/자연어 무엇이든 OK.
-  • name        워커 식별자         [a-zA-Z0-9-]+ (예: alpha)
+  • name        워커 식별자         [a-zA-Z0-9-]{2,} (예: alpha)
   • cwd         작업 디렉토리        절대경로 또는 ~/ 로 시작
   • agent_type  에이전트 종류        claude / codex / gemini / cursor
   • 합류 이유    이 워커가 맡을 일      자유서술
@@ -99,7 +99,7 @@ my-team config를 함께 만들어 볼게요. 아래 항목을 자유로운 형�
 
 - `team_name`은 `^[a-z0-9][a-z0-9-]{0,48}[a-z0-9]$`
 - 워커 개수 1~10
-- `name`은 `[a-zA-Z0-9-]+`, 워커 간 중복 없음
+- `name`은 `[a-zA-Z0-9-]{2,}`(두 글자 이상), 워커 간 중복 없음 (대소문자만 다른 이름도 중복)
 - `agent_type`은 `claude` / `codex` / `gemini` / `cursor` 중 하나
 - `role`을 하나라도 썼으면 orchestrator 최소 1명 (role을 안 쓴 워커는 worker로 저장한다)
 - `cwd` 디렉토리 존재 — `test -d <path>`
@@ -354,7 +354,7 @@ my-team add-worker --team <team> --name <name> --agent-type <agent_type> --cwd <
 ### 프리셋 없이 추가
 
 1. 입력: `team`, `name`, `agent_type`, 합류 이유, `role`(팀이 role을 쓰면), `--cwd`(항상 필수), 필요하면 `--worktree <branch>`. worktree 모드에서는 `--cwd`에 대상 git repo 경로를 주면 `<repo>/.worktrees/<name>`에서 뜬다. 같은 레포에서 코드를 수정할 워커는 `--worktree`로 띄운다 (add-worker는 다른 워커가 쓰는 cwd를 거부한다).
-2. Step 3(description), Step 4(plugin), Step 6a의 1~3(지식 문서), Step 5(extra_prompt)를 이 워커 1명에 대해 수행한다. team_goal은 현재 팀 config 또는 호출자 자신의 Role Context에서 옮긴다.
+2. Step 3(description), Step 4(plugin), Step 6a의 1~3(지식 문서), Step 5(extra_prompt)를 이 워커 1명에 대해 수행한다. team_goal은 현재 팀 config 또는 호출자 자신의 Role Context에서 옮긴다. 누가 띄웠고 언제 메시지를 보내는지는 add-worker가 extra_prompt 끝에 붙이므로 적지 않는다.
    - 팀의 `knowledge`는 manifest에서 자동으로 들어간다. `$MY_TEAM_STATE_ROOT/manifest.json`(사용자가 호출하면 `~/.my-team/sessions/<team>/manifest.json`, 팀 config에 `state_root`가 있으면 그 아래)의 `knowledge` 경로에 이미 있는 문서는 추천에서 뺀다.
    - 고른 문서는 이 워커의 `## Worker Knowledge`에 넣는다.
    - 리뷰 역할 워커면 Step 5의 `## 리뷰 방식`과 리뷰어용 `## 산출물` 줄을 넣고, claude 워커면 명령에 `--deny push,repo-write`를 붙인다. `deny`는 호출자에게서 물려받지 않으므로 매번 직접 준다.

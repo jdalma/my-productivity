@@ -26,7 +26,7 @@ description: my-team 워커의 작업 종결(closeout) 프로토콜 — 보고 �
 <skill-dir>/scripts/closeout-context.sh <worker>   # 수신자: 보고해 온 워커
 ```
 
-읽기 전용이다. 팀·생성자(`spawner`: Role Context의 "Spawned by X" / "Message X ONLY", 없으면 roster의 orchestrator)·수신했던 티켓 목록·`sent_pending`·status·보고서 경로·git 상태를 JSON으로 준다. `ok:false`면 my-team 워커 pane이 아니다 — 그 사실만 알리고 중단한다.
+읽기 전용이다. 팀·생성자(`spawner`: Role Context의 "Spawned by X" / "Message X ONLY", 없거나 그 워커가 팀에 없으면 roster의 orchestrator)·수신했던 티켓 목록·`sent_pending`·status·보고서 경로·git 상태를 JSON으로 준다. `ok:false`면 my-team 워커 pane이 아니다 — 그 사실만 알리고 중단한다.
 
 ---
 
@@ -150,7 +150,7 @@ ticket: <message_id> · 원 티켓 문서: <경로> · 전임 보고서: <report
 ## 환경
 cwd · branch@head · 워크트리 여부 · 빌드/테스트 명령 · 이번 작업에서 걸린 함정
 ## 후임 투입 초안 (사용자가 결정하면 그대로 사용)
-- add-worker: `my-team add-worker --team <team> --name <worker>-2 --agent-type <type> --cwd <repo> --worktree <branch> --description "<한 줄>" --extra-prompt "Spawned by <수신자>. 이 브리프 <경로>를 먼저 읽는다. Message <수신자> ONLY (a) 결정 필요 시 kind question 1통 (b) 완료 시 티켓에 kind answer·reply_to 로 최종 보고 1회."`
+- add-worker: `my-team add-worker --team <team> --name <worker>-2 --agent-type <type> --cwd <repo> --worktree <branch> --description "<한 줄>" --extra-prompt "이 브리프 <경로>를 먼저 읽는다."` (누가 띄웠고 언제 메시지를 보내는지는 add-worker가 붙인다)
 - 티켓 초안: 목표 + 입력 경로 + 산출물 + "완료 시 이 메시지에 reply_to"
 ## 미해결 질문 (사용자 답 필요)
 ```

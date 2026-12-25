@@ -87,8 +87,8 @@ Reach for `my-team` when **multiple unrelated repos** need to be edited and disc
 ## Defining characteristics
 
 - **Per-worker cwd** — each worker runs at its own `cwd`; a single team can span multiple unrelated repos.
-- **Worktree per worker on demand** — `add-worker --worktree <branch>` creates `<repo>/.worktrees/<name>` and boots the worker there (parallel work on one repo). Merging and `git worktree remove` stay the user's job.
-- **Retiring a worker** — `remove-worker --team <team> --name <worker>` is the inverse of `add-worker`: off the roster, pane closed. The departure notice goes only to workers it affects — those with an open question addressed to it (read from their `sent_pending`) plus the orchestrator(s); everyone else sees the change in their next `mailbox-list` roster. State files and worktree dirs are kept.
+- **Worktree per worker on demand** — `add-worker --worktree <branch>` creates `<repo>/.worktrees/<name>` and boots the worker there (parallel work on one repo). Merging stays the user's job, and so does deleting the worktree, unless the user asks for `remove-worker --remove-worktree`.
+- **Retiring a worker** — `remove-worker --team <team> --name <worker>` is the inverse of `add-worker`: off the roster, pane closed. The departure notice goes only to workers it affects — those with an open question addressed to it (read from their `sent_pending`) plus the orchestrator(s); everyone else sees the change in their next `mailbox-list` roster. State files and worktree dirs are kept. When the user asks for the worktree to go too, add `--remove-worktree`: it deletes the folder only if the branch is merged into the default branch (as last fetched) and nothing is uncommitted or untracked, else keeps it and prints why with the command to delete it by hand. Files git ignores (`.env`, build output) go with the folder; the branch stays.
 - **Task lifecycle on the board only** — a team whose config has `board` tracks tasks in `<state_root>/board.db`: `board-take` moves a task to doing, `board-land` to review, the reviewer's verdict to done, changes or held, and `board-wait` to waiting until pm records the answer. Without `board`, my-team tracks no shared task objects. Roles are fixed at spawn either way.
 - **User→worker channel** — the user types directly into the worker's tmux pane (no message CLI command).
 - **State root** — `~/.my-team/sessions/<team>/`.
@@ -182,7 +182,7 @@ my-team add-worker --team <team> --name <me>-2 --cwd "$PWD" --agent-type <same> 
 ## Constraints
 
 - 1–10 workers per team
-- Worker name: `[a-zA-Z0-9-]+`
+- Worker name: `[a-zA-Z0-9-]{2,}`, unique ignoring case (first 50 characters)
 - `cwd`: absolute or `~`-prefixed (no relative paths)
 - Same `team_name` cannot run twice (refused with AC-28 error)
 - agent CLI must be installed on PATH (claude / codex / gemini / cursor-agent)

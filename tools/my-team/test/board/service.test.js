@@ -690,9 +690,26 @@ both('approve: a must finding fixed outside the family still holds the family un
     await b.as('app').land(land('T2', H('6'), { closes: ['R1 M1'] }));
     await b.as('core').take({ id: 'T1' });
     await b.as('core').land(land('T1', H('2')));
-    await rejects(b.as('rv').verdict(judge('T1#2', H('2'), 'approve')), 'invalid');
+    await assert.rejects(b.as('rv').verdict(judge('T1#2', H('2'), 'approve')), (err) => {
+        assert.equal(err.code, 'invalid');
+        assert.match(err.message, /R1 M1 \(fixed in T2#1, which is not approved yet\)/, 'the state it is in, not open');
+        assert.doesNotMatch(err.message, /open/);
+        return true;
+    });
     await b.as('rv').verdict(judge('T2#1', H('6'), 'approve'));
     assert.equal((await b.as('rv').verdict(judge('T1#2', H('2'), 'approve'))).task.state, 'done');
+});
+
+both('a field the board stores as text is refused as the caller\'s mistake when it is no text, not as a bad row', async (setup) => {
+    const b = await setup();
+    const invalid = (promise, name) => assert.rejects(promise, (err) => err.code === 'invalid' && err.message.includes(`${name} must be text`), name);
+    await invalid(b.as('pm').add({ id: 'T1', title: 't', ticket: 5 }), 'ticket');
+    await invalid(b.as('pm').add({ id: 'T1', title: 't', constraints: ['a'] }), 'constraints');
+    await b.as('pm').add({ id: 'T1', title: 't', assignee: 'core', reviewer: 'rv', base: BASE, ticket: '', constraints: null });
+    await b.as('core').take({ id: 'T1' });
+    await invalid(b.as('core').land(land('T1', H('1'), { deployed: true })), 'deployed');
+    await b.as('core').land(land('T1', H('1')));
+    await invalid(b.as('rv').verdict(judge('T1#1', H('1'), 'approve', { side_notes: ['a'] })), 'side_notes');
 });
 
 both('finding fixed: pm records an approved landing\'s fix after the fact; not an unapproved, a missing or a non-pm one', async (setup) => {
@@ -1323,11 +1340,6 @@ both('add and edit: a ticket path that is relative or missing is a warning, and 
     assert.equal((await b.as('pm').add({ id: 'T3', title: 't', reviewer: 'rv', ticket: '/d/T3.md' })).warnings, undefined);
     assert.match((await b.as('pm', missing('/d/E.md')).edit({ id: 'T3', ticket: '/d/E.md' })).warnings[0], /does not exist/);
     assert.equal((await b.as('pm', missing('/d/E.md')).edit({ id: 'T3', title: 'new' })).warnings, undefined, 'no ticket in the edit');
-});
-
-both('add: a ticket that is not text keeps the store\'s own error, not a TypeError from the path warning', async (setup) => {
-    const b = await setup();
-    await assert.rejects(b.as('pm').add({ id: 'T1', title: 't', reviewer: 'rv', ticket: 5 }), { name: 'InvalidRow', message: /'ticket_path' must be text/ });
 });
 
 both('land: a report path that is relative or missing is a warning; the landing is made (E25)', async (setup) => {

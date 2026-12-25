@@ -126,7 +126,7 @@ test('a board team hands out, reports and follows work on the board: no line of 
 
 test('T100: pm is told to read in_hand before assigning and what the load warning means; a worker is not', () => {
     const pm = overlay('pm', 'orchestrator', { board: { store: 'sqlite' } });
-    assert.match(pm, /workers\[\]\.in_hand[^\n]*board-status/);
+    assert.match(pm, /`workers\[\]\.in_hand` in `board-status` with `"open":true`/, 'the whole board is too long to read');
     assert.match(pm, /`warning`[^\n]*board-add or board-assign[^\n]*went through anyway/);
     assert.match(pm, /no other worker who has taken a task is free[^\n]*decide whether the task can run in parallel[^\n]*names a worker with no task yet[^\n]*board-assign[^\n]*only when there is no such worker[^\n]*If it cannot, leave it/);
     assert.doesNotMatch(overlay('dev', 'worker', { board: { store: 'sqlite' } }), /in_hand|loaded worker/);
@@ -246,8 +246,10 @@ test('T226: every render forbids creating tmux panes or sessions; a board team\'
 
 test('T55: a land names its unchecked parts and the check as data; the reviewer procedure lives in the my-team skill', () => {
     const dev = overlay('dev', 'worker', { board: { store: 'sqlite' } });
-    assert.match(dev, /`board-land` \([^)]*check \{cmd, result, counts, failures, excused\}[^)]*unverified\)/);
-    assert.match(dev, /`board-verdict` \([^)]*rerun \{cmd, result, counts, failures, excused\}/);
+    const check = '\\{cmd, result, counts \\{pass, fail, skip\\}, failures \\[\\.\\.\\], excused \\[\\{name, why\\}\\]\\}';
+    assert.match(dev, new RegExp(`\`board-land\` \\(id, commit: full hash, check ${check}, focus \\[\\.\\.\\], closes \\[\\.\\.\\], report, unverified \\[\\.\\.\\]\\)`));
+    assert.match(dev, /the fields in parentheses are its input \(`\[\.\.\]`: a list\)/);
+    assert.match(dev, new RegExp(`\`board-verdict\` \\([^)]*rerun ${check}`));
     const skill = readFileSync(new URL('../../../../plugins/workflow/skills/my-team/SKILL.md', import.meta.url), 'utf-8');
     const section = skill.split('### Reviewing a landing')[1]?.split('\n## ')[0] ?? '';
     for (const re of [/sub-agent를 동시에/, /직접 돌린다/, /review-copy/, /working tree에서는 돌리지 않는다/, /`excused`/, /board 사본/, /brief에 그대로/]) assert.match(section, re);

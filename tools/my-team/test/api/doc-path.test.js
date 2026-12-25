@@ -49,6 +49,16 @@ test('a report and a review report take the next number of their task: the same 
     assert.equal(path({ kind: 'review', task: 'T3a' }), join(root, 'reviews', 'T3a-review-5.md'), 'after the largest number in use');
 });
 
+test('a task id board-add takes is one doc-path takes, with its own numbers', (t) => {
+    const { root, path, run } = docs(t);
+    assert.equal(path({ kind: 'ticket', task: 'api-parser', slug: 'x' }), join(root, 'tickets', 'api-parser-x.md'));
+    assert.equal(path({ kind: 'report', task: 'v1.2_a' }), join(root, 'reports', 'v1.2_a-1.md'));
+    writeFileSync(join(root, 'reports', 'v1x2_a-6.md'), 'another task');
+    writeFileSync(join(root, 'reports', 'v1.2_a-2.md'), 'r');
+    assert.equal(path({ kind: 'report', task: 'v1.2_a' }), join(root, 'reports', 'v1.2_a-3.md'));
+    for (const task of ['../x', 'a/b', '.a', 'T1:2', `T${'1'.repeat(32)}`]) assert.equal(run({ team_name: 'demo', kind: 'report', task }).json.code, 'invalid', task);
+});
+
 test('analysis and closeout paths start with the date; notes is a folder, or a file with a slug', (t) => {
     const { root, path } = docs(t);
     assert.equal(path({ kind: 'analysis', slug: 'artifact-paths' }), join(root, 'analysis', `${today()}-artifact-paths.md`));

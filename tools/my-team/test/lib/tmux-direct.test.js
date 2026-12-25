@@ -25,7 +25,7 @@ function run(t, tmuxScript, script) {
     return JSON.parse(r.stdout);
 }
 
-test('a tmux format in the arguments starts no shell: list-panes, a pane\'s state, a new team\'s panes', (t) => {
+test('a tmux format in the arguments starts no shell: list-panes, a new team\'s panes', (t) => {
     const echo = '#!/bin/sh\nfor a in "$@"; do printf "[%s]" "$a"; done\n';
     const out = run(t, echo, `
         import cp from 'node:child_process';
@@ -33,13 +33,12 @@ test('a tmux format in the arguments starts no shell: list-panes, a pane\'s stat
         const start = cp.ChildProcess.prototype.spawn;
         cp.ChildProcess.prototype.spawn = function (options) { files.push(options.file); return start.call(this, options); };
         const { listPanes } = await import(${src('lib/team-liveness.js')});
-        const { addWorkerPane, isWorkerAlive } = await import(${src('lib/tmux-session.js')});
+        const { addWorkerPane } = await import(${src('lib/tmux-session.js')});
         const panes = await listPanes();
-        await isWorkerAlive('%1');
         await addWorkerPane('s:0', '%1', { name: "it's", cwd: '/a b' });
         console.log(JSON.stringify({ files, panes }));
     `);
-    assert.ok(out.files.length >= 3, 'tmux ran');
+    assert.ok(out.files.length >= 2, 'tmux ran');
     assert.deepEqual(out.files.filter((f) => !f.endsWith('/tmux')), []);
     assert.match(out.panes[0].paneId, /\[-F\]\[#\{pane_id\}$/, 'the format reached tmux as one argument');
 });

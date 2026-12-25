@@ -7,17 +7,19 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { continuesConversation, lastHandoff, sectionChanges, sendStartupNotices, startupNotice } from '../../src/lib/startup-notice.js';
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
-import { fakeCli, waitForFakeCli } from './fake-cli.js';
+import { fakeCli, submittedText, waitForFakeCli } from './fake-cli.js';
 
 if (process.env.MY_TEAM_TEST_TMUX) {
     const own = `${process.env.MY_TEAM_TEST_TMUX}-notice`;
     process.env.MY_TEAM_TEST_TMUX = own;
+    // open to the end: a server whose last session closes exits, and a session made at that moment fails
+    tmuxExec(['new-session', '-d', '-s', 'keep', 'exec cat'], { stdio: 'pipe' });
     test.after(() => {
         try { tmuxExec(['kill-server'], { stdio: 'pipe' }); } catch { /* none */ }
         rmSync(`/tmp/tmux-${process.getuid()}/${own}`, { force: true });
@@ -96,6 +98,19 @@ test('lastHandoff: the worker file of the newest bundle made since the last run 
     assert.equal(lastHandoff('team', 'pm', '2026-11-22T00:00:00Z', base), join(now, 'team.md'), 'no file of its own: team.md');
     assert.equal(lastHandoff('team', 'core', null, base), null, 'no last run');
     assert.equal(lastHandoff('other', 'core', '2026-11-22T00:00:00Z', base), null, 'no bundle for the team');
+
+    // the my-team-handoff skill writes under HOME, whatever MY_TEAM_STATE_ROOT_BASE is
+    const saved = { HOME: process.env.HOME, base: process.env.MY_TEAM_STATE_ROOT_BASE };
+    t.after(() => {
+        process.env.HOME = saved.HOME;
+        if (saved.base === undefined) delete process.env.MY_TEAM_STATE_ROOT_BASE; else process.env.MY_TEAM_STATE_ROOT_BASE = saved.base;
+    });
+    process.env.HOME = join(base, 'home');
+    process.env.MY_TEAM_STATE_ROOT_BASE = join(base, 'elsewhere', 'sessions');
+    const written = join(base, 'home', '.my-team', 'handoffs');
+    mkdirSync(written, { recursive: true });
+    renameSync(join(base, 'team'), join(written, 'team'));
+    assert.equal(lastHandoff('team', 'core', '2026-11-22T00:00:00Z'), join(written, 'team', '2026-11-22-210000', 'workers', 'core.md'));
 });
 
 test('which launches carry a claude conversation over', () => {
@@ -115,6 +130,8 @@ test('sectionChanges: by "## " section; a "###" belongs to its section; text bef
     assert.deepEqual(sectionChanges(a, a.replace('## B\nb\n', '## C\nc\n')), { added: ['C'], changed: [], removed: ['B'] });
 });
 
+const typedLines = async (log) => (await submittedText(log)).split('\n').filter(Boolean);
+
 test('sendStartupNotices types each notice into its pane and nothing into a pane whose notice is null', async (t) => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'mt-notice-')));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -124,12 +141,10 @@ test('sendStartupNotices types each notice into its pane and nothing into a pane
     const a = tmuxExec(['display-message', '-p', '-t', session, '#{pane_id}'], { stdio: 'pipe' }).trim();
     const b = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', session, fakeCli(join(dir, 'b'))], { stdio: 'pipe' }).trim();
     waitForFakeCli([a, b]);
-    const lines = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf-8').split('\n').filter(Boolean) : []);
-
     const undelivered = await sendStartupNotices(session, [{ name: 'a', pane_id: a, notice: 'hello a' }, { name: 'b', pane_id: b, notice: null }]);
     assert.deepEqual(undelivered, []);
-    assert.deepEqual(lines('a'), ['hello a']);
-    assert.deepEqual(lines('b'), [], 'nothing typed where there is nothing to say');
+    assert.deepEqual(await typedLines(join(dir, 'a')), ['hello a']);
+    assert.equal(existsSync(join(dir, 'b')), false, 'nothing typed where there is nothing to say');
 });
 
 test('sendStartupNotices types into every pane at once: a slow pane holds up no other, and the undelivered keep the team order', { timeout: 10_000 }, async () => {
@@ -164,5 +179,5 @@ test('(T66a, R2 L2) many changed sections still make one line within the send li
     const pane = tmuxExec(['display-message', '-p', '-t', session, '#{pane_id}'], { stdio: 'pipe' }).trim();
     waitForFakeCli([pane]);
     assert.deepEqual(await sendStartupNotices(session, [{ name: 'core', pane_id: pane, notice: line }]), []);
-    assert.deepEqual(readFileSync(log, 'utf-8').split('\n').filter(Boolean), [line]);
+    assert.deepEqual(await typedLines(log), [line]);
 });

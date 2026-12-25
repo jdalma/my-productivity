@@ -23,13 +23,13 @@ const cfg = (cwd, workers) => ({ team_name: 'll', workers: workers.map((w) => ({
 
 test('long_lived is false unless the worker says true', () => {
     withCwd((cwd) => {
-        const c = validateConfig(cfg(cwd, [{ name: 'a' }, { name: 'b', long_lived: true }, { name: 'c', long_lived: false }]));
+        const c = validateConfig(cfg(cwd, [{ name: 'wa' }, { name: 'wb', long_lived: true }, { name: 'wc', long_lived: false }]));
         assert.deepEqual(c.workers.map((w) => w.long_lived), [false, true, false]);
     });
 });
 
 test('long_lived that is not a boolean is refused', () => {
     withCwd((cwd) => {
-        assert.throws(() => validateConfig(cfg(cwd, [{ name: 'a', long_lived: 'yes' }])), /long_lived must be true or false/);
+        assert.throws(() => validateConfig(cfg(cwd, [{ name: 'wa', long_lived: 'yes' }])), /long_lived must be true or false/);
     });
 });

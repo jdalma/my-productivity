@@ -32,3 +32,9 @@ export function sanitizeName(name) {
     }
     return sanitized.slice(0, 50);
 }
+
+/**
+ * What two worker names of one team must differ in. Past sanitizeName's 50 characters, or only in case (macOS file
+ * names ignore it), they would share one mailbox file.
+ */
+export const workerNameKey = (name) => name.slice(0, 50).toLowerCase();

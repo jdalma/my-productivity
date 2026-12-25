@@ -1,15 +1,14 @@
 /**
  * Helper to locate and load a team manifest by team name.
- * Tries env MY_TEAM_STATE_ROOT_BASE, then ~/.my-team/sessions/<team>.
+ * It is <base>/<team>/manifest.json, the base as in lib/state-root.js.
  */
 
 import { readFileSync, existsSync, readdirSync } from 'fs';
 import { join } from 'path';
-import { homedir } from 'os';
 
-function defaultBase() {
-    return process.env.MY_TEAM_STATE_ROOT_BASE?.trim() || join(homedir(), '.my-team', 'sessions');
-}
+import { atomicWriteJson } from '../lib/fs-utils.js';
+import { withPidLock } from '../lib/pid-lock.js';
+import { getStateRootBase } from '../lib/state-root.js';
 
 /**
  * A tmux session name carries an optional `:<window>` suffix (manifests store
@@ -36,7 +35,7 @@ export function rosterOf(manifest) {
 
 export function manifestPathForTeam(teamName, stateRoot) {
     if (stateRoot) return join(stateRoot, 'manifest.json');
-    return join(defaultBase(), teamName, 'manifest.json');
+    return join(getStateRootBase(), teamName, 'manifest.json');
 }
 
 export function loadManifest(teamName, stateRoot) {
@@ -52,6 +51,23 @@ export function loadManifest(teamName, stateRoot) {
 }
 
 /**
+ * Read-change-write of a team's manifest under `<manifest>.lock`, so two commands that change one roster at once each
+ * keep the other's change. `change` edits the manifest it is given, synchronously; when it throws, nothing is written.
+ * Returns the manifest as written.
+ */
+export function updateManifest(teamName, stateRoot, change) {
+    const path = manifestPathForTeam(teamName, stateRoot);
+    // taking the lock makes the folder, and a team that is gone must not get an empty one
+    loadManifest(teamName, stateRoot);
+    return withPidLock(`${path}.lock`, () => {
+        const manifest = loadManifest(teamName, stateRoot);
+        change(manifest);
+        atomicWriteJson(path, manifest);
+        return manifest;
+    });
+}
+
+/**
  * Resolve a team manifest from EITHER a team name OR a tmux session name.
  *
  * Callers let users pass `--team` as the team name (the state dir name, e.g.
@@ -62,7 +78,7 @@ export function loadManifest(teamName, stateRoot) {
  * The only safe mapping is the manifest itself, so:
  *   1. with --state-root: load that manifest directly (no scan).
  *   2. otherwise try the value as a team name (the existing fast path).
- *   3. otherwise scan every manifest under defaultBase() and match the input
+ *   3. otherwise scan every manifest under the base and match the input
  *      against each manifest's session_name (window suffix stripped).
  *
  * Returns { manifest, teamName } where teamName is the CANONICAL team name from
@@ -83,7 +99,7 @@ export function resolveTeamManifest(teamOrSession, stateRoot) {
     }
 
     // Fallback: treat the value as a tmux session name and scan manifests.
-    const base = defaultBase();
+    const base = getStateRootBase();
     const target = stripWindowSuffix(teamOrSession);
     let dirs = [];
     try {

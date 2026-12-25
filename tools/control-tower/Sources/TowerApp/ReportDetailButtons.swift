@@ -57,7 +57,7 @@ final class ReportDetails {
         guard !running.contains(key) else { return }
         running.insert(key)
         failures[key] = nil
-        switch await Task.detached(operation: work).value {
+        switch await onOwnThread(work) {
         case .success(let path):
             kept[key] = path
             keptAt[key] = Date()

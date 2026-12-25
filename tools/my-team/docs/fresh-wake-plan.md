@@ -34,7 +34,6 @@
 | `src/lib/events.js`, `src/commands/monitor.js`, `docs/events-format.md` | 타임라인 | `fresh-wake` 종류 |
 | `src/formats/report.md`, `src/formats/document.md` | 보고서 형식 | "이어받을 사람에게" 칸 |
 | `src/lib/worker-bootstrap.js`, `docs/worker-bootstrap.md` | 워커 지침 | pane 지시를 `board-note`로 남기는 문장 |
-| `plugins/workflow/skills/my-team-config/SKILL.md` | 팀 config 작성 스킬 | 리뷰 워커에 `long_lived: true` |
 | `test/config/parser-long-lived.test.js`, `test/lib/fresh-wake.test.js` | 테스트 | 새 파일 |
 
 ---
@@ -170,7 +169,7 @@ Expected: 새 테스트 2개 FAIL (`undefined !== true`, `undefined !== false`)
 `src/cli.js` add-worker 명령의 `.option('--deny <rules>', …)` 바로 위에:
 
 ```js
-        .option('--long-lived', "keep this worker's conversation however long it idles (a reviewer); without it a role-worker idle for over an hour wakes in a new conversation")
+        .option('--long-lived', "keep this worker's conversation however long it idles; without it a role-worker idle for over an hour wakes in a new conversation")
 ```
 
 - [ ] **Step 8: start.js 구현**
@@ -889,23 +888,15 @@ Expected: board가 있는 다섯 조합(peer+board, worker+board, orchestrator+b
 
 (`<size>`는 위 실행이 출력한 바이트 수로 채운다. 실패하지 않은 조합은 상한을 그대로 두고 주석에서 뺀다.)
 
-- [ ] **Step 6: config 스킬 수정**
-
-`plugins/workflow/skills/my-team-config/SKILL.md`의 111행("리뷰 역할 워커(사용자가 처음부터 넣은 워커 포함)는 config에 `"deny": ["push", "repo-write"]`를 넣는다.") 문단 바로 다음 줄에 추가한다:
-
-```markdown
-- 리뷰 역할 워커는 config에 `"long_lived": true`도 넣는다. 이 값이 없는 `role: worker`는 1시간 넘게 쉰 뒤 메시지를 받으면 새 대화로 깨어나 이전 판정의 맥락을 잃는다(`tools/my-team/docs/fresh-wake-design.md`). 실행 중인 팀에 리뷰 워커를 더할 때는 `add-worker --long-lived`를 쓴다.
-```
-
-- [ ] **Step 7: 전체 테스트 통과 확인**
+- [ ] **Step 6: 전체 테스트 통과 확인**
 
 Run: `npm test`
 Expected: 전부 PASS
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add src/lib/worker-bootstrap.js docs/worker-bootstrap.md src/formats/report.md src/formats/document.md test/lib/worker-bootstrap-board.test.js test/lib/worker-bootstrap-size.test.js test/api/doc-format.test.js ../../plugins/workflow/skills/my-team-config/SKILL.md
+git add src/lib/worker-bootstrap.js docs/worker-bootstrap.md src/formats/report.md src/formats/document.md test/lib/worker-bootstrap-board.test.js test/lib/worker-bootstrap-size.test.js test/api/doc-format.test.js
 git commit -m "my-team: 작업 워커가 pane에서 받은 지시를 board-note로 남기고, 보고서에 이어받을 사람에게 남길 칸을 둔다"
 ```
 

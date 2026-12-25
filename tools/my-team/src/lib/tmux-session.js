@@ -198,10 +198,22 @@ async function groupSessionOf(sessionAndWindow, paneId) {
  * `(teamName, workers, options)` where `workers: [{name, cwd}]`. Each worker
  * pane is launched at its own `cwd`, lifting OMC's single-cwd constraint.
  *
- * Returns { sessionName, leaderPaneId, workerPanes: [{name, paneId}], sessionMode }.
+ * Returns { sessionName, leaderPaneId, workerPanes: [{name, paneId}], sessionMode }. When it fails, the session,
+ * window or panes it had made by then are closed again: nothing names them yet, so no command could.
  */
 export async function createTeamSession(teamName, workers, options = {}) {
     validateTeamName(teamName);
+    const made = { sessionName: '', sessionMode: 'split-pane', workerPanes: [] };
+    try {
+        return await makePanes(teamName, workers, options, made);
+    } catch (err) {
+        await killTeamSession(made.sessionName, made.workerPanes.map((p) => p.paneId), null, made);
+        throw err;
+    }
+}
+
+/** createTeamSession's work; `made` holds what it has made so far, in the terms killTeamSession takes. */
+async function makePanes(teamName, workers, options, made) {
     const multiplexerContext = detectTeamMultiplexerContext();
     // detached (T5): a session of its own even when called from inside tmux; it wins over newWindow
     const inTmux = multiplexerContext === 'tmux' && !options.detached;
@@ -217,6 +229,7 @@ export async function createTeamSession(teamName, workers, options = {}) {
     if (!inTmux) {
         const leaderCwd = options.leaderCwd || workers[0]?.cwd || process.env.HOME || '/';
         const detachedSessionName = `${TMUX_SESSION_PREFIX}-${sanitizeName(teamName)}-${Date.now().toString(36)}`;
+        Object.assign(made, { sessionName: detachedSessionName, sessionMode: 'detached-session' });
         const detachedResult = await tmuxExecAsync([
             'new-session', '-d', '-P', '-F', '#S:0 #{pane_id}',
             '-s', detachedSessionName,
@@ -273,11 +286,12 @@ export async function createTeamSession(teamName, workers, options = {}) {
         sessionAndWindow = newWindowMatch[1];
         leaderPaneId = newWindowMatch[2];
         sessionMode = 'dedicated-window';
+        Object.assign(made, { sessionName: sessionAndWindow, sessionMode });
     }
 
     const teamTarget = sessionAndWindow;
     const resolvedSessionName = teamTarget.split(':')[0];
-    const workerPanes = [];
+    const { workerPanes } = made;
 
     if (!workers || workers.length === 0) {
         return { sessionName: teamTarget, leaderPaneId, workerPanes, sessionMode };
@@ -715,24 +729,11 @@ export async function sendToWorker(_sessionName, paneId, message, { waitMs = PAN
     }
 }
 
-function isTmuxPaneNotFoundError(error) {
+export function isTmuxPaneNotFoundError(error) {
     const err = error;
     const text = [err?.stderr, err?.stdout, err?.message]
         .filter((p) => typeof p === 'string').join('\n').toLowerCase();
     return /can't find pane|can't find window|can't find session|no such pane|pane not found|unknown pane/.test(text);
-}
-
-export async function getWorkerLiveness(paneId) {
-    try {
-        const result = await tmuxExecAsync(['display-message', '-t', paneId, '-p', '#{pane_dead}']);
-        return result.stdout.trim() === '0' ? 'alive' : 'dead';
-    } catch (error) {
-        return isTmuxPaneNotFoundError(error) ? 'dead' : 'unknown';
-    }
-}
-
-export async function isWorkerAlive(paneId) {
-    return (await getWorkerLiveness(paneId)) === 'alive';
 }
 
 /**
@@ -776,7 +777,16 @@ export async function killTeamSession(sessionName, workerPaneIds, leaderPaneId, 
             if (current.stdout.trim().split('|').includes(sessionTarget)) return;
         } catch { /* best effort */ }
     }
-    try { await tmuxExecAsync(['kill-session', '-t', sessionTarget]); } catch { /* gone */ }
+    // `=`: a bare name also matches a longer one that starts with it. A grouped session shares the windows, and would
+    // keep the workers in them running.
+    const targets = new Set([`=${sessionTarget}`]);
+    try {
+        const { stdout } = await tmuxExecAsync(['list-sessions', '-F', '#{session_group}|#{session_name}']);
+        for (const line of stdout.split('\n')) if (line.startsWith(`${sessionTarget}|`)) targets.add(`=${line.slice(sessionTarget.length + 1)}`);
+    } catch { /* no server */ }
+    for (const target of targets) {
+        try { await tmuxExecAsync(['kill-session', '-t', target]); } catch { /* gone */ }
+    }
 }
 
 export { existsSync };

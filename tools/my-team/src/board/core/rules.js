@@ -106,7 +106,6 @@ const PATH_KINDS = { ticket: ['ticket', ['tickets']], report: ['report', ['repor
  * the folder of its kind under `docs` (the team's documents folder; not judged when unknown), or null.
  */
 export function pathWarning(kind, path, exists, docs) {
-    if (typeof path !== 'string') return null; // the store rejects it with its own error
     const [label, dirs] = PATH_KINDS[kind];
     const ask = `doc-path (kind ${kind}) gives the path`;
     if (!path.startsWith('/')) {

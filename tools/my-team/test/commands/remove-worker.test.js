@@ -9,12 +9,14 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'fs';
+import { execFileSync, spawn } from 'child_process';
+import { appendFileSync, existsSync, mkdtempSync, mkdirSync, realpathSync, writeFileSync, readFileSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { runRemoveWorker } from '../../src/commands/remove-worker.js';
 import { paneInputSinceLand } from '../../src/lib/fresh-wake.js';
+import { tryPidLock } from '../../src/lib/pid-lock.js';
 import { MAILBOX_SCHEMA_VERSION } from '../../src/lib/tmux-comm.js';
 
 function setupTeam({ teamName = 't1', workers = ['alice', 'bob', 'carol'] } = {}) {
@@ -220,4 +222,230 @@ test('a worker whose pane is gone is not killed; only live workers hear about th
         assert.deepEqual(killed, []);
         assert.deepEqual(notified.map(([pane]) => pane), ['%1']);
     } finally { cleanup(ctx); }
+});
+
+test('two workers removed at once are both off the roster', async () => {
+    const ctx = setupTeam();
+    let waiting = 2;
+    let go;
+    const both = new Promise((resolve) => { go = resolve; });
+    const { killed, deps } = spyDeps(ctx);
+    const panes = await livePanes(ctx)();
+    deps.listPanes = async () => { waiting -= 1; if (waiting === 0) go(); await both; return panes; };
+    try {
+        await Promise.all(['alice', 'bob'].map((name) => runRemoveWorker({ team: 't1', name }, deps)));
+        assert.deepEqual(readManifest(ctx).workers.map((w) => w.name), ['carol']);
+        assert.deepEqual(killed.sort(), ['%1', '%2']);
+    } finally { cleanup(ctx); }
+});
+
+test('a my-team in another process that is changing the roster is waited for, and its change stays', async () => {
+    const ctx = setupTeam();
+    const lock = tryPidLock(join(ctx.stateRoot, 'manifest.json.lock'));
+    const src = (path) => JSON.stringify(new URL(`../../src/${path}`, import.meta.url).href);
+    const child = spawn(process.execPath, ['--input-type=module', '-e', `
+        import { runRemoveWorker } from ${src('commands/remove-worker.js')};
+        await runRemoveWorker({ team: 't1', name: 'bob' }, { listPanes: async () => { console.log('ASKED'); return []; } });
+    `], { stdio: ['ignore', 'pipe', 'inherit'] });
+    const exited = new Promise((resolve) => { child.on('exit', resolve); });
+    let out = '';
+    try {
+        await new Promise((resolve) => { child.stdout.on('data', (d) => { out += d; if (out.includes('ASKED')) resolve(); }); });
+        await new Promise((resolve) => { setTimeout(resolve, 200); });
+        assert.deepEqual(readManifest(ctx).workers.map((w) => w.name), ['alice', 'bob', 'carol'], 'not saved while the lock is held');
+        const m = readManifest(ctx);
+        m.workers.push({ ...m.workers[0], name: 'dave', pane_id: '%4' });
+        writeFileSync(join(ctx.stateRoot, 'manifest.json'), JSON.stringify(m), 'utf-8');
+        lock.release();
+        assert.equal(await exited, 0);
+        assert.deepEqual(readManifest(ctx).workers.map((w) => w.name), ['alice', 'carol', 'dave']);
+        assert.equal(existsSync(join(ctx.stateRoot, 'manifest.json.lock')), false);
+    } finally {
+        lock.release();
+        child.kill();
+        cleanup(ctx);
+    }
+});
+
+test('a tmux that does not answer stops the removal before the roster changes, and says so', async () => {
+    const ctx = setupTeam();
+    const { killed, deps } = spyDeps(ctx);
+    deps.listPanes = async () => { throw new Error('Command failed: tmux list-panes'); };
+    try {
+        await assert.rejects(() => runRemoveWorker({ team: 't1', name: 'bob' }, deps), /'bob' was not removed.*tmux list-panes.*run remove-worker again/is);
+        assert.equal(readManifest(ctx).workers.length, 3);
+        assert.deepEqual(killed, []);
+    } finally { cleanup(ctx); }
+});
+
+test('a pane tmux does not close is a failure that says how to close it; a pane already gone is not', async () => {
+    const ctx = setupTeam();
+    const { notified, deps } = spyDeps(ctx);
+    try {
+        deps.killPane = async () => { throw Object.assign(new Error('Command failed'), { stderr: 'server refused' }); };
+        await assert.rejects(() => runRemoveWorker({ team: 't1', name: 'bob' }, deps), /off the roster.*%2 is still open.*server refused.*tmux kill-pane -t %2/is);
+        assert.deepEqual(readManifest(ctx).workers.map((w) => w.name), ['alice', 'carol']);
+        assert.equal(notified.length, 2, 'the others are told: it is off the roster');
+
+        deps.killPane = async () => { throw Object.assign(new Error('Command failed'), { stderr: "can't find pane: %1" }); };
+        await runRemoveWorker({ team: 't1', name: 'alice' }, deps);
+        assert.deepEqual(readManifest(ctx).workers.map((w) => w.name), ['carol']);
+    } finally { cleanup(ctx); }
+});
+
+// ── --remove-worktree: a real git repo in tmp, tmux still stubbed ──
+
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+
+/** A team whose worker bob works in the worktree `<repo>/.worktrees/bob`, on the branch feat with one commit main does not have. */
+function setupWorktree(t) {
+    const ctx = setupTeam();
+    const repo = realpathSync(mkdtempSync(join(tmpdir(), 'my-team-repo-')));
+    const tree = join(repo, '.worktrees', 'bob');
+    git(repo, 'init', '-q', '-b', 'main');
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'init');
+    git(repo, 'worktree', 'add', '-q', '-b', 'feat', tree);
+    writeFileSync(join(tree, 'work.txt'), 'done\n');
+    git(tree, 'add', 'work.txt');
+    git(tree, 'commit', '-q', '-m', 'work');
+    const place = (name, cwd) => {
+        const m = readManifest(ctx);
+        m.workers.find((w) => w.name === name).cwd = cwd;
+        writeFileSync(join(ctx.stateRoot, 'manifest.json'), JSON.stringify(m), 'utf-8');
+    };
+    place('bob', tree);
+    t.after(() => { cleanup(ctx); rmSync(repo, { recursive: true, force: true }); });
+    const lines = [];
+    const remove = async (opts = { removeWorktree: true }, over = {}) => {
+        const log = console.log;
+        console.log = (line) => { lines.push(line); };
+        try {
+            return await runRemoveWorker({ team: 't1', name: 'bob', ...opts }, { ...spyDeps(ctx).deps, ...over });
+        } finally { console.log = log; }
+    };
+    return { ctx, repo, tree, place, remove, said: () => lines.join('\n') };
+}
+
+/** bob is off the roster, its folder is where it was, and the output gives the reason and the command that deletes it once that is settled. */
+function assertKept({ ctx, repo, tree, said }, reason) {
+    assert.equal(readManifest(ctx).workers.some((w) => w.name === 'bob'), false);
+    assert.equal(existsSync(tree), true);
+    assert.match(said(), reason);
+    assert.ok(said().includes(`Once that is settled, delete it with: git -C '${repo}' worktree remove '${tree}'`), said());
+}
+
+test('--remove-worktree deletes the folder of a merged branch with nothing unsaved; the branch stays', async (t) => {
+    const w = setupWorktree(t);
+    git(w.repo, 'merge', '-q', '--no-ff', '-m', 'merge', 'feat');
+    await w.remove();
+    assert.equal(existsSync(w.tree), false);
+    assert.doesNotMatch(git(w.repo, 'worktree', 'list'), /bob/);
+    assert.equal(git(w.repo, 'branch', '--list', 'feat'), 'feat');
+    assert.match(w.said(), /Removed its worktree/);
+});
+
+test('a branch merged on the remote only counts as merged', async (t) => {
+    const w = setupWorktree(t);
+    git(w.repo, 'update-ref', 'refs/remotes/origin/trunk', 'feat');
+    git(w.repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/trunk');
+    await w.remove();
+    assert.equal(existsSync(w.tree), false);
+});
+
+test('without --remove-worktree the folder stays, merged or not', async (t) => {
+    const w = setupWorktree(t);
+    git(w.repo, 'merge', '-q', 'feat');
+    await w.remove({});
+    assert.equal(existsSync(w.tree), true);
+    assert.doesNotMatch(w.said(), /worktree/);
+});
+
+test('--remove-worktree keeps the folder of a branch that is not merged', async (t) => {
+    const w = setupWorktree(t);
+    await w.remove();
+    assertKept(w, /'feat' is not merged/);
+});
+
+test('a branch named main/… or master/… is not the default branch: unmerged, its folder stays', async (t) => {
+    for (const name of ['main/x', 'master/x']) {
+        const w = setupWorktree(t);
+        git(w.repo, 'branch', '-m', 'main', 'develop');
+        git(w.repo, 'branch', '-m', 'feat', name);
+        await w.remove();
+        assertKept(w, new RegExp(`'${name}' is not merged`));
+    }
+});
+
+test('--remove-worktree keeps a folder with unsaved work: a changed file, or one git does not know yet', async (t) => {
+    const changed = setupWorktree(t);
+    git(changed.repo, 'merge', '-q', 'feat');
+    appendFileSync(join(changed.tree, 'work.txt'), 'more\n');
+    await changed.remove();
+    assertKept(changed, /uncommitted/);
+    const fresh = setupWorktree(t);
+    git(fresh.repo, 'merge', '-q', 'feat');
+    writeFileSync(join(fresh.tree, 'notes.md'), 'mine');
+    await fresh.remove();
+    assertKept(fresh, /uncommitted/);
+});
+
+test('--remove-worktree keeps a folder with a new file for a user whose git status does not show new files', async (t) => {
+    const w = setupWorktree(t);
+    git(w.repo, 'merge', '-q', 'feat');
+    git(w.repo, 'config', 'status.showUntrackedFiles', 'no');
+    writeFileSync(join(w.tree, 'notes.md'), 'mine');
+    await w.remove();
+    assertKept(w, /uncommitted/);
+});
+
+test('--remove-worktree keeps a worktree that is on no branch: its commits may be nowhere else', async (t) => {
+    const w = setupWorktree(t);
+    git(w.repo, 'merge', '-q', 'feat');
+    git(w.tree, 'checkout', '-q', '--detach');
+    await w.remove();
+    assertKept(w, /not on a branch/);
+});
+
+test('--remove-worktree keeps a folder another worker of the team works in, or in a folder below it', async (t) => {
+    for (const below of ['', 'sub']) {
+        const w = setupWorktree(t);
+        git(w.repo, 'merge', '-q', 'feat');
+        w.place('carol', join(w.tree, below));
+        await w.remove();
+        assertKept(w, /'carol' works in it/);
+    }
+});
+
+test('--remove-worktree keeps a folder that holds another worktree: git status does not show the unsaved work in it', async (t) => {
+    const w = setupWorktree(t);
+    git(w.repo, 'merge', '-q', 'feat');
+    appendFileSync(join(w.repo, '.git', 'info', 'exclude'), '.worktrees/\n');
+    const inner = join(w.tree, '.worktrees', 'kid');
+    git(w.tree, 'worktree', 'add', '-q', '-b', 'kid', inner);
+    writeFileSync(join(inner, 'notes.md'), 'mine');
+    await w.remove();
+    assert.equal(existsSync(join(inner, 'notes.md')), true);
+    assertKept(w, /another worktree is inside it: .*kid/);
+});
+
+test('--remove-worktree keeps the folder when the pane was not closed', async (t) => {
+    const w = setupWorktree(t);
+    git(w.repo, 'merge', '-q', 'feat');
+    await assert.rejects(() => w.remove(undefined, { killPane: async () => { throw new Error('refused'); } }), /still open/);
+    assertKept(w, /pane is still open/);
+});
+
+test('--remove-worktree never deletes a main checkout or a folder that is no git repo', async (t) => {
+    const w = setupWorktree(t);
+    w.place('bob', w.repo);
+    await w.remove();
+    assert.equal(existsSync(join(w.repo, '.git')), true);
+    assert.match(w.said(), /Folder kept: .*not a worktree/);
+    const plain = setupWorktree(t);
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'my-team-plain-')));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    plain.place('bob', dir);
+    await plain.remove();
+    assert.equal(existsSync(dir), true);
+    assert.match(plain.said(), /Folder kept: .*not a worktree/);
 });

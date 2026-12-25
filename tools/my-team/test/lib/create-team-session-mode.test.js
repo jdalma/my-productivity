@@ -1,7 +1,7 @@
 /**
  * createTeamSession's topology (T5): called from inside tmux it splits the caller's window, unless the
  * team asks for a detached session. Detached wins over new_window: the team then has a session of its own
- * and no window in the caller's. On the test run's tmux server (run-isolated.sh names it; tmux-utils adds -L).
+ * and no window in the caller's. On a tmux server of this file's own.
  */
 
 import test from 'node:test';
@@ -12,6 +12,18 @@ import { join } from 'path';
 
 import { createTeamSession } from '../../src/lib/tmux-session.js';
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
+
+// the tests below close every session they did not find at their start: on the run's server that is another file's too
+if (process.env.MY_TEAM_TEST_TMUX) {
+    const own = `${process.env.MY_TEAM_TEST_TMUX}-mode`;
+    process.env.MY_TEAM_TEST_TMUX = own;
+    // open to the end: a server whose last session closes exits, and a session made at that moment fails
+    tmuxExec(['new-session', '-d', '-s', 'keep', 'exec cat'], { stdio: 'pipe' });
+    test.after(() => {
+        try { tmuxExec(['kill-server'], { stdio: 'pipe' }); } catch { /* none left */ }
+        rmSync(`/tmp/tmux-${process.getuid()}/${own}`, { force: true });
+    });
+}
 
 const sessions = () => tmuxExec(['list-sessions', '-F', '#{session_name}'], { stdio: 'pipe' }).trim().split('\n');
 const windows = (s) => tmuxExec(['list-windows', '-t', s, '-F', '#{window_index}'], { stdio: 'pipe' }).trim().split('\n');
@@ -62,6 +74,19 @@ test('detached together with new_window: detached wins, no window is added to th
         assert.equal(s.sessionMode, 'detached-session');
         assert.match(s.sessionName, /^my-team-mode-both-/);
         assert.deepEqual(windows(caller), ['0']);
+    });
+});
+
+test('a team whose panes cannot all be made leaves none of them: no session, no window, no split', async () => {
+    await fromCallerPane(async ({ caller, cwd }) => {
+        const panes = () => tmuxExec(['list-panes', '-s', '-t', caller, '-F', '#{pane_id}'], { stdio: 'pipe' }).trim().split('\n');
+        const callerPanes = panes();
+        const workers = [{ name: 'a', cwd }, { name: 'b' }];  // b has no folder: its pane fails after a's was made
+        for (const options of [{}, { newWindow: true }, { detached: true }]) {
+            await assert.rejects(createTeamSession('mode-fails', workers, options), /'b' missing cwd/);
+            assert.deepEqual(panes(), callerPanes, JSON.stringify(options));
+            assert.deepEqual(sessions().filter((s) => s.startsWith('my-team-mode-fails-')), []);
+        }
     });
 });
 

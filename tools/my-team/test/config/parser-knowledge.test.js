@@ -14,7 +14,7 @@ import { missingKnowledge, validateConfig } from '../../src/config/parser.js';
 function check(knowledge) {
     const cwd = mkdtempSync(join(tmpdir(), 'my-team-knowledge-'));
     try {
-        return validateConfig({ team_name: 'k-test', workers: [{ name: 'a', agent_type: 'claude', cwd }], ...(knowledge === undefined ? {} : { knowledge }) });
+        return validateConfig({ team_name: 'k-test', workers: [{ name: 'wa', agent_type: 'claude', cwd }], ...(knowledge === undefined ? {} : { knowledge }) });
     } finally {
         rmSync(cwd, { recursive: true, force: true });
     }

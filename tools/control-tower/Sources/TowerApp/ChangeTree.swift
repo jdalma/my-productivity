@@ -162,6 +162,20 @@ func changeCounts(added: Int, removed: Int) -> [String] {
     (added > 0 ? ["+\(added)"] : []) + (removed > 0 ? ["−\(removed)"] : [])
 }
 
+/// What a file's header says of it beside its counts; nil for a file with changed lines only.
+func changeNote(_ file: FileDiff) -> String? {
+    let change: String? = switch file.change {
+    case .modified: nil
+    case .added: "새 파일"
+    case .deleted: "지운 파일"
+    case .renamed(let old): "이름 바꿈, 이전 \(old)"
+    }
+    // "100644": the last three digits are the permissions
+    let mode = file.modeChange.map { "권한 \($0.old.suffix(3)) → \($0.new.suffix(3))" }
+    let notes = [change, mode].compactMap { $0 }
+    return notes.isEmpty ? nil : notes.joined(separator: " · ")
+}
+
 /// A diff line as shown: tabs as four spaces. The collected text keeps its tabs.
 func displayLine(_ text: String) -> String {
     text.replacingOccurrences(of: "\t", with: "    ")

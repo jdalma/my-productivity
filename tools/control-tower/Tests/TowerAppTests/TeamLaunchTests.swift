@@ -170,6 +170,59 @@ private func session(_ id: String, team: String?, worker: String, at: String, ag
     #expect(base["note"] as? String == "kept")
 }
 
+@Test func aWorkerAddedMidRunKeepsItsRulesAndBriefAndAConfiguredOneFollowsItsConfig() throws {
+    let root = NSTemporaryDirectory() + "launch-\(UUID().uuidString)"
+    let teams = "\(root)/teams", state = "\(root)/sessions"
+    try FileManager.default.createDirectory(atPath: "\(state)/t", withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(atPath: teams, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    try Data(#"""
+        {"team_name":"t","workers":[{"name":"pm","agent_type":"claude","cwd":"/w","extra_prompt":"new brief"}]}
+        """#.utf8).write(to: URL(fileURLWithPath: "\(teams)/t.json"))
+    try Data(#"""
+        {"team_name":"t","workers":[
+          {"name":"pm","cwd":"/w","agent_type":"claude","pane_id":"%1","extra_prompt":"old brief","deny":["push"],"long_lived":true,"env":{"A":"1"}},
+          {"name":"reviewer","cwd":"/w","agent_type":"claude","pane_id":"%2","extra_prompt":"read only","deny":["push","repo-write"],
+           "long_lived":true,"env":{"B":"2"},"overlay_path":"/s/AGENTS.md"}]}
+        """#.utf8).write(to: URL(fileURLWithPath: "\(state)/t/manifest.json"))
+    let base = try #require(teamBase("t", teams: teams, stateBase: state))
+    let workers = try #require(base["workers"] as? [[String: Any]])
+    #expect(workers[0]["extra_prompt"] as? String == "new brief")
+    #expect(workers[0]["deny"] == nil && workers[0]["long_lived"] == nil && workers[0]["env"] == nil)
+    #expect(workers[1]["extra_prompt"] as? String == "read only")
+    #expect(workers[1]["deny"] as? [String] == ["push", "repo-write"])
+    #expect(workers[1]["long_lived"] as? Bool == true)
+    #expect(workers[1]["env"] as? [String: String] == ["B": "2"])
+    #expect(workers[1]["pane_id"] == nil && workers[1]["overlay_path"] == nil)
+}
+
+/// my-team records a worker without a role as `"role":null`, and refuses that in a config.
+@Test func aFieldTheManifestLeavesNullIsNotInTheConfig() throws {
+    let root = NSTemporaryDirectory() + "launch-\(UUID().uuidString)"
+    let teams = "\(root)/teams", state = "\(root)/sessions"
+    try FileManager.default.createDirectory(atPath: "\(state)/t", withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(atPath: teams, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    // the user gave `lead` its role after the run
+    try Data(#"""
+        {"team_name":"t","workers":[
+          {"name":"a","agent_type":"claude","cwd":"/w"},
+          {"name":"lead","agent_type":"claude","cwd":"/w","role":"orchestrator"}]}
+        """#.utf8).write(to: URL(fileURLWithPath: "\(teams)/t.json"))
+    try Data(#"""
+        {"team_name":"t","group":null,"workers":[
+          {"name":"a","cwd":"/w","agent_type":"claude","role":null,"description":"","launch_args":[]},
+          {"name":"lead","cwd":"/w","agent_type":"claude","role":null,"description":"","launch_args":[]},
+          {"name":"added","cwd":"/w","agent_type":"claude","role":null,"description":"","launch_args":[],"env":null}]}
+        """#.utf8).write(to: URL(fileURLWithPath: "\(state)/t/manifest.json"))
+    let base = try #require(teamBase("t", teams: teams, stateBase: state))
+    let workers = try #require(base["workers"] as? [[String: Any]])
+    #expect(workers.map { $0["name"] as? String } == ["a", "lead", "added"])
+    #expect(workers.map { $0["role"] as? String } == [nil, "orchestrator", nil])
+    let json = String(decoding: try JSONSerialization.data(withJSONObject: base), as: UTF8.self)
+    #expect(!json.contains("null"), "\(json)")
+}
+
 @Test func aShellCommandLineQuotesEveryArgument() {
     #expect(shellCommandLine(["/bin/sh", "-c", "echo \"$1\" it's", "sh", #"{"a":"b c"}"#])
         == #"'/bin/sh' '-c' 'echo "$1" it'\''s' 'sh' '{"a":"b c"}'"#)

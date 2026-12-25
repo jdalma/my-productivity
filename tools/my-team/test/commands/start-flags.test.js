@@ -15,8 +15,8 @@ function configFile(extra) {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'my-team-start-flags-')));
     const path = join(dir, 'team.json');
     writeFileSync(path, JSON.stringify({
-        team_name: 'flags', state_root: join(dir, 'state'),
-        workers: [{ name: 'a', agent_type: 'claude', cwd: dir }], ...extra,
+        team_name: 'flags',
+        workers: [{ name: 'wa', agent_type: 'claude', cwd: dir }], ...extra,
     }));
     return { dir, path };
 }
@@ -46,7 +46,7 @@ test('without the flags the config file decides', () => {
 test('inline --worker mode takes the flags too', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'my-team-start-flags-')));
     try {
-        const cfg = resolveConfig({ name: 'inline', worker: [`a:claude:${dir}`], detached: true }, dir);
+        const cfg = resolveConfig({ name: 'inline', worker: [`wa:claude:${dir}`], detached: true }, dir);
         assert.equal(cfg.detached, true);
         assert.equal(cfg.new_window, false);
     } finally {

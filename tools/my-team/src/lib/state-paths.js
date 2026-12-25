@@ -9,13 +9,13 @@
  */
 
 import { isAbsolute, join } from 'path';
-import { homedir } from 'os';
+
+import { getStateRootBase } from './state-root.js';
 
 function resolveTeamRoot(teamName) {
     const envRoot = process.env.MY_TEAM_STATE_ROOT?.trim();
     if (envRoot) return envRoot;
-    const base = process.env.MY_TEAM_STATE_ROOT_BASE?.trim() || join(homedir(), '.my-team', 'sessions');
-    return join(base, teamName);
+    return join(getStateRootBase(), teamName);
 }
 
 function p(teamName, ...parts) {

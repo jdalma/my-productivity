@@ -118,6 +118,8 @@ test('listPanes: no tmux server means no panes; any other tmux failure is an err
     // as child_process reports it: the message carries stderr too
     const fail = (stderr) => async () => { throw Object.assign(new Error(`Command failed: tmux list-panes\n${stderr}`), { stderr }); };
     assert.deepEqual(await listPanes(fail('no server running on /tmp/tmux-501/default\n')), []);
+    // a server on its way out closes a new client's connection
+    assert.deepEqual(await listPanes(fail('server exited unexpectedly\n')), []);
     // a server kept alive by a leftover client, with no session left: `list-panes -a` has nothing to list
     assert.deepEqual(await listPanes(fail('no current target\n')), []);
     assert.deepEqual(await listPanes(fail('error connecting to /tmp/mt.x/tmux-501/default (No such file or directory)\n')), []);

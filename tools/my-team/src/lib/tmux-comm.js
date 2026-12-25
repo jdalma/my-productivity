@@ -45,7 +45,7 @@
  *     writes are impossible.
  */
 
-import { existsSync, unlinkSync, rmSync, readFileSync, readdirSync, writeFileSync, linkSync } from 'fs';
+import { existsSync, unlinkSync, rmSync, readFileSync, readdirSync } from 'fs';
 import { join, dirname } from 'path';
 
 import { sendToWorker } from './tmux-session.js';
@@ -53,6 +53,7 @@ import { listPanes } from './team-liveness.js';
 import { TeamPaths, absPath } from './state-paths.js';
 import { atomicWriteJson, appendFileWithMode, ensureDirWithMode } from './fs-utils.js';
 import { appendEvent } from './events.js';
+import { withPidLock } from './pid-lock.js';
 import { wakeRecipient } from './fresh-wake.js';
 
 export const MAILBOX_SCHEMA_VERSION = 3;
@@ -167,79 +168,9 @@ function writeMailboxAt(canonicalPath, workerName, mailbox) {
     });
 }
 
-const LOCK_WAIT_MS = 10_000;
-const sleepCell = new Int32Array(new SharedArrayBuffer(4));
-
-function readLock(lockPath) {
-    try {
-        return readFileSync(lockPath, 'utf-8');
-    } catch (err) {
-        if (err.code === 'ENOENT') return null;
-        throw err;
-    }
-}
-
-function pidAlive(pid) {
-    if (!Number.isInteger(pid) || pid <= 0) return false;
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (err) {
-        return err.code !== 'ESRCH';
-    }
-}
-
-// ponytail: content is re-read right before unlink, so a lock replaced in the microseconds between the
-// read and the unlink can still be removed; close that with a rename-based or flock lock if it ever bites.
-function unlinkIfContent(lockPath, content) {
-    if (readLock(lockPath) === content) rmSync(lockPath, { force: true });
-}
-
-/**
- * Run `fn` while holding `<mailboxFile>.lock`, whose content is a token unique to this call.
- * Synchronous on purpose: no critical section spans an await, so two calls in one process can
- * never deadlock on each other. Only a lock whose holder pid is dead is taken over; a live holder,
- * however slow, keeps it and the waiter throws after the wait (MY_TEAM_MAILBOX_LOCK_WAIT_MS).
- */
+/** Run `fn` while holding `<mailboxFile>.lock`; MY_TEAM_MAILBOX_LOCK_WAIT_MS is how long a live holder is waited for. */
 function withMailboxLock(mailboxFile, fn) {
-    const lockPath = `${mailboxFile}.lock`;
-    ensureDirWithMode(dirname(lockPath));
-    const token = `${process.pid}:${Math.random().toString(36).slice(2)}`;
-    const waitMs = Number.parseInt(process.env.MY_TEAM_MAILBOX_LOCK_WAIT_MS ?? '', 10) || LOCK_WAIT_MS;
-    const deadline = Date.now() + waitMs;
-    // The token is written to a private file first and linked into place, so the lock path never
-    // exists without its token: a crash between create and write cannot leave an empty lock.
-    const tokenFile = `${lockPath}.${token.replace(':', '-')}`;
-    writeFileSync(tokenFile, token, { mode: 0o600 });
-    for (;;) {
-        try {
-            linkSync(tokenFile, lockPath);
-            rmSync(tokenFile, { force: true });
-            break;
-        } catch (err) {
-            if (err.code !== 'EEXIST') {
-                rmSync(tokenFile, { force: true });
-                throw err;
-            }
-            const held = readLock(lockPath);
-            if (held === null) continue;
-            const pid = Number.parseInt(held, 10);
-            if (!pidAlive(pid)) {
-                unlinkIfContent(lockPath, held);
-                continue;
-            }
-            if (Date.now() > deadline) {
-                rmSync(tokenFile, { force: true });
-                throw new Error(`mailbox lock ${lockPath} still held by live pid ${pid} after ${waitMs}ms`);
-            }
-            Atomics.wait(sleepCell, 0, 0, 5);
-        }
-    }
-    try {
-        return fn();
-    } finally {
-        unlinkIfContent(lockPath, token);
-    }
+    return withPidLock(`${mailboxFile}.lock`, fn, Number.parseInt(process.env.MY_TEAM_MAILBOX_LOCK_WAIT_MS ?? '', 10) || undefined);
 }
 
 /**

@@ -14,9 +14,9 @@ import { join } from 'node:path';
 
 import { sendToWorker, waitForPaneReady } from '../../src/lib/tmux-session.js';
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
-import { fakeCli, waitForFakeCli } from './fake-cli.js';
+import { fakeCli, submittedText, waitForFakeCli } from './fake-cli.js';
 
-// a server of this file's own: on the run's, create-team-session-mode.test.js closes every session it did not find at its start
+// a server of this file's own: no other test file can close its panes or type into them
 if (process.env.MY_TEAM_TEST_TMUX) {
     const own = `${process.env.MY_TEAM_TEST_TMUX}-safe`;
     process.env.MY_TEAM_TEST_TMUX = own;
@@ -39,14 +39,14 @@ const MODEL_MENU = `  \x1b[1mSelect model\x1b[0m\n\n   \x1b[38;5;153m \x1b[38;5;
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'mt-safe-')));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
 
-/** Panes showing `screens` ({name: screen}), as {name: {id, typed()}}, once each shows its last line. */
+/** Panes showing `screens` ({name: screen}), as {name: {id, typed(), submitted()}}, once each shows its last line. */
 async function panes(t, screens) {
     const made = Object.entries(screens).map(([name, screen], i) => {
         const file = join(dir, `${name}.screen`), log = join(dir, `${name}.typed`), session = `safe-${process.pid}-${name.replace(/\W/g, '_')}-${i}`;
         writeFileSync(file, screen);
         const id = tmuxExec(['new-session', '-d', '-P', '-F', '#{pane_id}', '-x', '100', '-y', '30', '-s', session, fakeCli(log, file)], { stdio: 'pipe' }).trim();
         t.after(() => { try { tmuxExec(['kill-session', '-t', session], { stdio: 'pipe' }); } catch { /* gone */ } });
-        return [name, { id, screen, typed: () => (existsSync(log) ? readFileSync(log, 'utf-8') : '') }];
+        return [name, { id, screen, typed: () => (existsSync(log) ? readFileSync(log, 'utf-8') : ''), submitted: () => submittedText(log) }];
     });
     waitForFakeCli(made.map(([, p]) => p.id));
     for (const [, p] of made) {
@@ -93,7 +93,7 @@ test('an empty input line takes the text, whatever the CLI suggests in it; so do
         'an earlier trigger': claude('\x1b[39m❯ new-message:rv'),
         'a menu answered above': `${MODEL_MENU}\n${claude('\x1b[39m❯ ')}`,
     });
-    const results = await Promise.all(Object.entries(shown).map(async ([name, p]) => [name, await sendToWorker('', p.id, TRIGGER, { waitMs: 500 }), p.typed()]));
+    const results = await Promise.all(Object.entries(shown).map(async ([name, p]) => [name, await sendToWorker('', p.id, TRIGGER, { waitMs: 500 }), await p.submitted()]));
     for (const [name, r, typed] of results) {
         assert.deepEqual(r, { sent: true }, name);
         assert.match(typed, /^new-message:pm\r/, name);
@@ -116,7 +116,7 @@ test('a scrolled-back pane keeps its place: nothing is typed until the user leav
     assert.equal(stays.typed(), '');
     assert.equal(tmuxExec(['display-message', '-p', '-t', stays.id, '#{pane_in_mode}'], { stdio: 'pipe' }).trim(), '1', 'still scrolled back');
     assert.deepEqual(sent, { sent: true });
-    assert.match(leaves.typed(), /^new-message:pm\r/);
+    assert.match(await leaves.submitted(), /^new-message:pm\r/);
 });
 
 test('a worker still starting under a shell whose prompt is ❯ is not ready; once its CLI runs, its first notice gets in', { timeout: 180_000 }, async (t) => {
@@ -135,5 +135,5 @@ test('a worker still starting under a shell whose prompt is ❯ is not ready; on
     writeFileSync(go, '');
     assert.equal(await ready, true);
     assert.deepEqual(await sendToWorker('', id, 'Read AGENTS.md'), { sent: true });
-    assert.match(readFileSync(log, 'utf-8'), /^Read AGENTS\.md\r/);
+    assert.match(await submittedText(log), /^Read AGENTS\.md\r/);
 });

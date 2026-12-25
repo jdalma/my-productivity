@@ -14,8 +14,8 @@ import Testing
     #expect(teams.map(\.teamName) == ["t"])
     let w = toTeam(teams[0], clients: []).workers
     #expect(w.map(\.workerName) == ["a", "b"])
-    #expect(w[0].stateFile == StateFile(state: "done", reason: nil, updatedAt: nil))
-    #expect(w[1].stateFile == StateFile(state: nil, reason: "fine", updatedAt: nil))
+    #expect(w.map(\.stateFile?.state) == ["done", nil])
+    #expect(w.map(\.stateFile?.reason) == [nil, "fine"])
 }
 
 @Test func claudeSessionsAreReadInFileNameOrderLikeReaddirSync() throws {

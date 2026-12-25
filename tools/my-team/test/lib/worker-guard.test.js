@@ -187,7 +187,7 @@ test('hooks given to guardLaunch go into a claude worker\'s settings beside its 
 test('config: deny is an optional list of push and repo-write', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'mt-guard-cfg-'));
     try {
-        const one = (deny) => validateConfig({ team_name: 'gg', workers: [{ name: 'a', agent_type: 'claude', cwd, ...(deny === undefined ? {} : { deny }) }] }).workers[0].deny;
+        const one = (deny) => validateConfig({ team_name: 'gg', workers: [{ name: 'wa', agent_type: 'claude', cwd, ...(deny === undefined ? {} : { deny }) }] }).workers[0].deny;
         assert.deepEqual(one(undefined), []);
         assert.deepEqual(one(['push']), ['push']);
         assert.deepEqual(one(['repo-write', 'push']), ['push', 'repo-write']);
@@ -472,4 +472,212 @@ test('T63g: a heredoc cat writes to a file is data; an unquoted one still runs i
         'cat <<EOF\nx\nEOF\ngit push', 'cat <<EOF >/tmp/f\nx\nEOF\ngit push',
         'cat <<EOF\ngit push', '(( x = 1 << 2 ))\ngit push',
     ]) assert.equal(push(cmd), 'push', cmd);
+});
+
+// ── reading the line as the shell does: redirects, reserved words, commands that only read ──
+
+test('a redirect is no word of the command: a push is judged by its own words', (t) => {
+    const r = twoRepos(t);
+    const clone = join(r.dir, 'clone');
+    execFileSync('git', ['init', '-q', '-b', 'main', clone]);
+    execFileSync('git', ['-C', clone, 'remote', 'add', 'origin', 'https://example.com/x/y.git']);
+    const deny = (cmd, cwd) => bashDenial(cmd, ['push', 'repo-write'], { cwd, repoRoot: r.root })?.rule ?? null;
+    for (const redirect of ['2>&1', '2>&1 | tail -3', '>/dev/null', '> /dev/null 2>&1', '&>/tmp/log', '&>> /tmp/log', '2>/tmp/err', '>&/tmp/log',
+        '>|/tmp/log', '</dev/null', '< /dev/null', '2>&-', '{fd}>/tmp/log', '<<<x', '3<<EOF\nx\nEOF'])
+        assert.equal(deny(`git push ${redirect}`, clone), 'push', redirect);
+    assert.equal(deny('2>&1 git push', clone), 'push', 'a redirect before the command');
+    assert.equal(deny('>/tmp/log git push', clone), 'push');
+    assert.equal(deny(`git push ${r.bare} HEAD 2>&1`, r.other), null, 'a local destination stays allowed');
+    assert.equal(deny(`git push ${r.bare} HEAD &>/tmp/log`, r.other), null);
+    // the `&` of a redirect does not send the cd before it to the background
+    assert.equal(deny(`cd ${r.root} 2>&1 && git commit -m x`, r.other), 'repo-write');
+    assert.equal(deny(`cd ${r.other} >/dev/null 2>&1 && git commit -m x`, r.root), null);
+    assert.equal(deny(`cd ${r.other} & git commit -m x`, r.root), 'repo-write', 'a real background stays one');
+});
+
+test('a redirect into the push gate is refused however it is spaced; a quoted > or an input redirect writes nothing', (t) => {
+    const r = twoRepos(t);
+    for (const rules of [['push'], ['repo-write']]) {
+        const deny = (cmd, cwd = r.root) => bashDenial(cmd, rules, { cwd, repoRoot: r.root })?.rule ?? null;
+        for (const cmd of ['echo x>.git/config', 'echo x >.git/config', 'echo x > .git/config', 'echo x>>.git/config', 'echo x >|.git/config',
+            'echo x 2>.git/config', 'echo x &>.git/config', 'echo x &>>.git/config', 'echo x >&.git/config', 'echo x 1<>.git/config', '> .git/config',
+            ': >.git/hooks/pre-push', 'nohup date > .git/config', '{ date; } > .git/config', '(date) > .git/config', 'while :; do date; done > .git/config',
+            'echo x > ".git/config"', 'cat > .git/config <<EOF\nx\nEOF'])
+            assert.equal(deny(cmd), rules[0], cmd);
+        for (const cmd of ['grep ">" .git/config', 'echo \\> .git/config', 'sort < .git/config', 'wc -l <.git/config', 'cat .git/config 2>/dev/null',
+            'cat .git/config > /tmp/copy', 'cat .git/config 2>&1'])
+            assert.equal(deny(cmd), null, cmd);
+        assert.equal(deny('ls 2>&1', join(r.root, '.git', 'hooks')), null, '&1 is a file descriptor, not a file of the hooks folder');
+    }
+});
+
+test('text given to a command by <<< is read like a heredoc body', () => {
+    const rule = (cmd) => bashDenial(cmd, ['push', 'repo-write'])?.rule ?? null;
+    assert.equal(rule('bash <<< "git push"'), 'push');
+    assert.equal(rule("sh <<<'git commit -m x'"), 'repo-write');
+    assert.equal(rule('cat <<< hello\ngit push'), 'push', 'the next line is a command, not a body');
+    assert.equal(rule('grep push <<< "a push"'), null);
+    assert.equal(rule('cat > /tmp/f <<< "git push"'), null, 'cat to one plain file: data');
+});
+
+test('a reserved word is passed over: the command after it is judged as it is without the word', (t) => {
+    const r = twoRepos(t);
+    const deny = (cmd, cwd = r.root) => bashDenial(cmd, ['push', 'repo-write'], { cwd, repoRoot: r.root })?.rule ?? null;
+    const around = [(c) => `{ ${c}; }`, (c) => `if ${c}; then :; fi`, (c) => `if true; then ${c}; fi`, (c) => `if true; then :; else ${c}; fi`,
+        (c) => `if false; then :; elif ${c}; then :; fi`, (c) => `while ${c}; do :; done`, (c) => `until ${c}; do :; done`,
+        (c) => `for f in a b; do ${c}; done`, (c) => `for f do ${c}; done`, (c) => `! ${c}`, (c) => `time ${c}`, (c) => `time -p ${c}`, (c) => `if ! time ${c}; then :; fi`,
+        (c) => `f() { ${c}; }`, (c) => `function f { ${c}; }`, (c) => `case x in x) ${c};; esac`];
+    for (const wrap of around) {
+        assert.equal(deny(wrap('rm .git/hooks/pre-push')), 'push', wrap('rm …'));
+        assert.equal(deny(wrap('git push')), 'push', wrap('git push'));
+        assert.equal(deny(wrap(`cd ${r.root} && git commit -m x`), r.other), 'repo-write', wrap('cd … && git commit'));
+        for (const read of ['grep -rn "git push" .', 'cat .git/config', '[ -f .git/config ]', '[[ -f .git/hooks/pre-push ]]', 'git status'])
+            assert.equal(deny(wrap(read)), null, wrap(read));
+    }
+    assert.equal(deny('time -l git push'), 'push', 'time(1) with options of its own is still a wrapper');
+    for (const header of ['for f in .git/hooks/*; do cat "$f"; done', 'for f in git push; do echo "$f"; done', 'case .git/config in x) ls;; esac'])
+        assert.equal(deny(header), null, header);
+});
+
+test('after a block that moved the folder, the line may be in either: the block may not have run, or ran in a subshell', (t) => {
+    const r = twoRepos(t);
+    const deny = (cmd, cwd = r.root) => bashDenial(cmd, ['push', 'repo-write'], { cwd, repoRoot: r.root })?.rule ?? null;
+    for (const cmd of [`if false; then cd ${r.other}; fi; git commit -m x`, `if false; then\n  cd ${r.other}\nfi\ngit commit -m x`,
+        `if true; then cd ${r.other}; else git commit -m x; fi`, `for d in a; do cd ${r.other}; done; git commit -m x`,
+        `{ cd ${r.other}; } | cat; git commit -m x`, `{ cd ${r.other}; } & git commit -m x`, `case a in b) cd ${r.other};; esac; git commit -m x`])
+        assert.equal(deny(cmd), 'repo-write', cmd);
+    for (const cmd of [`if true; then cd ${r.other}; fi; rm .git/hooks/pre-push`, `for d in a; do cd ${r.other}; done; echo x > .git/config`,
+        `if true; then cd ${r.other}; fi; echo $(rm .git/hooks/pre-push)`])
+        assert.equal(deny(cmd), 'push', cmd);
+    // moved into the protected repository by a branch, and out of it by the next one
+    for (const cmd of [`if true; then cd ${r.root}; elif true; then cd ${r.other}; fi; git commit -m x`, `if true; then\n  cd ${r.root}\nfi\ngit commit -m x`])
+        assert.equal(deny(cmd, r.other), 'repo-write', cmd);
+    assert.equal(deny(`if true; then cd ${r.root}; fi; rm .git/hooks/pre-push`, r.other), 'push');
+    const third = join(r.dir, 'outside');
+    assert.equal(deny(`if true; then cd ${third}; fi; git commit -m x`, r.other), null, 'either folder is outside');
+    for (const cmd of [`if true; then cd ${r.other} && git commit -m x; fi`, `{ cd ${r.other} && git commit -m x; }`,
+        `if true; then cd ${r.other}; fi; cd ${r.other} && git commit -m x`, `if true; then cd ${r.other}; fi; git -C ${r.other} commit -m x`])
+        assert.equal(deny(cmd), null, cmd);
+    assert.equal(deny(`if true; then ls; fi; git commit -m x`, r.other), null, 'a block that did not move leaves the folder known');
+    assert.equal(deny("python3 - <<'PY'\nd = {\n}\ngit commit -m x\nPY", r.other), null, 'a } that closes no block, as in other languages, says nothing');
+});
+
+test('blocks that each move to a folder of their own do not multiply the folders without end: past 16 the folder is unknown', (t) => {
+    const r = twoRepos(t);
+    const denied = (cmd, cwd) => bashDenial(cmd, ['push', 'repo-write'], { cwd, repoRoot: r.root });
+    // every block may have run or not, so n blocks leave 2^n folders
+    const blocks = (n) => Array.from({ length: n }, (_, i) => `if x; then cd d${i} && ls; fi; `).join('');
+    assert.equal(denied(`${blocks(4)}git commit -m x`, r.other), null, '16 folders, all outside');
+    for (const n of [5, 40]) {
+        assert.match(denied(`${blocks(n)}git commit -m x`, r.other)?.reason ?? 'passed', /cannot tell/, `${n} blocks`);
+        assert.equal(denied(`${blocks(n)}echo $(git commit -m x)`, r.other)?.rule, 'repo-write', `${n} blocks, a substitution`);
+        assert.equal(denied(`${blocks(n)}rm .git/hooks/pre-push`, r.root)?.rule, 'push', `${n} blocks: the folder it started in is still one of them`);
+        assert.equal(denied(`${blocks(n)}if x; then cd ${r.root}; fi; echo x > .git/config`, r.other)?.rule, 'push', `${n} blocks: a folder past the limit may be the protected one`);
+        for (const cmd of ['git status', `cd ${r.other} && git commit -m x`, `git -C ${r.other} commit -m x`])
+            assert.equal(denied(blocks(n) + cmd, r.other), null, `${n} blocks, ${cmd}`);
+    }
+});
+
+test('commands that only read pass; the same commands writing do not', (t) => {
+    const r = twoRepos(t);
+    const deny = (cmd) => bashDenial(cmd, ['push', 'repo-write'], { cwd: r.root, repoRoot: r.root })?.rule ?? null;
+    for (const cmd of ['git stash list', 'git stash show -p', 'git stash show stash@{1}', 'git apply --check p.diff', 'git apply -v --check p.diff'])
+        assert.equal(deny(cmd), null, cmd);
+    for (const cmd of ['git stash', 'git stash push', 'git stash pop', 'git stash -m list', 'git stash "$X"', 'git apply p.diff', 'git apply --stat --apply p.diff', 'git apply --check --apply p.diff'])
+        assert.equal(deny(cmd), 'repo-write', cmd);
+    for (const cmd of ['du -sh .git', 'du -a .git/hooks',
+        "sed -n '1,20p' .git/config", 'sed -n 1p .git/config', "sed -nE '/^\\[remote/,/^\\[/p' .git/config", "sed 's/write/w/g' .git/config",
+        "sed -e 's/a/b/' -e '$d' .git/config", "sed -n -e 1p -- .git/config", "sed --quiet --expression='1p' .git/config", "sed 's|url = ||;s,/w,x,' .git/config",
+        "awk '{print $1}' .git/config", "awk -F= '/url|push/ {print $2}' .git/config", "awk -F '=' -v n=3 '$1 > n { print }' .git/config", 'awk NR==1 .git/config',
+        "awk '$1 == n' n=url .git/config", "awk '$NF { print $NF }' .git/config", 'awk -v k="$K" \'$1 == k\' .git/config'])
+        assert.equal(deny(cmd), null, cmd);
+    for (const cmd of ["sed -i '' 's/a/b/' .git/config", "sed -i.bak 's/a/b/' .git/config", "sed -ni 1p .git/config", "sed -I '' 1d .git/config", "sed --in-place 1d .git/config",
+        "sed 1d .git/config -i", "sed -n 'w /tmp/out' .git/config", "sed 's/a/b/w /tmp/out' .git/config", "sed -n -e 1p -e '/x/w /tmp/out' .git/config", "sed -f s.sed .git/config",
+        "sed '1e date' .git/config", 'sed -n "$(cat s.sed)" .git/config',
+        "awk '{print > \"/tmp/out\"}' .git/config", "awk '{print \"a;\" >> \"/tmp/out\"}' .git/config", "awk '{print | \"sh\"}' .git/config", "awk 'BEGIN{system(\"date\")}' .git/config",
+        "awk 'BEGIN{\"date\" | getline d}' .git/config", 'awk -i inplace 1 .git/config', 'awk -f p.awk .git/config', 'awk "$(cat p.awk)" .git/config',
+        'awk "$P" .git/config', 'awk $P .git/config', 'awk "${P}" .git/config', 'awk "${P:-1}" .git/config', 'awk "$P$Q" .git/config', 'awk "$P $Q" .git/config',
+        'awk -F= -- "$P" .git/config', 'sed "$S" .git/config'])
+        assert.equal(deny(cmd), 'push', cmd);
+});
+
+test('a refusal says why it refuses, and how to write the command when the rule may not be broken at all', (t) => {
+    const r = twoRepos(t);
+    const args = ['--deny', 'push,repo-write', '--repo', r.root];
+    const said = (command, cwd = r.other) => {
+        const h = hook(t, { tool_name: 'Bash', tool_input: { command }, cwd }, args);
+        assert.equal(h.status, 2, command);
+        assert.match(h.stderr, /멈추고 pm/, command);
+        return h.stderr;
+    };
+    // the rule is broken: nothing to rewrite
+    for (const cmd of ['git commit -m x', 'git push']) {
+        assert.match(said(cmd, r.root), /in the protected repository/, cmd);
+        assert.doesNotMatch(said(cmd, r.root), /다시 실행/, cmd);
+    }
+    // the folder cannot be told: not "in the protected repository"
+    for (const cmd of ['git -C $X commit -m x', 'cd "$X" && git commit -m x', 'cd - && git push', 'cd "$X" && git config user.name x', 'git config --file "$F" a.b c',
+        `export GIT_DIR=${r.other}/.git; git commit -m x`]) {
+        const text = said(cmd);
+        assert.doesNotMatch(text, /the protected repository/, cmd);
+        assert.match(text, /cannot tell/, cmd);
+        assert.match(text, /글자로 적어 다시 실행/, cmd);
+    }
+    // a cd to a folder not there yet, without && after it: written out already, what it lacks is the &&
+    const fresh = join(r.dir, 'fresh');
+    for (const cmd of [`mkdir -p ${fresh}; cd ${fresh}; git init; git commit -m x`, `mkdir ${fresh}\ncd ${fresh}\ngit commit -m x`,
+        `cd ${fresh} || exit; git commit -m x`, `cd ${fresh}; sh -c "git commit -m x"`, `cd ${fresh}; echo $(git commit -m x)`]) {
+        const text = said(cmd);
+        assert.match(text, /&&로 이어 다시 실행/, cmd);
+        assert.doesNotMatch(text, /글자로 적어/, cmd);
+    }
+    assert.equal(bashDenial(`mkdir -p ${fresh} && cd ${fresh} && git init && git commit -m x`, ['push', 'repo-write'], { cwd: r.other, repoRoot: r.root }), null, 'written as it says, it passes');
+    assert.match(said(`cd ${fresh}; cd "$X"; git commit -m x`), /글자로 적어 다시 실행/, 'the later cd is the one that cannot be told');
+    // one of the folders the line may be in is the protected repository
+    const either = said(`if true; then cd ${r.other}; fi; git commit -m x`, r.root);
+    assert.match(either, /which of several folders.*글자로 적어 다시 실행/s);
+    assert.match(said('git push "$DEST" HEAD'), /destination the guard cannot tell.*글자로 적어 다시 실행/s);
+    assert.match(said('git "$SUB"'), /cannot read.*글자로 적/s);
+    assert.match(said('git push "x'), /unclosed.*닫아/s);
+    // a heredoc body read as commands, and the substitutions of one that is data
+    const body = said("python3 - <<'PY'\ngit push\nPY", r.root);
+    assert.match(body, /heredoc body/);
+    assert.match(body, /Write 도구/);
+    assert.match(said('cat > /tmp/f <<EOF\n$(git push)\nEOF', r.root), /substitution in a heredoc body.*<<'EOF'/s);
+    // a command that is not known to only read
+    assert.match(said('sort .git/config', r.root), /sort may write .*\.git\/config.*cat/s);
+    assert.doesNotMatch(said('echo x > .git/config', r.root), /cat으로/);
+    // no repository of its own: every git write counts, and it says so
+    const none = hook(t, { tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, cwd: r.dir }, ['--deny', 'repo-write']);
+    assert.equal(none.status, 2);
+    assert.doesNotMatch(none.stderr, /in the protected repository/);
+});
+
+test('the hook runs git only for a call whose verdict needs it', (t) => {
+    const r = twoRepos(t);
+    const bin = join(r.dir, 'bin'), log = join(r.dir, 'git.log');
+    mkdirSync(bin);
+    const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).trim();
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\necho "$@" >> '${log}'\nexec '${real}' "$@"\n`, { mode: 0o755 });
+    const calls = (command, cwd = r.root) => {
+        rmSync(log, { force: true });
+        const h = hook(t, { tool_name: 'Bash', tool_input: { command }, cwd }, ['--deny', 'push,repo-write', '--repo', r.root], { PATH: `${bin}:${process.env.PATH}` });
+        return { status: h.status, git: existsSync(log) ? readFileSync(log, 'utf-8').trim().split('\n').length : 0 };
+    };
+    for (const cmd of ['ls -la', 'git status', 'git log -3']) assert.deepEqual(calls(cmd), { status: 0, git: 0 }, cmd);
+    assert.deepEqual(calls('git commit -m x'), { status: 2, git: 0 }, 'inside the protected folder: no question to ask git');
+    assert.equal(calls('rm .git/hooks/pre-push .git/config').status, 2);
+    assert.equal(calls('rm a b c').git, 1, 'asked once, not once a file');
+    const line = [1, 2, 3].map((i) => `if x; then cd d${i} && git -C ${r.other} commit -m x; fi`).join('; ');
+    assert.deepEqual(calls(line), { status: 0, git: 2 }, 'the two repositories, asked once each, not once a folder the line may be in');
+});
+
+test('the skill names only git commands repo-write refuses', () => {
+    const skill = readFileSync(new URL('../../../../plugins/workflow/skills/my-team-config/SKILL.md', import.meta.url), 'utf-8');
+    const list = /repo-write가 막는 git 명령: ([^.]+)\./.exec(skill)?.[1];
+    assert.ok(list, 'the list is there');
+    const named = [...list.matchAll(/`([^`]+)`/g)].map((m) => m[1]);
+    assert.ok(named.includes('commit') && named.length > 10, named.join(' '));
+    for (const sub of named) assert.equal(bashDenial(`git ${sub} x`, ['repo-write'])?.rule, 'repo-write', sub);
+    for (const sub of ['branch -D x', 'remote set-url origin x', 'tag x', 'fetch']) assert.equal(bashDenial(`git ${sub}`, ['repo-write']), null, sub);
 });

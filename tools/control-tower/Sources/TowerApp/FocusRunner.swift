@@ -35,9 +35,9 @@ enum FocusRunner {
     }
 
     private static func exec(_ argv: [String], env: [String: String]?, timeout: TimeInterval?) async throws {
-        let err = Pipe()
+        let err = childPipe()
         // Drain stderr while the child runs: a full pipe (64 KB) would block it from exiting.
-        let drained = Task.detached { err.fileHandleForReading.readDataToEndOfFile() }
+        let drained = Task.detached { await onOwnThread { err.fileHandleForReading.readDataToEndOfFile() } }
         let status: Int32
         // the pid, not the Process, goes to the timer; `ended` under the lock keeps it from signalling a reused pid
         let state = OSAllocatedUnfairLock(initialState: (ended: false, timedOut: false))

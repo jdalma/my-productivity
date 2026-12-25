@@ -106,8 +106,10 @@ export function createSqliteStore(file, { load = loadSqlite, trace = () => {} } 
         const version = db.prepare('PRAGMA user_version').get().user_version;
         if (version > SCHEMA_VERSION) {
             throw new SchemaTooNew(
-                `${file} has board schema ${version}, newer than this my-team's ${SCHEMA_VERSION}: install a newer my-team (the one that wrote it), `
-                + `or put back the copy its migration left beside the file, ${backupOf(file, '<n>')} (n: the schema before)`,
+                `${file} has board schema ${version}, newer than this my-team's ${SCHEMA_VERSION}: install a newer my-team (the one that wrote it). `
+                + 'To go back to this my-team instead, which loses what was written since the migration: with the team shut down, '
+                + `delete ${file}-wal and ${file}-shm, then move (mv, not cp) the copy the migration left, ${backupOf(file, '<n>')} (n: the schema before), `
+                + `onto ${file}. A copy left in its place keeps the next migration from saving a new one`,
             );
         }
         return version;

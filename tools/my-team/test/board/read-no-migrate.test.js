@@ -7,7 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
@@ -190,8 +190,28 @@ test('a board a newer my-team wrote: the error says what to do, for a read and f
         assert.deepEqual([r.code, r.json.code], [1, 'schema-too-new'], command);
         assert.match(r.json.message, /install a newer my-team/);
         assert.match(r.json.message, new RegExp(`board\\.db\\.v<n>\\.bak`));
+        assert.match(r.json.message, /delete \S+board\.db-wal and \S+board\.db-shm, then move \(mv, not cp\)/);
+        assert.match(r.json.message, /shut down/);
     }
     assert.equal(pragma(w.file, 'user_version'), SCHEMA_VERSION + 1);
+});
+
+test('going back as the schema-too-new error says: the next migration leaves a copy with the work done meanwhile', needsSqlite, async (t) => {
+    const w = await world(t);
+    const bak = `${w.file}.v${OLD}.bak`;
+    assert.equal(cli(w.base, 'board-note', { team_name: 'old', body: 'migrates' }, 'old/pm').code, 0);
+    for (const end of ['-wal', '-shm']) rmSync(`${w.file}${end}`, { force: true });
+    renameSync(bak, w.file);
+    assert.equal(pragma(w.file, 'user_version'), OLD);
+    const older = new DatabaseSync(w.file);   // a write of the older my-team
+    older.exec(`UPDATE tasks SET "title" = 'renamed after going back' WHERE "id" = 'T2'`);
+    older.close();
+
+    assert.equal(cli(w.base, 'board-note', { team_name: 'old', body: 'migrates again' }, 'old/pm').code, 0);
+    assert.equal(pragma(w.file, 'user_version'), SCHEMA_VERSION);
+    const db = new DatabaseSync(bak);
+    assert.equal(db.prepare(`SELECT title FROM tasks WHERE id = 'T2'`).get().title, 'renamed after going back');
+    db.close();
 });
 
 test('a store opened for reading refuses a write', needsSqlite, async (t) => {

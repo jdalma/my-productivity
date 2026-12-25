@@ -54,6 +54,7 @@ cd tools/my-team && npm ci && npm test
 cd tools/control-tower && swift test
 sh scripts/public-scan.test.sh && sh scripts/push-gate.test.sh
 cd plugins/workflow/skills/my-team-config/scripts && python3 test_plugins.py
+cd plugins/workflow/skills/my-team-closeout/scripts && python3 test_closeout_context.py
 cd plugins/workflow/skills/session-resume/scripts && python3 test_sessions.py
 ```
 

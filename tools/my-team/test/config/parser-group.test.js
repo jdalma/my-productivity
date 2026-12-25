@@ -14,7 +14,7 @@ import { validateConfig } from '../../src/config/parser.js';
 function check(group) {
     const cwd = mkdtempSync(join(tmpdir(), 'my-team-group-'));
     try {
-        return validateConfig({ team_name: 'shop-payment', workers: [{ name: 'a', agent_type: 'claude', cwd }], ...(group === undefined ? {} : { group }) });
+        return validateConfig({ team_name: 'shop-payment', workers: [{ name: 'wa', agent_type: 'claude', cwd }], ...(group === undefined ? {} : { group }) });
     } finally {
         rmSync(cwd, { recursive: true, force: true });
     }

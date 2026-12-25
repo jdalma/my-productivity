@@ -120,4 +120,11 @@ git clone -q "$work/remote.git" "$work/other" 2>/dev/null
 git push -q origin main > "$work/out" 2>&1; check "R3 L1: a remote commit not fetched yet: refused" 1 $?
 contains "  and told to fetch" "$work/out" "git fetch origin"
 
+# a refusal longer than a pipe holds, to a reader that takes it late: whole, with how to go on at its end
+printf '#!/bin/sh\nexec node -e %s\n' "'console.log(JSON.stringify({ ok: false, uncovered: Array.from({ length: 3000 }, (_, i) => ({ short: String(i).padStart(7, \"0\"), subject: \"an unreviewed commit of a long list\" })) }))'" > "$work/bin/my-team"
+{ sh "$here/push-gate.sh" origin "$s1" "$base" 2>&1; echo $? > "$work/code"; } | { sleep 1; cat > "$work/out"; }
+check "a long refusal is a refusal" 1 "$(cat "$work/code")"
+contains "  and names the last commit" "$work/out" "0002999 an unreviewed commit"
+contains "  and says how to go on" "$work/out" "git push --no-verify"
+
 [ "$failed" = 0 ] && echo "all passed" || { echo "some failed"; exit 1; }

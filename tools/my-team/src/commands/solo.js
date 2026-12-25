@@ -6,9 +6,8 @@
  * goes through `start` unchanged: the same validation, the same refusal of a running team, the same launch.
  */
 
-import { basename, join } from 'path';
+import { basename } from 'path';
 
-import { getStateRootBase } from '../lib/state-root.js';
 import { runStart } from './start.js';
 
 /** `solo-<folder>` in the team name rule (lib/team-name.js): lower case, letters, digits and single hyphens. */
@@ -59,11 +58,8 @@ const REVIEWER_BRIEF = [
 
 /** The raw team config `start` validates: board on, the given claude arguments for both workers. */
 export function soloConfig({ cwd, name, launchArgs = [], newWindow = false, detached = false }) {
-    const team = name ?? soloTeamName(cwd);
     return {
-        team_name: team,
-        // ponytail: follows MY_TEAM_STATE_ROOT_BASE, which validateConfig's default does not
-        state_root: join(getStateRootBase(), team),
+        team_name: name ?? soloTeamName(cwd),
         board: { store: 'sqlite' },
         solo: true,
         new_window: newWindow,

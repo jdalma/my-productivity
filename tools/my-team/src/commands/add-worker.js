@@ -18,32 +18,25 @@
  * manifest / rollback logic is unit-testable without a real tmux session.
  */
 
-import { join, basename, dirname, resolve } from 'path';
-import { appendFile, mkdir, readFile, writeFile } from 'fs/promises';
-import { execFileSync } from 'child_process';
+import { join, resolve } from 'path';
 import { homedir } from 'os';
 
-import { loadManifest, manifestPathForTeam, resolveTeamManifest } from './_manifest.js';
-import { WORKER_NAME_PATTERN, validateWorker } from '../config/parser.js';
-import { AGENT_CLI, stripSessionArgs, validateAgentCLIs } from './start.js';
-import { sanitizeName } from '../lib/team-name.js';
-import { USER } from '../board/core/rules.js';
-import { ensureWorkerStateDir, generateWorkerOverlay } from '../lib/worker-bootstrap.js';
-import { atomicWriteJson } from '../lib/fs-utils.js';
-import { guardLaunch } from '../lib/worker-guard.js';
-import { protocolReloadHook } from '../lib/protocol-reload.js';
-import { statusHooks } from '../lib/status-hook.js';
+import { loadManifest, resolveTeamManifest, updateManifest } from './_manifest.js';
+import { validateWorker } from '../config/parser.js';
+import { validateAgentCLIs } from './start.js';
+import { tryPidLock } from '../lib/pid-lock.js';
+import { workerNameKey } from '../lib/team-name.js';
+import { listPanes, liveness } from '../lib/team-liveness.js';
+import { spawnedByNote } from '../lib/worker-bootstrap.js';
+import { AGENT_CLI, manifestEntry, overlayPathOf, prepareWorker, rosterEntry, stripSessionArgs } from '../lib/worker-launch.js';
+import { createWorktree } from '../lib/worktree.js';
 import {
-    isWorkerAlive, addWorkerPane, sendToWorker,
+    addWorkerPane, sendToWorker,
     spawnWorkerInPane, waitForPaneReady,
 } from '../lib/tmux-session.js';
 import { tmuxExecAsync } from '../lib/tmux-utils.js';
 
 const MAX_WORKERS = 10;
-
-function git(cwd, args) {
-    return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-}
 
 /**
  * Canonical form for comparing two `cwd` values. The manifest stores absolute,
@@ -64,39 +57,43 @@ function normalizeCwd(cwd) {
 }
 
 /**
- * Create `<repo-root>/.worktrees/<name>` on `branch` (created if missing).
- * The dir is added to .git/info/exclude (local, untracked) so the main
- * checkout's `git status` stays clean. Returns { path, remove } where remove()
- * undoes the creation — used as rollback when a later step fails. Cleanup after
- * the work is merged is deliberately the user's job.
+ * Refuses a worker that the team as `manifest` and `panes` show it cannot take. `cwd` is null while the worker's own
+ * worktree is still to be made. Returns the live worker whose pane the new one is split from: not blindly the first,
+ * whose pane may be gone, and not the leader pane, which in split-pane mode is the user's own and proves nothing.
  */
-async function createWorktree(repoCwd, name, branch) {
-    let root;
-    try {
-        root = git(repoCwd, ['rev-parse', '--show-toplevel']);
-    } catch {
-        throw new Error(`--worktree requires --cwd inside a git repository; ${repoCwd} is not a git repository.`);
+function checkRoster(manifest, panes, { name, cwd, allowSharedCwd }) {
+    const { alive } = liveness(manifest, panes);
+    const anchor = manifest.workers.find((w) => alive[w.name]);
+    if (!anchor) {
+        throw new Error(`Team '${manifest.team_name}' session is not live (no alive worker pane). Is the team running?`);
     }
-    const path = join(root, '.worktrees', name);
-    let branchExists = true;
-    try { git(root, ['rev-parse', '--verify', '--quiet', `refs/heads/${branch}`]); } catch { branchExists = false; }
-    git(root, branchExists ? ['worktree', 'add', path, branch] : ['worktree', 'add', '-b', branch, path]);
-    const exclude = resolve(root, git(root, ['rev-parse', '--git-common-dir']), 'info', 'exclude');
-    await mkdir(dirname(exclude), { recursive: true });
-    const current = await readFile(exclude, 'utf-8').catch(() => '');
-    if (!/^\.worktrees\/$/m.test(current)) await appendFile(exclude, `${current.endsWith('\n') || !current ? '' : '\n'}.worktrees/\n`);
-    return { path, remove: () => git(root, ['worktree', 'remove', '--force', path]) };
+    if (manifest.workers.length + 1 > MAX_WORKERS) {
+        throw new Error(`workers cannot exceed ${MAX_WORKERS}. Team already has ${manifest.workers.length}.`);
+    }
+    const twin = manifest.workers.find((w) => workerNameKey(w.name) === workerNameKey(name));
+    if (twin?.name === name) throw new Error(`Duplicate worker name '${name}' — already in team '${manifest.team_name}'.`);
+    if (twin) throw new Error(`Worker name '${name}' collides with '${twin.name}' after sanitization (names are compared ignoring case, up to 50 characters).`);
+
+    // Shared-cwd guard. Two workers in ONE working tree is the single case git
+    // cannot rescue: same branch, same files, so there is no merge conflict to
+    // resolve — one worker's edit silently overwrites the other's. (Separate
+    // worktrees are fine: different dirs, different branches, conflicts surface
+    // at merge.) my-team deliberately does not track file ownership, so this
+    // guard is what makes that omission safe.
+    const sharing = cwd === null || allowSharedCwd ? [] : manifest.workers.filter((w) => normalizeCwd(w.cwd) === normalizeCwd(cwd));
+    if (sharing.length > 0) {
+        throw new Error(
+            `--cwd ${cwd} is already used by ${sharing.map((w) => `'${w.name}'`).join(', ')}. `
+            + 'Two workers in one working tree overwrite each other silently (same branch, so git '
+            + 'never reports a conflict). Use --worktree <branch> to give this worker its own '
+            + 'working tree. --allow-shared-cwd is the user\'s decision, not a worker\'s.'
+        );
+    }
+    return anchor;
 }
 
 export async function runAddWorker(opts, deps = {}) {
-    const {
-        isWorkerAlive: _isWorkerAlive = isWorkerAlive,
-        addWorkerPane: _addWorkerPane = addWorkerPane,
-        spawnWorkerInPane: _spawnWorkerInPane = spawnWorkerInPane,
-        waitForPaneReady: _waitForPaneReady = waitForPaneReady,
-        sendToWorker: _sendToWorker = sendToWorker,
-        killPane: _killPane = (id) => tmuxExecAsync(['kill-pane', '-t', id]),
-    } = deps;
+    const { listPanes: _listPanes = listPanes } = deps;
 
     // ── Step 1: validation gates (no side effects; throw on failure) ──
     if (!opts.team) throw new Error('--team is required');
@@ -107,7 +104,8 @@ export async function runAddWorker(opts, deps = {}) {
     // Commander camelCases --agent-type → opts.agentType; the validators read
     // snake_case w.agent_type, so map explicitly (a bare opts.agent_type would
     // be undefined and slip through to a crash at spawn).
-    const newWorker = { name: opts.name, cwd: opts.cwd, agent_type: opts.agentType };
+    // With --worktree, --cwd only says which repository, so a relative one will do.
+    const newWorker = { name: opts.name, cwd: opts.worktree ? normalizeCwd(opts.cwd) : opts.cwd, agent_type: opts.agentType };
     if (opts.role !== undefined) newWorker.role = opts.role;
     if (opts.description !== undefined) newWorker.description = opts.description;
     // deny rules are this worker's own (--deny push,repo-write): never inherited from the caller (T59)
@@ -122,162 +120,80 @@ export async function runAddWorker(opts, deps = {}) {
     // team name, not the session-name input. Without this, a session-name input
     // would split a pane and then fail the commit-point reload (dir not found),
     // rolling back and killing the just-spawned pane.
-    const { manifest, teamName } = resolveTeamManifest(opts.team, opts.stateRoot);
+    const { manifest: found, teamName } = resolveTeamManifest(opts.team, opts.stateRoot);
     opts.team = teamName;
 
-    // Liveness: the team must actually be live. Anchor the new pane on the
-    // first ALIVE worker pane — not blindly workers[0], which may have crashed
-    // while the rest of the team is fine (a dead anchor would make the later
-    // split-window fail). The host/leader pane is excluded: in split-pane mode
-    // it is the user's own pane and always reads alive, which would not prove
-    // the team is up. _isWorkerAlive is async, so iterate explicitly — a
-    // `.find(async …)` would treat every Promise as truthy and skip the check.
-    let anchor = null;
-    for (const w of manifest.workers) {
-        if (await _isWorkerAlive(w.pane_id)) { anchor = w; break; }
-    }
-    if (!anchor) {
-        throw new Error(`Team '${opts.team}' session is not live (no alive worker pane). Is the team running?`);
-    }
+    // A worker that runs this command is known by MY_TEAM_WORKER=<team>/<name>; the user has none.
+    const caller = found.workers.find((w) => process.env.MY_TEAM_WORKER === `${teamName}/${w.name}`);
+    newWorker.extra_prompt = [opts.extraPrompt?.trim() && opts.extraPrompt, caller && spawnedByNote(caller.name, found.board)].filter(Boolean).join('\n\n');
 
-    if (manifest.workers.length + 1 > MAX_WORKERS) {
-        throw new Error(`workers cannot exceed ${MAX_WORKERS}. Team already has ${manifest.workers.length}.`);
-    }
+    // Launch flags: explicit --launch-arg wins; otherwise a worker-initiated add inherits the caller's flags, so a peer
+    // spawned from a bypass-permissions worker does not stall on prompts. Another agent type's CLI does not know them.
+    newWorker.launch_args = opts.launchArgs?.length ? opts.launchArgs
+        : caller?.agent_type === opts.agentType ? stripSessionArgs(caller.launch_args ?? [], caller.agent_type) : [];
 
-    if (!WORKER_NAME_PATTERN.test(opts.name)) {
-        throw new Error(`--name must match ${WORKER_NAME_PATTERN}. Got: ${JSON.stringify(opts.name)}`);
-    }
-    if (opts.name === USER) throw new Error(`--name '${USER}' is kept for the user, who records answers on the board as '${USER}'.`);
-    if (manifest.workers.some((w) => w.name === opts.name)) {
-        throw new Error(`Duplicate worker name '${opts.name}' — already in team '${opts.team}'.`);
-    }
-    const sn = sanitizeName(opts.name);
-    if (manifest.workers.some((w) => sanitizeName(w.name) === sn)) {
-        throw new Error(`Worker name '${opts.name}' collides with an existing worker after sanitization ('${sn}').`);
-    }
+    // Every check of the arguments and the roster comes before the worktree, the first side effect. validateWorker
+    // returns a normalized worker whose `cwd` is tilde-EXPANDED — use that from here on, so `~/foo` reaches tmux
+    // split-window and the manifest as the absolute path (matching what start.js stores), never the literal "~/foo".
+    const worker = validateWorker(newWorker, found.workers.length, new Set());
 
-    // Shared-cwd guard. Two workers in ONE working tree is the single case git
-    // cannot rescue: same branch, same files, so there is no merge conflict to
-    // resolve — one worker's edit silently overwrites the other's. (Separate
-    // worktrees are fine: different dirs, different branches, conflicts surface
-    // at merge.) my-team deliberately does not track file ownership, so this
-    // guard is what makes that omission safe. Refuse before ANY side effect —
-    // this runs before createWorktree and before the pane split.
-    if (!opts.worktree && !opts.allowSharedCwd) {
-        const target = normalizeCwd(opts.cwd);
-        const sharing = manifest.workers.filter((w) => normalizeCwd(w.cwd) === target);
-        if (sharing.length > 0) {
-            throw new Error(
-                `--cwd ${opts.cwd} is already used by ${sharing.map((w) => `'${w.name}'`).join(', ')}. `
-                + 'Two workers in one working tree overwrite each other silently (same branch, so git '
-                + 'never reports a conflict). Use --worktree <branch> to give this worker its own '
-                + 'working tree. --allow-shared-cwd is the user\'s decision, not a worker\'s.'
-            );
-        }
-    }
-
-    // Field-level validation (cwd exists+dir, agent_type whitelist, etc.).
-    // seed `seen` with existing names so a dup is caught here too. validateWorker
-    // returns a normalized worker whose `cwd` is tilde-EXPANDED — use that from
-    // here on, so `~/foo` reaches tmux split-window and the manifest as the
-    // absolute path (matching what start.js stores), never the literal "~/foo".
-    let worktree = null;
-    if (opts.worktree) {
-        worktree = await createWorktree(opts.cwd, opts.name, opts.worktree);
-        newWorker.cwd = worktree.path;
-        if (!newWorker.description) newWorker.description = `worktree ${opts.worktree} of ${basename(git(worktree.path, ['rev-parse', '--show-toplevel']).replace(/\/\.worktrees\/[^/]+$/, ''))}`;
-    }
+    // One add of a name at a time. Two would write one AGENTS.md, and of two `git worktree add` on one path the one
+    // that fails can delete the folder the other made.
+    const adding = tryPidLock(join(found.state_root, `add-worker-${workerNameKey(worker.name)}.lock`));
+    if (!adding.release) throw new Error(`Another add-worker is adding '${worker.name}' to team '${teamName}' right now (pid ${adding.heldBy}).`);
     try {
-        return await addValidatedWorker(opts, deps, manifest, anchor, newWorker);
-    } catch (err) {
-        if (worktree) { try { worktree.remove(); } catch { /* best effort */ } }
-        throw err;
+        const manifest = loadManifest(teamName, opts.stateRoot);
+        const anchor = checkRoster(manifest, await _listPanes(), {
+            name: worker.name, cwd: opts.worktree ? null : worker.cwd, allowSharedCwd: opts.allowSharedCwd,
+        });
+        validateAgentCLIs({ workers: [worker] });
+
+        // Role: in a role-declaring team, an added worker without --role defaults
+        // to 'worker' (same rule as validateConfig). In a legacy peer team it
+        // stays null so no guard activates.
+        const teamUsesRoles = manifest.workers.some((w) => w.role === 'orchestrator' || w.role === 'worker');
+        worker.role ??= teamUsesRoles ? 'worker' : null;
+
+        if (!opts.worktree) return await addValidatedWorker(opts, deps, manifest, anchor, worker);
+        const worktree = await createWorktree(worker.cwd, worker.name, opts.worktree);
+        worker.cwd = worktree.path;
+        worker.description ||= `worktree ${opts.worktree} of ${worktree.repo}`;
+        try {
+            return await addValidatedWorker(opts, deps, manifest, anchor, worker);
+        } catch (err) {
+            try { worktree.remove(); } catch { /* best effort */ }
+            throw err;
+        }
+    } finally {
+        adding.release();
     }
 }
 
-async function addValidatedWorker(opts, deps, manifest, anchor, newWorker) {
+async function addValidatedWorker(opts, deps, manifest, anchor, worker) {
     const {
+        listPanes: _listPanes = listPanes,
         addWorkerPane: _addWorkerPane = addWorkerPane,
         spawnWorkerInPane: _spawnWorkerInPane = spawnWorkerInPane,
         waitForPaneReady: _waitForPaneReady = waitForPaneReady,
         sendToWorker: _sendToWorker = sendToWorker,
         killPane: _killPane = (id) => tmuxExecAsync(['kill-pane', '-t', id]),
     } = deps;
-    const validated = validateWorker(
-        newWorker, manifest.workers.length, new Set(manifest.workers.map((w) => w.name))
-    );
-    const cwd = validated.cwd;
-
-    // Role: in a role-declaring team, an added worker without --role defaults
-    // to 'worker' (same rule as validateConfig). In a legacy peer team it
-    // stays null so no guard activates.
-    const teamUsesRoles = manifest.workers.some((w) => w.role === 'orchestrator' || w.role === 'worker');
-    const workerRole = validated.role ?? (teamUsesRoles ? 'worker' : null);
-
-    // Agent CLI on PATH. validateAgentCLIs iterates config.workers, so wrap.
-    validateAgentCLIs({ workers: [newWorker] });
-
-    // Launch flags: explicit --launch-arg wins; otherwise a worker-initiated
-    // add inherits the caller's flags (MY_TEAM_WORKER=<team>/<name>), so a peer
-    // spawned from a bypass-permissions worker does not stall on prompts.
-    let launchArgs = Array.isArray(opts.launchArgs) ? opts.launchArgs : [];
-    const callerName = process.env.MY_TEAM_WORKER?.startsWith(`${opts.team}/`) ? process.env.MY_TEAM_WORKER.slice(opts.team.length + 1) : null;
-    const caller = callerName ? manifest.workers.find((w) => w.name === callerName) : null;
-    if (launchArgs.length === 0 && Array.isArray(caller?.launch_args)) launchArgs = stripSessionArgs(caller.launch_args, caller.agent_type);
+    const { cwd } = worker;
 
     // ── Step 2: state dir + new worker AGENTS.md (idempotent; no pane yet) ──
-    const stateRoot = manifest.state_root;
-    await ensureWorkerStateDir(opts.team, opts.name, stateRoot);
-
-    // New roster = existing workers + the newcomer. Descriptions come from the
-    // manifest (start persists them), so the newcomer sees real peer roles.
-    const description = (validated.description ?? '').split('\n')[0].trim(); // one line, same as start
-    const teamRoster = [
-        ...manifest.workers.map((w) => ({ name: w.name, agentType: w.agent_type, role: w.description ?? '', teamRole: w.role ?? null })),
-        { name: opts.name, agentType: opts.agentType, role: description, teamRole: workerRole },
-    ];
-    const overlay = generateWorkerOverlay({
-        teamName: opts.team,
-        workerName: opts.name,
-        agentType: opts.agentType,
-        workerRole,
-        bootstrapInstructions: opts.extraPrompt ?? '',
-        instructionStateRoot: stateRoot,
-        cwd,
-        teamRoster,
-        board: manifest.board ?? null,
-        knowledge: manifest.knowledge ?? null,
-    });
-    const overlayPath = join(stateRoot, 'workers', opts.name, 'AGENTS.md');
-    await writeFile(overlayPath, overlay, 'utf-8');
-
-    // deny rules, the protocol reload after a compaction and the status.json writes: hooks passed with
-    // --settings, kept out of the manifest's launch_args (T59)
-    const guard = guardLaunch({
-        agentType: opts.agentType, deny: validated.deny, cwd, workerDir: join(stateRoot, 'workers', opts.name), launchArgs,
-        hooks: { SessionStart: [protocolReloadHook(overlayPath, overlay)], ...statusHooks(join(stateRoot, 'workers', opts.name, 'status.json')) },
-    });
-    if (guard.warning) console.warn(`[my-team] worker '${opts.name}': ${guard.warning}`);
+    // The roster is the existing workers (the manifest keeps their descriptions) + the newcomer.
+    const { launch } = await prepareWorker(manifest, worker, [...manifest.workers, worker].map(rosterEntry));
+    const overlayPath = overlayPathOf(manifest, opts.name);
 
     // ── Step 3: split a new pane (every failure past here kills this pane) ──
     const { paneId } = await _addWorkerPane(
         manifest.session_name, anchor.pane_id, { name: opts.name, cwd }
     );
+    const holdsNewPane = (team, panes) => liveness({ ...team, workers: [{ name: worker.name, pane_id: paneId }] }, panes).team_alive;
 
     try {
         // ── Step 4: spawn the worker CLI (full envVars block, like start) ──
-        const startConfig = {
-            teamName: opts.team,
-            workerName: opts.name,
-            launchBinary: AGENT_CLI[opts.agentType].bin,
-            launchArgs: [...launchArgs, ...guard.args],
-            envVars: {
-                MY_TEAM_WORKER: `${opts.team}/${opts.name}`,
-                MY_TEAM_STATE_ROOT: stateRoot,
-                OMC_TEAM_WORKER: `${opts.team}/${opts.name}`,
-            },
-        };
-        const launched = await _spawnWorkerInPane(manifest.session_name, paneId, startConfig);
+        const launched = await _spawnWorkerInPane(manifest.session_name, paneId, launch);
         if (launched === false) {
             console.warn(`[my-team] '${opts.name}' pane ${paneId} created but CLI NOT launched (see warning above)`);
         }
@@ -289,30 +205,25 @@ async function addValidatedWorker(opts, deps, manifest, anchor, newWorker) {
         // as `start` does for its initial workers. The worker may simply be slow.
         await _waitForPaneReady(paneId, { timeoutMs: 30000 });
 
-        // ── Step 6: manifest reload + append (commit point) ──
-        // Reload so we don't clobber a concurrent change and so we abort if the
-        // team was shut down mid-operation (manifest gone → loadManifest throws).
-        let fresh;
-        try {
-            fresh = loadManifest(opts.team, opts.stateRoot);
-        } catch {
-            throw new Error('team was shut down mid-operation (manifest gone)');
-        }
-        fresh.workers.push({
-            name: opts.name,
-            pane_id: paneId,
-            cwd,
-            agent_type: opts.agentType,
-            role: workerRole,
-            long_lived: validated.long_lived,
-            description,
-            launch_args: stripSessionArgs(launchArgs, opts.agentType),
-            overlay_path: overlayPath,
+        // ── Step 6: the same checks again on the manifest as it is now, then append (commit point) ──
+        // Booting took a while: another add may have taken the name or the cwd, or the team may be down (its manifest
+        // stays, its panes do not) or up again in a new session.
+        const panes = await _listPanes();
+        updateManifest(opts.team, opts.stateRoot, (fresh) => {
+            checkRoster(fresh, panes, { name: worker.name, cwd, allowSharedCwd: opts.allowSharedCwd });
+            if (!holdsNewPane(fresh, panes)) {
+                throw new Error(`Worker '${worker.name}' was not added: its new pane ${paneId} is gone from the team's session.`);
+            }
+            fresh.workers.push(manifestEntry(fresh, worker, paneId));
         });
-        atomicWriteJson(manifestPathForTeam(opts.team, opts.stateRoot), fresh);
     } catch (err) {
-        // Rollback: discard the orphan pane, leave the manifest untouched.
-        try { await _killPane(paneId); } catch { /* best effort */ }
+        // Rollback: discard the orphan pane, leave the manifest untouched. Not by its id alone: a new tmux server counts
+        // from %0 again, so in a team started again meanwhile the id can be another worker's.
+        try {
+            if (holdsNewPane(manifest, await _listPanes())) await _killPane(paneId);
+        } catch (e) {
+            console.warn(`[my-team] '${worker.name}' was not added, but its pane ${paneId} may still be open (${e.message}). To close it: tmux kill-pane -t ${paneId}`);
+        }
         throw err;
     }
 

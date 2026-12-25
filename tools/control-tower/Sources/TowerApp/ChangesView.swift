@@ -16,6 +16,11 @@ struct Loaded: Equatable {
     var folder: FolderFiles? = nil
 }
 
+private struct HighlightKey: Equatable {
+    var fetched: Loaded?
+    var expanded: Set<DiffFileKey>
+}
+
 private struct LoadKey: Hashable {
     var workspace: String
     var at: String
@@ -65,20 +70,38 @@ struct FullTree: Equatable, Sendable {
 @MainActor @Observable
 final class ChangesState {
     private let reads: DiffReads
+    private let color: Color
 
-    init(reads: DiffReads = .git) { self.reads = reads }
+    /// Colors a file's lines; a test holds one back.
+    typealias Color = @Sendable (_ lines: [DiffLine], _ path: String) async -> [DiffLine]
+
+    init(reads: DiffReads = .git, color: @escaping Color = { await highlightedLines($0, path: $1) }) {
+        self.reads = reads
+        self.color = color
+    }
 
     var pins = storedPins()
-    /// What the view shows: `fetched`, then the same diff with syntax colors.
-    var loaded: Loaded?
+    /// What the view shows: `fetched` with the syntax colors that are ready.
+    private(set) var loaded: Loaded?
     /// The last load as collected, before highlighting. A refresh compares against it, and the
     /// highlight task is keyed on it, so the 5 s refresh never cancels a highlight of the same diff.
     private(set) var fetched: Loaded?
+    /// The lines of each file colored so far, before and after: they stand for a file as long as its lines are the same.
+    /// Several for a path the diff lists more than once, as a file that became a link: removed and added.
+    private var colored: [DiffFileKey: [(plain: [DiffLine], lit: [DiffLine])]] = [:]
+    /// The read under way.
+    private var reading: Reading?
+
+    private struct Reading: Equatable {
+        var workspace: String
+        var pins: [String: String]
+        var id = UUID()
+    }
     var showCommitted = true
     var showUncommitted = true
     /// Unfolded files; every other file shows its header only, a file new on a refresh included.
     /// Kept by section and path across refreshes and base changes, emptied when the workspace changes.
-    private var expanded: Set<DiffFileKey> = []
+    private(set) var expanded: Set<DiffFileKey> = []
     /// What the last tree pick did: the file it unfolded, the file view it opened (R6 L1).
     private var pickUnfolded: DiffFileKey?
     private var pickOpened: CodeLocation?
@@ -152,21 +175,57 @@ final class ChangesState {
         if case .diff(let d) = loaded?.result { d.toplevel } else { nil }
     }
 
-    /// A refresh's result: shown at once in one color when it differs from the last one.
+    /// A refresh's result: shown at once when it differs from the last one, a file whose lines changed in one color.
     func accept(_ next: Loaded) {
         guard next != fetched else { return }
         // a folder outside git has no changes to show: it starts on its files
         if next.folder != nil, next.workspace != fetched?.workspace { treeMode = .all }
         fetched = next
+        show()
+    }
+
+    private func show() {
+        guard var next = fetched, case .diff(var d) = next.result else { return loaded = fetched }
+        func light(_ files: inout [FileDiff], _ part: DiffPart) {
+            for i in files.indices {
+                if let lit = litLines(DiffFileKey(part: part, path: files[i].path), files[i].lines) { files[i].lines = lit }
+            }
+        }
+        if var committed = d.committed {
+            light(&committed.files, .committed)
+            d.committed = committed
+        }
+        light(&d.uncommitted.files, .uncommitted)
+        light(&d.uncommitted.newFiles, .uncommitted)
+        next.result = .diff(d)
         loaded = next
     }
 
-    /// Colors `f` and shows it, unless cancelled or superseded meanwhile.
-    func highlight(_ f: Loaded?) async {
-        guard let f, case .diff(let d) = f.result else { return }
-        let lit = await highlighted(d)
-        guard !Task.isCancelled, fetched == f else { return }
-        loaded = Loaded(workspace: f.workspace, result: .diff(lit), candidates: f.candidates)
+    private func litLines(_ key: DiffFileKey, _ plain: [DiffLine]) -> [DiffLine]? {
+        colored[key]?.first { $0.plain == plain }?.lit
+    }
+
+    /// The files of the last diff collected.
+    private var files: [(key: DiffFileKey, file: FileDiff)] {
+        guard case .diff(let d) = fetched?.result else { return [] }
+        return (d.committed?.files ?? []).map { (DiffFileKey(part: .committed, path: $0.path), $0) }
+            + (d.uncommitted.files + d.uncommitted.newFiles).map { (DiffFileKey(part: .uncommitted, path: $0.path), $0) }
+    }
+
+    /// Colors the unfolded files that have no colors yet and shows them together. Cancelled, by a new diff or a file
+    /// folded or unfolded, it keeps the files it finished.
+    func highlight() async {
+        var changed = false
+        for (key, file) in files where expanded.contains(key) && litLines(key, file.lines) == nil {
+            if Task.isCancelled { break }
+            let lit = await color(file.lines, file.path)
+            // the diff can be another one by now: colors stay for the lines it has, and a late one takes no other's place
+            let current = files.filter { $0.key == key }.map(\.file.lines)
+            guard current.contains(file.lines) else { continue }
+            colored[key] = (colored[key] ?? []).filter { $0.plain != file.lines && current.contains($0.plain) } + [(file.lines, lit)]
+            changed = true
+        }
+        if changed { show() }
     }
 
     func diff(for workspace: String) -> WorkspaceDiff? {
@@ -196,12 +255,23 @@ final class ChangesState {
         if on { expanded.formUnion(keys) } else { expanded.subtract(keys) }
     }
 
-    /// Reads the diff of `workspace` with the current pins and shows it when it changed.
+    /// The board's refresh (5 s): `load`, unless a read of the same diff is still under way. A read slower than the
+    /// refresh would otherwise be started over each time and never show, one that git's time limit ends above all.
+    func refresh(workspace: String) async {
+        if let reading, reading.workspace == workspace, reading.pins == pins { return }
+        await load(workspace: workspace)
+    }
+
+    /// Reads the diff of `workspace` with the current pins and shows it when it changed, also when the view's task was
+    /// cancelled meanwhile; a later read's result takes its place.
     func load(workspace: String) async {
-        let (read, pins) = (reads.diff, pins)
-        let next = await Task.detached { read(workspace, pins) }.value
-        // Reloaded every board refresh (5 s); assigning an unchanged diff would redraw every unfolded line.
-        if !Task.isCancelled { accept(next) }
+        let (read, mine) = (reads.diff, Reading(workspace: workspace, pins: pins))
+        reading = mine
+        let next = await onOwnThread { read(mine.workspace, mine.pins) }
+        guard reading == mine else { return }
+        reading = nil
+        // assigning an unchanged diff would redraw every unfolded line
+        accept(next)
         // the tree's own task runs once per diff: a list that failed is read again here, at each refresh
         if fullTreeFailed { await loadFullTree() }
     }
@@ -266,6 +336,7 @@ final class ChangesState {
             expanded = []
             pickUnfolded = nil
             pickOpened = nil
+            colored = [:]
             history = CodeHistory()
             tree.reset()
             fullTree = nil
@@ -299,6 +370,9 @@ struct ChangesView: View {
                 switch loaded.result {
                 case .notARepo:
                     Text("git 저장소 아님").foregroundStyle(.secondary)
+                case .failed(let why):
+                    Text("변경").scaledFont(.headline, weight: .semibold)
+                    ReadFailure(why: why, workspace: workspace, state: state)
                 case .diff(let d):
                     content(d, candidates: loaded.candidates)
                 }
@@ -308,8 +382,8 @@ struct ChangesView: View {
             }
         }
         .onChange(of: workspace, initial: true) { state.select(workspace: workspace) }
-        .task(id: LoadKey(workspace: workspace, at: at, pins: state.pins)) { await state.load(workspace: workspace) }
-        .task(id: state.fetched) { await state.highlight(state.fetched) }
+        .task(id: LoadKey(workspace: workspace, at: at, pins: state.pins)) { await state.refresh(workspace: workspace) }
+        .task(id: HighlightKey(fetched: state.fetched, expanded: state.expanded)) { await state.highlight() }
     }
 
     private func content(_ d: WorkspaceDiff, candidates: [String]) -> some View {
@@ -367,6 +441,7 @@ struct ChangesView: View {
         switch b {
         case .resolved(let ref, _): ref
         case .pinnedMissing(let name): "지정한 base \(name) 없음"
+        case .failed: "base를 읽지 못함"
         case .none: "base 브랜치 없음"
         }
     }
@@ -384,7 +459,7 @@ struct ChangesView: View {
                          note: String?) -> some View {
         DisclosureGroup(isExpanded: expanded) {
             if let section {
-                SectionBody(section: section, part: part, state: state)
+                SectionBody(section: section, part: part, workspace: workspace, state: state)
             } else if let note {
                 Text(note).foregroundStyle(.secondary)
             }
@@ -399,8 +474,10 @@ struct ChangesView: View {
                         Button("모두 접기") { state.setExpanded(keys, false) }.buttonStyle(.link)
                         Button("모두 펼치기") { state.setExpanded(keys, true) }.buttonStyle(.link)
                     }
-                    Text("파일 \(section.files.count + section.untracked.count)").foregroundStyle(.secondary)
-                    Counts(added: section.added, removed: section.removed, onCanvas: true)
+                    if section.failure == nil {
+                        Text("파일 \(section.files.count + section.untracked.count)").foregroundStyle(.secondary)
+                        Counts(added: section.added, removed: section.removed, onCanvas: true)
+                    }
                 }
             }
         }
@@ -426,11 +503,14 @@ private struct Counts: View {
 private struct SectionBody: View {
     let section: DiffSection
     let part: DiffPart
+    let workspace: String
     let state: ChangesState
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if section.files.isEmpty && section.untracked.isEmpty {
+            if let why = section.failure {
+                ReadFailure(why: why, workspace: workspace, state: state)
+            } else if section.files.isEmpty && section.untracked.isEmpty {
                 Text("변경 없음").foregroundStyle(.secondary)
             }
             ForEach(section.files + section.newFiles, id: \.path) { file in
@@ -450,6 +530,33 @@ private struct SectionBody: View {
             }
         }
         .padding(.top, 4)
+    }
+}
+
+/// Why git could not read the diff or a section of it, and a button that reads it again at once; the board's refresh
+/// does so too.
+struct ReadFailure: View {
+    let why: String
+    let workspace: String
+    let state: ChangesState
+    @State private var asked = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("읽지 못함: \(why)", systemImage: "exclamationmark.triangle").textSelection(.enabled)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            Button(asked ? "읽는 중…" : "다시 읽기", systemImage: "arrow.clockwise") {
+                asked = true
+                Task {
+                    await state.load(workspace: workspace)
+                    asked = false
+                }
+            }
+            // a bordered button takes its fill from the canvas's text color, and its title does not read on it
+            .buttonStyle(.link)
+            .disabled(asked)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -475,7 +582,12 @@ private struct FileView: View {
                     .scaledFont(.body, design: .monospaced)
                     .lineLimit(1).truncationMode(.head).textSelection(.enabled)
                     .help(file.path)
+                    .layoutPriority(1)
                 Spacer()
+                if let note = changeNote(file) {
+                    Text(note).scaledFont(.caption1).foregroundStyle(DiffColors.mutedText)
+                        .lineLimit(1).truncationMode(.head).help(note)
+                }
                 if file.binary {
                     Text("바이너리 파일").foregroundStyle(DiffColors.mutedText)
                 } else {

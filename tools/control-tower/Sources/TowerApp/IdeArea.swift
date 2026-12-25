@@ -273,7 +273,7 @@ struct IdeArea: View {
         }
         .task(id: "\(root) \(at)") {
             state.show(root: root)
-            await state.changes.load(workspace: root)
+            await state.changes.refresh(workspace: root)
         }
         .onDisappear { state.areaGone() }
         .onChange(of: worker, initial: true) { state.worker = $1 }
@@ -294,12 +294,8 @@ struct IdeArea: View {
     @ViewBuilder private var mainColumn: some View {
         if let terminal, let screen {
             ZStack {
-                terminal
+                terminal.environment(\.terminalCovered, state.screens.showsEditor(screen))
                 if state.screens.showsEditor(screen) { editorColumn.background(.background) }
-            }
-            // the terminal under the editor keeps no keyboard: what the user types next never reaches it unseen
-            .onChange(of: state.screens.showsEditor(screen)) { _, editor in
-                if editor, let window = NSApp.keyWindow, window.firstResponder is AttachTerminalView { window.makeFirstResponder(nil) }
             }
         } else {
             editorColumn

@@ -53,7 +53,7 @@ my-team config를 함께 만들어 볼게요. 아래 항목을 자유로운 형�
 
 ━━ 워커 (필수, 원하는 만큼 줄로 나열) ━━━━━━━━━━━━━━━━━━━
   각 워커 한 줄에 아래를 담아주세요. 불렛/숫자/자연어 무엇이든 OK.
-  • name        워커 식별자         [a-zA-Z0-9-]+ (예: alpha)
+  • name        워커 식별자         [a-zA-Z0-9-]{2,} (예: alpha)
   • cwd         작업 디렉토리        절대경로 또는 ~/ 로 시작
   • agent_type  에이전트 종류        claude / codex / gemini / cursor
   • 합류 이유    이 워커가 맡을 일      자유서술
@@ -99,7 +99,7 @@ my-team config를 함께 만들어 볼게요. 아래 항목을 자유로운 형�
 
 - `team_name`은 `^[a-z0-9][a-z0-9-]{0,48}[a-z0-9]$`
 - 워커 개수 1~10
-- `name`은 `[a-zA-Z0-9-]+`, 워커 간 중복 없음
+- `name`은 `[a-zA-Z0-9-]{2,}`(두 글자 이상), 워커 간 중복 없음 (대소문자만 다른 이름도 중복)
 - `agent_type`은 `claude` / `codex` / `gemini` / `cursor` 중 하나
 - `role`을 하나라도 썼으면 orchestrator 최소 1명 (role을 안 쓴 워커는 worker로 저장한다)
 - `cwd` 디렉토리 존재 — `test -d <path>`
@@ -108,8 +108,7 @@ my-team config를 함께 만들어 볼게요. 아래 항목을 자유로운 형�
 **작업판.** 기본으로 켠다(config에 `"board": {"store": "sqlite"}`). 사용자가 빼 달라고 할 때만 뺀다. 누구도 자기가 맡은 작업을 판정하지 못한다. reviewer를 지정하지 않은 작업은 pm이 판정한다(`tools/my-team/docs/board.md`의 `board-verdict` 행과 "Rules that hold on every path"). pm은 orchestrator이고, role을 쓰지 않는 팀이면 워커 전원이다. 리뷰를 누가 할지는 사용자에게 묻지 않는다.
 - 워커가 1명뿐이면 작업판을 넣지 않는다. 그 워커의 작업을 판정할 다른 워커가 없기 때문이고, 이 이유를 사용자에게 알린다.
 - 리뷰 역할 워커가 목록에 없으면 리뷰어 워커 하나를 추가하자고 제안한다(기본 "예"). 이 워커는 읽기 전용이라 구현 워커와 cwd를 공유해도 된다. 구성은 `$STACK/CATALOG.md`의 reviewer 조합을 따른다. 받아들이면 목록에 넣고 Step 3 이후를 이 워커에도 적용한다.
-- 리뷰 역할 워커(사용자가 처음부터 넣은 워커 포함)는 config에 `"deny": ["push", "repo-write"]`를 넣는다. 읽기 전용을 지침만이 아니라 훅으로도 지킨다: Edit·Write 도구로 하는 레포 안 수정, 레포를 바꾸는 git 명령, push를 my-team이 막는다. 셸 명령이 파일을 쓰는 것(리다이렉션, 설치, 빌드)은 막지 못하므로 `## 리뷰 방식`의 사본 규칙이 함께 필요하다. claude 워커에만 적용된다. 다른 agent_type이면 넣지 않고, 그 워커의 읽기 전용은 지침뿐이라고 사용자에게 알린다.
-- 리뷰 역할 워커는 config에 `"long_lived": true`도 넣는다. 이 값이 없는 `role: worker`는 1시간 넘게 쉰 뒤 메시지를 받으면 새 대화로 깨어나 이전 판정의 맥락을 잃는다(`tools/my-team/docs/fresh-wake-design.md`). 실행 중인 팀에 리뷰 워커를 더할 때는 `add-worker --long-lived`를 쓴다.
+- 리뷰 역할 워커(사용자가 처음부터 넣은 워커 포함)는 config에 `"deny": ["push", "repo-write"]`를 넣는다. 읽기 전용을 지침만이 아니라 훅으로도 지킨다: Edit·Write 도구로 하는 레포 안 수정, 아래의 git 명령, push를 my-team이 막는다. repo-write가 막는 git 명령: `commit`, `add`, `stash`, `checkout`, `reset`, `restore`, `switch`, `rm`, `mv`, `merge`, `rebase`, `cherry-pick`, `revert`, `pull`, `am`, `apply`, `clean`, `commit-tree`, `update-ref`, `update-index`. `git config`로 레포의 config를 쓰는 것도 막는다. 읽기만 하는 `git stash list`, `git stash show`, `git apply --check`는 통과한다. 그 밖에 레포를 바꾸는 git 명령(예: `git branch -D`, `git remote set-url`, `git tag`)은 막지 않는다. 셸 명령이 파일을 쓰는 것(리다이렉션, 설치, 빌드)도 git config 파일과 hooks 폴더 말고는 막지 못하므로 `## 리뷰 방식`의 사본 규칙이 함께 필요하다. claude 워커에만 적용된다. 다른 agent_type이면 넣지 않고, 그 워커의 읽기 전용은 지침뿐이라고 사용자에게 알린다.
 - 추가하지 않으면 리뷰어 없이 진행한다. 이때 orchestrator에게 Step 5의 작업판 줄을 넣는다. role을 쓰지 않는 팀은 워커 전원이 pm이라 reviewer 없는 작업을 land할 수 없다. 이런 팀은 작업마다 다른 워커를 reviewer로 지정한다.
 - 어느 경우든 작업판은 켠다.
 
@@ -216,7 +215,7 @@ Documents this worker may need. Before work a line below describes, read that do
 | | 작업판 없음 | 작업판 사용 |
 |---|---|---|
 | 커밋 줄 | `커밋은 사용자 승인 후.` | `커밋은 맡은 작업 안에서 하고, 끝나면 board-land로 리뷰를 받는다. push는 사용자 승인 후.` |
-| 협업 줄 | ``팀 동료의 도움이 필요하면 Team Roster를 참고해 `my-team api send-message`로 위임하라.`` | ``질문과 결정 요청은 Team Roster를 참고해 `my-team api send-message`로 한다. 일은 작업판으로 맡기고 받는다.`` |
+| 협업 줄 | ``팀 동료의 도움이 필요하면 Team Roster를 참고해 `my-team api send-message`로 위임하라.`` | ``동료에게 묻는 질문은 Team Roster를 참고해 `my-team api send-message`로 보내고, 사용자가 정할 일은 작업판에 올린다. 일은 작업판으로 맡기고 받는다.`` |
 
 작업판 사용법은 my-team이 워커 지침의 `## Team Board`에 넣으므로 extra_prompt에 되풀이하지 않는다.
 
@@ -354,7 +353,7 @@ my-team add-worker --team <team> --name <name> --agent-type <agent_type> --cwd <
 ### 프리셋 없이 추가
 
 1. 입력: `team`, `name`, `agent_type`, 합류 이유, `role`(팀이 role을 쓰면), `--cwd`(항상 필수), 필요하면 `--worktree <branch>`. worktree 모드에서는 `--cwd`에 대상 git repo 경로를 주면 `<repo>/.worktrees/<name>`에서 뜬다. 같은 레포에서 코드를 수정할 워커는 `--worktree`로 띄운다 (add-worker는 다른 워커가 쓰는 cwd를 거부한다).
-2. Step 3(description), Step 4(plugin), Step 6a의 1~3(지식 문서), Step 5(extra_prompt)를 이 워커 1명에 대해 수행한다. team_goal은 현재 팀 config 또는 호출자 자신의 Role Context에서 옮긴다.
+2. Step 3(description), Step 4(plugin), Step 6a의 1~3(지식 문서), Step 5(extra_prompt)를 이 워커 1명에 대해 수행한다. team_goal은 현재 팀 config 또는 호출자 자신의 Role Context에서 옮긴다. 누가 띄웠고 언제 메시지를 보내는지는 add-worker가 extra_prompt 끝에 붙이므로 적지 않는다.
    - 팀의 `knowledge`는 manifest에서 자동으로 들어간다. `$MY_TEAM_STATE_ROOT/manifest.json`(사용자가 호출하면 `~/.my-team/sessions/<team>/manifest.json`, 팀 config에 `state_root`가 있으면 그 아래)의 `knowledge` 경로에 이미 있는 문서는 추천에서 뺀다.
    - 고른 문서는 이 워커의 `## Worker Knowledge`에 넣는다.
    - 리뷰 역할 워커면 Step 5의 `## 리뷰 방식`과 리뷰어용 `## 산출물` 줄을 넣고, claude 워커면 명령에 `--deny push,repo-write`를 붙인다. `deny`는 호출자에게서 물려받지 않으므로 매번 직접 준다.

@@ -47,14 +47,16 @@ public func attachTarget(loose session: Session) -> AttachTarget? {
 
 /// No shell parses this, so `;` is an argument of its own and a name with spaces or Hangul needs no quoting. `=`
 /// asks for that session exactly: tmux would otherwise take another whose name starts with it. `has-session` goes
-/// first because `new-session -t` with no such session makes a new group of that name and attaches to an empty shell.
+/// first because `new-session -t` with no such session makes a new group of that name and attaches to an empty shell,
+/// and asks for the pane or window too: with it gone, tmux would attach all the same and show another one.
 /// With `othersAttached` the app's client keeps out of the window's size, so the other client's layout stays.
 /// `set-option` and `set-hook` without `-t` set the session just made: the mouse is on and the status bar off for the
 /// app's session alone; the user's session and global options and hooks stay as they are. A pane the user clicks is
 /// selected and takes the keys, and the window's layout stays: the app's session has no `after-select-pane` hook.
 /// `set-hook -u` takes away the one an app that zoomed a clicked pane set on a session still attached to.
 public func attachCommand(_ t: AttachTarget, tmux: [String] = towerTmux) -> [String] {
-    tmux + ["-u", "has-session", "-t", "=" + t.session, ";", "new-session", "-A"] + (t.othersAttached ? ["-f", "ignore-size"] : [])
+    tmux + ["-u", "has-session", "-t", "=" + t.session, ";", "has-session", "-t", t.pane ?? t.window, ";", "new-session", "-A"]
+        + (t.othersAttached ? ["-f", "ignore-size"] : [])
         + ["-t", "=" + t.session, "-s", t.groupName, ";", "set-option", "destroy-unattached", "on",
            ";", "set-option", "mouse", "on", ";", "set-option", "status", "off",
            ";", "set-hook", "-u", "after-select-pane", ";", "select-window", "-t", "\(t.groupName):\(t.window)"]
@@ -75,12 +77,13 @@ private func zoomArguments(_ t: AttachTarget) -> [String] {
 public func zoomCommands(_ t: AttachTarget, tmux: [String] = towerTmux) -> [[String]] {
     switch (t.zoom, t.pane) {
     case (true, let pane?): [zoomPaneCommand(pane, tmux: tmux)]
-    case (false, _): [unzoomCommand("\(t.groupName):\(t.window)", tmux: tmux)]
+    case (false, _): [unzoomCommand(t.window, tmux: tmux)]
     default: []
     }
 }
 
-/// Shows every pane of `window` again: undoes a zoom, and does nothing to a window that is not zoomed.
+/// Shows every pane of `window` again: undoes a zoom, and does nothing to a window that is not zoomed. On its own it
+/// takes the window's id alone, which needs no session of the app's.
 public func unzoomCommand(_ window: String, tmux: [String] = towerTmux) -> [String] {
     tmux + ["if-shell", "-F", "-t", window, "#{window_zoomed_flag}", "resize-pane -Z -t \(window)"]
 }
@@ -114,7 +117,7 @@ public func followCommands(from old: AttachTarget, to new: AttachTarget, tmux: [
     switch (new.zoom, new.pane) {
     case (true, let pane?) where pane != old.pane || old.zoom != true: return window + [zoomPaneCommand(pane, tmux: tmux)]
     case (false, _) where old.zoom != false || new.window != old.window:
-        return window + [unzoomCommand("\(new.groupName):\(new.window)", tmux: tmux)]
+        return window + [unzoomCommand(new.window, tmux: tmux)]
     default: return window + (new.pane.flatMap { $0 != old.pane ? [selectPaneCommand($0, tmux: tmux)] : nil } ?? [])
     }
 }
@@ -193,9 +196,9 @@ public func appClientTTY(group: String, tmux: [String] = towerTmux) -> String? {
     return r.stdout.split(whereSeparator: \.isNewline).first.map(String.init)
 }
 
-/// The numbered panes of `window` (`ct-…:@N`); empty when tmux does not answer.
-public func readNumberedPanes(window: String, tmux: [String] = towerTmux) -> [String] {
-    guard let r = try? runCommand(tmux + ["list-panes", "-t", window, "-F", numberedPanesFormat], timeout: 5), r.status == 0 else { return [] }
+/// The numbered panes of `window` (`@N`); nil when tmux does not answer.
+public func readNumberedPanes(window: String, tmux: [String] = towerTmux) -> [String]? {
+    guard let r = try? runCommand(tmux + ["list-panes", "-t", window, "-F", numberedPanesFormat], timeout: 5), r.status == 0 else { return nil }
     return numberedPanes(r.stdout)
 }
 

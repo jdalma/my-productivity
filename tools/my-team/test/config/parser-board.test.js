@@ -15,7 +15,7 @@ import { validateConfig } from '../../src/config/parser.js';
 function check(board) {
     const cwd = mkdtempSync(join(tmpdir(), 'my-team-board-'));
     try {
-        return validateConfig({ team_name: 'board-test', workers: [{ name: 'a', agent_type: 'claude', cwd }], ...(board === undefined ? {} : { board }) });
+        return validateConfig({ team_name: 'board-test', workers: [{ name: 'wa', agent_type: 'claude', cwd }], ...(board === undefined ? {} : { board }) });
     } finally {
         rmSync(cwd, { recursive: true, force: true });
     }

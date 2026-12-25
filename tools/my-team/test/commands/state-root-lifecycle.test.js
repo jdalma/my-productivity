@@ -331,12 +331,13 @@ function splitTeam() {
     return { base, stateRoot };
 }
 
+/** A tmux with `panes`: a killed pane, or a killed session's, is gone from the next list. */
 function killSpy(panes) {
     const killed = [];
     return {
         killed,
         deps: {
-            listPanes: async () => panes,
+            listPanes: async () => panes.filter((p) => !killed.includes(p.paneId) && !killed.includes(`${p.session}:0`)),
             killWorkerPanes: async ({ paneIds }) => { killed.push(...paneIds); },
             killTeamSession: async (name) => { killed.push(name); },
         },
@@ -367,6 +368,36 @@ test('shutdown of a running split-pane team kills its live worker panes only', a
         await runShutdown({ team: 'demo-team' }, deps);
         out.restore();
         assert.deepEqual(killed, ['%1']);
+    } finally {
+        out.restore();
+        delete process.env.MY_TEAM_STATE_ROOT_BASE;
+        delete process.env.MY_TEAM_STATE_ROOT;
+        rmSync(base, { recursive: true, force: true });
+    }
+});
+
+test('a shutdown that leaves the team open fails and says what to do, whatever left it open', async () => {
+    const { base, stateRoot } = splitTeam();
+    const pm = { session: 'host', paneId: '%1', worker: 'pm' };
+    const noKill = { killWorkerPanes: async () => {}, killTeamSession: async () => {} };
+    const out = quiet();
+    try {
+        await assert.rejects(() => runShutdown({ team: 'demo-team' }, { ...noKill, listPanes: async () => [pm] }),
+            /'demo-team' was not shut down: pm still open in session 'host'\. Run it again.*tmux kill-pane -t %1\.$/s);
+        await assert.rejects(() => runShutdown({ team: 'demo-team' }, { ...noKill, listPanes: async () => { throw new Error('tmux: timed out'); } }),
+            /cannot tell whether team 'demo-team' was shut down.*timed out.*again/s);
+
+        // a detached session is the team's own: it is open even when no worker is where the manifest says
+        const m = JSON.parse(readFileSync(join(stateRoot, 'manifest.json'), 'utf-8'));
+        writeFileSync(join(stateRoot, 'manifest.json'), JSON.stringify({ ...m, session_name: 'my-team-demo-team-zz:0', session_mode: 'detached-session' }), 'utf-8');
+        const left = { session: 'my-team-demo-team-zz', paneId: '%9', worker: '' };
+        await assert.rejects(() => runShutdown({ team: 'demo-team' }, { ...noKill, listPanes: async () => [left] }),
+            /was not shut down: %9 still open in session 'my-team-demo-team-zz'.*another terminal/s);
+        // its pane goes on in a session that shows it
+        let asked = 0;
+        await assert.rejects(() => runShutdown({ team: 'demo-team' }, { ...noKill, listPanes: async () => { asked += 1; return [asked === 1 ? left : { ...left, session: 'viewer' }]; } }),
+            /still open in session 'viewer'.*tmux kill-session -t viewer/s);
+        assert.equal(out.lines.some((l) => /shut down\.$/.test(l)), false, 'nothing says it is shut down');
     } finally {
         out.restore();
         delete process.env.MY_TEAM_STATE_ROOT_BASE;
@@ -441,6 +472,7 @@ test('a start with no manifest is refused while a detached session of the team i
     writeFileSync(config, JSON.stringify({ team_name: 'demo-team', state_root: join(base, 'demo-team'),
         workers: [{ name: 'pm', agent_type: 'claude', cwd: tmpdir() }] }));
     const start = (listPanes) => runStart({ config, dryRun: true }, { listPanes });
+    process.env.MY_TEAM_STATE_ROOT_BASE = base;
     const out = quiet();
     try {
         await assert.rejects(start(async () => [{ session: 'my-team-demo-team-abc1', paneId: '%1', worker: '' }]), /already running/);
@@ -448,6 +480,7 @@ test('a start with no manifest is refused while a detached session of the team i
         assert.equal((await start(async () => [{ session: 'my-team-other-abc1', paneId: '%1', worker: 'pm' }])).dryRun, true);
     } finally {
         out.restore();
+        delete process.env.MY_TEAM_STATE_ROOT_BASE;
         delete process.env.MY_TEAM_STATE_ROOT;
         rmSync(base, { recursive: true, force: true });
     }

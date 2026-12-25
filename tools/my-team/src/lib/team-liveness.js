@@ -19,8 +19,9 @@ export async function listPanes(run = tmuxExecAsync, timeout = undefined) {
     try {
         ({ stdout } = await run(['list-panes', '-a', '-F', PANE_FORMAT], { timeout }));
     } catch (err) {
+        // "server exited": it is on its way out, every pane with it, and closes a new client's connection.
         // "no current target": the server is up with no session left (a leftover client keeps it from exiting)
-        if (/no server running|error connecting to|no current target/.test(err.stderr ?? '')) return [];
+        if (/no server running|server exited|error connecting to|no current target/.test(err.stderr ?? '')) return [];
         throw err;
     }
     return stdout.split('\n').filter(Boolean).map(parsePaneLine);

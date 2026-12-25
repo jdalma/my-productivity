@@ -44,7 +44,7 @@ if (tool === 'Bash') {
 
 if (denial) {
     process.stderr.write(`my-team guard: this worker's "${denial.rule}" rule refuses it (${denial.reason}). `
-        + '우회하지 말고 멈추고 pm(orchestrator)에 보고하라.\n');
+        + `${denial.fix ? `${denial.fix} 그래도 거부되거나 규칙이 막는 일을 하려던 것이면 ` : ''}우회하지 말고 멈추고 pm(orchestrator)에 보고하라.\n`);
     const stateRoot = process.env.MY_TEAM_STATE_ROOT;
     if (stateRoot) {
         const [team, worker] = (process.env.MY_TEAM_WORKER ?? '').split('/');

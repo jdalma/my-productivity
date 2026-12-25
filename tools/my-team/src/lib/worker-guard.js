@@ -4,13 +4,13 @@
  * skipped, and exit 2 stops the call.
  *
  * - `push`: a Bash command that runs `git push`, in any of the shell forms below.
- * - `repo-write`: an edit inside the git repository of the worker's cwd, or a git command that changes a
- *   repository (commit, add, stash, checkout, reset, config writes, ...).
+ * - `repo-write`: an edit inside the git repository of the worker's cwd, a git subcommand of GIT_WRITES, or a
+ *   `git config` write. Others that change a repository too (`git branch -D`, `git remote set-url`) pass.
  * - Both: the push gate stays on (T63g). No `git config` write of my-team.* or core.hooksPath reaching the
  *   repository, and no direct edit of a git config file it reads or of its hooks folder.
  *
  * The hook reads the command string. What a script, an alias or a Makefile runs is not seen: this guards
- * against mistakes, not intent. A form it cannot read is refused. A heredoc body is judged as commands
+ * against mistakes, not intent. A form it cannot read is refused. A heredoc body (or `<<<` text) is judged as commands
  * unless the whole line is `cat > file <<EOF` (or `>>`); an unquoted one's substitutions still run and are
  * read.
  */
@@ -29,7 +29,15 @@ const HOOK = fileURLToPath(new URL('../worker-guard-hook.js', import.meta.url));
 
 /** Words that run a command given later on the line (after options of their own, some taking values). */
 const WRAPPERS = new Set(['command', 'builtin', 'exec', 'nohup', 'time', 'sudo', 'env', 'nice', 'xargs', 'timeout',
-    'find', 'watch', 'parallel', 'npx', 'then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{', '}']);
+    'find', 'watch', 'parallel', 'npx']);
+/**
+ * The shell's reserved words (bash(1), Reserved Words) with how many words after each are its own (a loop's
+ * variable, a function's name): a command starts after those. `in` is followed by a list, no command.
+ */
+const KEYWORDS = new Map([...['if', 'then', 'elif', 'else', 'fi', 'while', 'until', 'do', 'done', 'esac', '{', '}', '!', 'time', 'coproc'].map((w) => [w, 0]),
+    ...['for', 'select', 'case', 'function'].map((w) => [w, 1]), ['in', Infinity]]);
+const BLOCK_STARTS = new Set(['if', 'while', 'until', 'for', 'select', 'case', '{']);
+const BLOCK_ENDS = new Set(['fi', 'done', 'esac', '}']);
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 /** The commands the rules look into. */
 const RUNNERS = new Set(['git', 'eval', ...SHELLS]);
@@ -44,13 +52,35 @@ const GIT_WITH_ARG = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespa
 const GIT_WRITES = new Set(['commit', 'add', 'stash', 'checkout', 'reset', 'restore', 'switch', 'rm', 'mv', 'merge',
     'rebase', 'cherry-pick', 'revert', 'pull', 'am', 'apply', 'clean', 'commit-tree', 'update-ref', 'update-index']);
 
+/** Whether `git <sub> <rest>` changes the repository: a subcommand of GIT_WRITES, unless these arguments only read. */
+function gitWrites(sub, rest) {
+    if (sub === 'stash') return !['list', 'show'].includes(rest[0]);
+    // --apply turns applying on again (git-apply(1))
+    if (sub === 'apply') return !rest.includes('--check') || rest.includes('--apply');
+    return GIT_WRITES.has(sub);
+}
+
+/** What to tell a worker whose command was refused for how it is written, not for what it does. */
+const FIX = {
+    folder: '폴더를 변수, $(…), cd -, export한 GIT_DIR, set -a 없이 글자로 적어 다시 실행하라(예: git -C /절대/경로 …).',
+    literal: '변수나 $(…) 대신 값을 글자로 적어 다시 실행하라.',
+    git: 'git의 하위 명령과 옵션을 변수 없이 글자로 적고, -c alias와 모르는 옵션을 빼고 다시 실행하라.',
+    close: '따옴표, 괄호, heredoc을 닫아 다시 실행하라.',
+    heredoc: 'heredoc 본문이 파일에 쓸 글이면 Write 도구로 쓰거나, 명령 전체를 `cat > <파일> <<\'EOF\'` 하나로 적어라.',
+    quote: '본문의 $(…)와 백틱이 글자 그대로여야 하면 구분자를 <<\'EOF\'처럼 따옴표로 감싸라.',
+    read: '읽기만 하려면 cat으로 읽어 넘겨라(cat <파일> | …).',
+};
+
 /**
- * A command line as the shell splits it: simple commands (lists of words, quotes removed) and the command
- * substitutions found anywhere, which run too. `ok` is false when a quote or a substitution is not closed.
+ * A command line as the shell splits it: simple commands (lists of words, quotes removed; `.redirects` holds
+ * the redirects of each, as `{ op, target }`) and the command substitutions found anywhere, which run too.
+ * `ok` is false when a quote or a substitution is not closed.
  */
 /** Marks in a lexed line: a subshell's start and end (its `cd` stays inside), and where a substitution stood in a word. */
 const OPEN = ['\u0000('], CLOSE = ['\u0000)'];
 const SUBST = '\u0001';
+/** A redirect's operator, its file descriptor left out; zsh's `>!` and `>>|` too. Not `<<` (a heredoc) nor `<(`, `>(`. */
+const REDIRECT = /(?:(?:&>>?|>>?&?)[|!]?|<<<|<>|<&|<(?!<))(?!\()/y;
 
 /**
  * The command substitutions in heredoc text, which run even when the text is data (an unquoted delimiter):
@@ -79,7 +109,10 @@ function substitutionsIn(text) {
 
 function lex(src) {
     const cmds = [], subs = [], heredocs = [];
-    let words = [], word = null, i = 0, ok = true;
+    const command = () => Object.assign([], { redirects: [] });
+    let words = command(), word = null, i = 0, ok = true;
+    // the operator whose target is the next word
+    let redirect = null;
     // heredocs opened on this line: their bodies start after its newline (T63g)
     let pending = [];
     /** From the start of a line, each pending heredoc's body up to its delimiter line; none found: unreadable. */
@@ -102,7 +135,6 @@ function lex(src) {
     };
     /** After `<<` or `<<-`: the delimiter word; quoted in any part, the body is not expanded. */
     const heredoc = () => {
-        endWord();
         i += 2;
         const strip = src[i] === '-';
         if (strip) i++;
@@ -120,9 +152,25 @@ function lex(src) {
         }
         if (delim) pending.push({ delim, quoted, strip, words }); else ok = false;
     };
-    const endWord = () => { if (word !== null) words.push(word); word = null; };
+    const endWord = () => {
+        if (word === null) return;
+        if (redirect === null) words.push(word);
+        else if (redirect === '<<<') heredocs.push({ body: word, quoted: true });
+        else words.redirects.push({ op: redirect, target: word });
+        word = redirect = null;
+    };
+    /** Before a `<` or `>`: a file descriptor written against it (`2>`, `{fd}>`) is part of the redirect, no word. */
+    const dropDescriptor = () => {
+        if (word !== null && /^(\d+|\{\w+\})$/.test(word) && src.slice(i - word.length, i) === word) word = null;
+        endWord();
+    };
     // each simple command keeps the operator that ended it (`.sep`): what follows a cd depends on it
-    const endCmd = (sep = null) => { endWord(); if (words.length) { words.sep = sep; cmds.push(words); } words = []; };
+    const endCmd = (sep = null) => {
+        endWord();
+        redirect = null;
+        if (words.length || words.redirects.length) { words.sep = sep; cmds.push(words); }
+        words = command();
+    };
     const add = (s) => { word = (word ?? '') + s; };
     /** From after `$(` (or `<(`), the text up to its `)`, quotes and nesting followed. */
     const balanced = () => {
@@ -147,12 +195,15 @@ function lex(src) {
     };
     while (i < src.length) {
         const c = src[i];
+        REDIRECT.lastIndex = i;
+        const op = REDIRECT.exec(src)?.[0];
         if (c === ' ' || c === '\t') { endWord(); i++; }
+        else if (op) { if (c === '&') endWord(); else dropDescriptor(); redirect = op; i += op.length; }
         else if (c === '(' || c === ')') { endCmd(); cmds.push(c === '(' ? OPEN : CLOSE); i++; }
         else if ((c === '&' || c === '|') && src[i + 1] === c) { endCmd(c + c); i += 2; }
         else if (c === '\n') { endCmd(c); i++; if (pending.length) bodies(); }
         else if (c === ';' || c === '&' || c === '|') { endCmd(c); i++; }
-        else if (c === '<' && src[i + 1] === '<' && src[i + 2] !== '<') heredoc();
+        else if (c === '<' && src[i + 1] === '<') { dropDescriptor(); heredoc(); }
         else if (c === '#' && word === null) { while (i < src.length && src[i] !== '\n') i++; }
         else if (c === '\\') { if (src[i + 1] !== '\n') add(src[i + 1] ?? ''); i += 2; }
         else if (c === "'") {
@@ -185,17 +236,31 @@ function lex(src) {
  * redirect, or a command after the body: the body is judged as commands.
  */
 function heredocToFile(cmds) {
-    // a substitution or a second heredoc command shows up as a word that is not plain, or as a second command
+    // a substitution or a second heredoc command shows up as a target that is not plain, or as a second command
     if (cmds.length !== 1) return false;
-    const [name, ...rest] = cmds[0];
-    const plain = (p) => /^[\w./~+@%,:-]+$/.test(p);
-    return name === 'cat' && ((rest.length === 2 && (rest[0] === '>' || rest[0] === '>>') && plain(rest[1]))
-        || (rest.length === 1 && /^>>?[^>]/.test(rest[0]) && plain(rest[0].replace(/^>>?/, ''))));
+    const [{ length, 0: name, redirects }] = cmds;
+    return length === 1 && name === 'cat' && redirects.length === 1 && ['>', '>>'].includes(redirects[0].op)
+        && /^[\w./~+@%,:-]+$/.test(redirects[0].target);
 }
 
 /** A word whose value is known only when the line runs: a variable, a substitution, or nothing. */
 function unknownWord(w) {
     return w === '' || w.includes('$') || w.includes(SUBST);
+}
+
+/** A simple command's leading reserved words, and its words after them. */
+function pastKeywords(words) {
+    const keywords = [];
+    let k = 0;
+    while (KEYWORDS.has(words[k])) {
+        const word = words[k];
+        // with an option other than -p it is time(1), a wrapper
+        if (word === 'time' && words[k + 1]?.startsWith('-') && words[k + 1] !== '-p') break;
+        keywords.push(word);
+        k += 1 + KEYWORDS.get(word);
+        if (word === 'time' && words[k] === '-p') k++;
+    }
+    return { keywords, words: words.slice(k) };
 }
 
 const ASSIGNMENT = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
@@ -277,6 +342,13 @@ function gitCall(args, env, dir) {
     return { sub: null, targets: [] };
 }
 
+/** The repository the rules protect. git is asked for its common folder when a rule first needs it, once. */
+function repositoryAt(root) {
+    if (!root) return null;
+    let common;
+    return { root, get common() { return common === undefined ? (common = gitCommonDir(root)) : common; } };
+}
+
 function gitCommonDir(dir) {
     try {
         return pathKey(execFileSync('git', ['-C', dir, 'rev-parse', '--path-format=absolute', '--git-common-dir'],
@@ -335,22 +407,30 @@ function pushStaysLocal(args, dir, protectedRepo) {
     });
 }
 
+/** Where a refused git command acts, for the refusal's reason, by what touchesProtected answers. */
+const WHERE = {
+    inside: 'in the protected repository',
+    unknown: 'in a folder the guard cannot tell',
+    any: 'anywhere: this worker\'s folder is in no git repository, so no other one can be told from it',
+};
+
 /**
- * Whether a git command acting on `targets` touches the protected repository (R60a L2): a folder inside it
- * (symlinks and case followed), one sharing its git data (a worktree of it elsewhere, its .git), or one that
- * cannot be told. Without a protected repository every git command counts as touching it.
+ * Whether a git command acting on `targets` touches the protected repository (R60a L2): `inside` for a folder
+ * inside it (symlinks and case followed) or one sharing its git data (a worktree of it elsewhere, its .git),
+ * `unknown` for one that cannot be told, `any` without a protected repository, when every git command counts;
+ * null when it does not.
  */
 function touchesProtected(targets, protectedRepo) {
-    if (!protectedRepo) return true;
+    if (!protectedRepo) return 'any';
     const root = pathKey(protectedRepo.root);
     for (const t of targets) {
-        if (t === null) return true;
+        if (t === null) return 'unknown';
         const key = pathKey(t);
-        if (key === root || key.startsWith(root + sep)) return true;
-        if (protectedRepo.common && (key === protectedRepo.common || key.startsWith(protectedRepo.common + sep))) return true;
-        if (existsSync(t) && gitCommonDir(t) === protectedRepo.common) return true;
+        if (key === root || key.startsWith(root + sep)) return 'inside';
+        if (protectedRepo.common && (key === protectedRepo.common || key.startsWith(protectedRepo.common + sep))) return 'inside';
+        if (existsSync(t) && gitCommonDir(t) === protectedRepo.common) return 'inside';
     }
-    return false;
+    return null;
 }
 
 /**
@@ -372,25 +452,63 @@ function gateFile(path, protectedRepo) {
         || key === hooks || key.startsWith(hooks + sep);
 }
 
-/** Commands that only read the files they name; any other may write them. */
+/** Commands that only read the files they name; any other may write them, but for the SCRIPTED. */
 const FILE_READERS = new Set(['cat', 'head', 'tail', 'less', 'more', 'grep', 'egrep', 'fgrep', 'rg', 'wc', 'diff', 'cmp',
-    'stat', 'ls', 'file', 'shasum', 'md5', 'echo', 'printf', 'test', '[']);
+    'stat', 'ls', 'file', 'shasum', 'md5', 'echo', 'printf', 'test', '[', '[[', 'du']);
 
-/** The gate file a command writes, by a redirect or as a file argument of a command that may write; or null. */
-function writtenGateFile(cmd, dir, protectedRepo) {
-    const at = (p) => {
-        if (!p || unknownWord(p)) return null;
+/** A sed script of nothing but addresses, `s`, `y` and the commands that print, delete, move or quit: no `w`, no `e`. */
+const SED_READS = /^(?:[\s;{}\d$,!+~pPdDqQnNgGhHxlz=]|\/(?:\\.|[^\\/])*\/I?|[sy]([^\\\n])(?:(?:(?!\1)[^\\]|\\.)*\1){2}[gpIiMm\d]*(?![gpIiMm\d]))*$/s;
+/** An awk program that writes a file or runs a command: a redirect or a pipe of print, system(), a command read by getline, gawk's libraries. */
+const AWK_WRITES = /\bprintf?\b.*[>|]|\bsystem\b|\|\s*&?\s*getline|@(load|include)/s;
+
+/** Commands that only read when their options and script do: whether `args` certainly only read. */
+const SCRIPTED = {
+    sed(args) {
+        const scripts = [], operands = [];
+        for (let k = 0; k < args.length; k++) {
+            const a = args[k];
+            if (a === '--') { operands.push(...args.slice(k + 1)); break; }
+            const script = /^(?:-[nErsuza]*e|--expression(?:=|$))(.*)$/s.exec(a);
+            if (script) scripts.push(script[1] || (args[++k] ?? ''));
+            else if (!a.startsWith('-') || a === '-') operands.push(a);
+            // any other option may edit in place (-i, -I) or name a script file (-f)
+            else if (!/^(-[nErsuza]+|--(quiet|silent|regexp-extended|separate|unbuffered|null-data|posix|debug|sandbox))$/.test(a)) return false;
+        }
+        if (scripts.length === 0) scripts.push(operands[0] ?? '');
+        return scripts.every((s) => SED_READS.test(s));
+    },
+    awk(args) {
+        let k = 0;
+        for (; args[k]?.startsWith('-') && args[k] !== '--'; k++) {
+            if (!/^-[Fv]/.test(args[k])) return false;
+            if (args[k].length === 2) k++;
+        }
+        const program = args[args[k] === '--' ? k + 1 : k] ?? '';
+        return !program.includes(SUBST) && !AWK_WRITES.test(program);
+    },
+};
+
+/** The files a command may write among its arguments: none for one that only reads. */
+function writableArgs({ name, args }) {
+    if (FILE_READERS.has(name) || (Object.hasOwn(SCRIPTED, name) && SCRIPTED[name](args))) return [];
+    return args.filter((a) => !a.startsWith('-'));
+}
+
+/** The files a command's redirects write; `2>&1` and `>&-` name a file descriptor, not a file. */
+function redirectedTo(redirects) {
+    return redirects.filter(({ op, target }) => /^(&|>|<>)/.test(op) && !(op === '>&' && /^(\d+-?|-)$/.test(target))).map((r) => r.target);
+}
+
+/** The first of `paths`, as written from `dir`, that is a gate file, resolved; or null. */
+function gateFileIn(paths, dir, protectedRepo) {
+    for (const p of paths) {
+        if (unknownWord(p)) continue;
         const full = expandHome(p);
-        if (!isAbsolute(full) && dir === null) return null;
-        return resolve(dir ?? '/', full);
-    };
-    const targets = [];
-    for (let k = 0; k < cmd.args.length; k++) {
-        const m = /^\d*>>?\|?(.*)$/s.exec(cmd.args[k]);
-        if (m) targets.push(m[1] || cmd.args[++k]);
-        else if (!FILE_READERS.has(cmd.name) && !cmd.args[k].startsWith('-')) targets.push(cmd.args[k]);
+        if (!isAbsolute(full) && dir === null) continue;
+        const path = resolve(dir ?? '/', full);
+        if (gateFile(path, protectedRepo)) return path;
     }
-    return targets.map(at).find((p) => p !== null && gateFile(p, protectedRepo)) ?? null;
+    return null;
 }
 
 /**
@@ -430,6 +548,11 @@ function configCall(rest) {
     return { write, key: key !== null && unknownWord(key) ? null : key, scope, file };
 }
 
+/** The rule a write to the push gate breaks: both keep it. */
+function gateRule(rules) {
+    return rules.includes('push') ? 'push' : 'repo-write';
+}
+
 /**
  * `git config` that writes where it reaches the protected repository (T63g, R3 R1): `repo-write` refuses any
  * such write; `push` refuses one of a my-team.* key (the push gate's settings), in the repository's config or
@@ -441,46 +564,58 @@ function configDenial(git, dir, rules, protectedRepo) {
     let reaches;
     if (c.scope === 'global' || c.scope === 'system') reaches = 'everywhere';
     else if (c.scope === 'file') {
-        const path = c.file === undefined || unknownWord(c.file) ? null : resolve(git.targets[0] ?? dir ?? '/', expandHome(c.file));
-        reaches = path === null || (dir === null && !isAbsolute(expandHome(c.file))) || gateFile(path, protectedRepo) || touchesProtected([path], protectedRepo) ? 'repository' : null;
-    } else reaches = touchesProtected(git.targets, protectedRepo) ? 'repository' : null;
+        const path = c.file === undefined || unknownWord(c.file) || (dir === null && !isAbsolute(expandHome(c.file)))
+            ? null : resolve(git.targets[0] ?? dir ?? '/', expandHome(c.file));
+        reaches = path !== null && gateFile(path, protectedRepo) ? 'inside' : touchesProtected([path], protectedRepo);
+    } else reaches = touchesProtected(git.targets, protectedRepo);
     if (!reaches) return null;
-    if (rules.includes('repo-write') && reaches === 'repository') return { rule: 'repo-write', reason: 'git config writes the protected repository\'s config' };
+    const fix = reaches === 'unknown' ? FIX.folder : undefined;
+    if (rules.includes('repo-write') && reaches !== 'everywhere') return { rule: 'repo-write', reason: `git config writes a config ${WHERE[reaches]}`, fix };
     // my-team.* sets the gate up; core.hooksPath (or removing its section) moves the pre-push hook away (R3a M2);
     // an included file can set either (R3b R1)
     const gateKey = c.key === null || /^(my-team(\..*)?|core(\.hookspath)?|include(\.path)?|includeif(\..*)?)$/is.test(c.key);
-    if (gateKey) return { rule: rules.includes('push') ? 'push' : 'repo-write', reason: `git config ${c.key ?? '<unknown key>'} reaches the push gate's settings or its hook` };
+    if (gateKey) {
+        const where = WHERE[reaches] ?? 'for every repository';
+        return { rule: gateRule(rules), reason: `git config ${c.key ?? 'with a key the guard cannot tell'} may write the push gate's settings or move its hook, ${where}`,
+            fix: fix ?? (git.rest.some(unknownWord) ? FIX.literal : undefined) };
+    }
     return null;
 }
 
 /**
- * The first rule of `rules` that `command` breaks, as `{ rule, reason }`, or null. `cwd` is where the
+ * The first rule of `rules` that `command` breaks, as `{ rule, reason, fix }`, or null; `fix`, when there is
+ * one, says how to write a command refused for its form. `cwd` is where the
  * command starts and `repoRoot` the protected repository: git commands acting elsewhere (a scratch clone,
  * a local bare remote) pass. Without `repoRoot` every git push and write counts.
  */
 export function bashDenial(command, rules, { cwd = null, repoRoot = null } = {}) {
     if (rules.length === 0) return null;
-    const protectedRepo = repoRoot ? { root: repoRoot, common: gitCommonDir(repoRoot) } : null;
-    return denial(command, rules, cwd, protectedRepo);
+    return denial(command, rules, [cwd], repositoryAt(repoRoot));
 }
 
-function denial(command, rules, start, protectedRepo) {
+/** bashDenial from every folder of `starts`, the ones the command may start in (null: one that cannot be told). */
+function denial(command, rules, starts, protectedRepo) {
     const { cmds, subs, heredocs, ok } = lex(command);
-    if (!ok && rules.includes('push') && /\bpush\b/.test(command)) return { rule: 'push', reason: 'an unclosed quote or substitution around push' };
-    let dir = start, moved = false, gitEnvUnknown = false, gitConfigUnknown = false;
-    const outer = [];
-    const judge = (cmd) => {
-        if (cmd.text !== undefined) return denial(cmd.text, rules, dir, protectedRepo);
-        if (cmd.name === 'cd' || cmd.name === 'pushd' || cmd.name === 'popd') {
-            // in a pipe or in the background the cd runs in a subshell of its own (R60b L1)
-            if (cmd.sep === '|' || cmd.sep === '&') return null;
-            const to = cmd.name === 'popd' ? null : cdTarget(cmd.args, dir);
-            // after `;`, a newline or `||`, a cd that fails still lets the rest run where the line was:
-            // only a folder there now is certain (R60b M1); after `&&` the rest runs only if the cd worked
-            dir = cmd.sep === '&&' || (to !== null && existsSync(to)) ? to : null;
-            moved = true;
-            return null;
-        }
+    if (!ok && rules.includes('push') && /\bpush\b/.test(command)) return { rule: 'push', reason: 'an unclosed quote, substitution or heredoc around push', fix: FIX.close };
+    let gitEnvUnknown = false, gitConfigUnknown = false;
+    // the folders the line may be in where it is read, and all it may have been in so far
+    let dirs = starts;
+    const visited = new Set(starts), outer = [];
+    const moveTo = (next) => { dirs = [...new Set(next)]; for (const d of dirs) visited.add(d); };
+    /** What `judgeIn` refuses in one of the folders the line may be in; the refusal says so when another would pass. */
+    const inEach = (judgeIn) => {
+        const all = dirs.map(judgeIn), found = all.find(Boolean);
+        return !found || all.every(Boolean) ? found ?? null
+            : { ...found, reason: `${found.reason}; it depends on which of several folders the line is in here`, fix: found.fix ?? FIX.folder };
+    };
+    const afterCd = (cmd, dir) => {
+        const to = cmd.name === 'popd' ? null : cdTarget(cmd.args, dir);
+        // after `;`, a newline or `||`, a cd that fails still lets the rest run where the line was:
+        // only a folder there now is certain (R60b M1); after `&&` the rest runs only if the cd worked
+        return cmd.sep === '&&' || (to !== null && existsSync(to)) ? to : null;
+    };
+    const judge = (cmd, dir) => {
+        if (cmd.text !== undefined) return denial(cmd.text, rules, [dir], protectedRepo);
         if (['export', 'declare', 'typeset', 'set'].includes(cmd.name)) {
             // an exported git location reaches every git after it in ways not followed here (R60b L2); `set`
             // exports only with allexport (-a), not with -e, -u, -o pipefail (R60c R1)
@@ -491,43 +626,66 @@ function denial(command, rules, start, protectedRepo) {
         }
         if (SHELLS.has(cmd.name)) {
             const flag = cmd.args.findIndex((a) => /^-[a-z]*c[a-z]*$/.test(a));
-            return flag >= 0 && cmd.args[flag + 1] !== undefined ? denial(cmd.args[flag + 1], rules, dir, protectedRepo) : null;
+            return flag >= 0 && cmd.args[flag + 1] !== undefined ? denial(cmd.args[flag + 1], rules, [dir], protectedRepo) : null;
         }
-        if (cmd.name === 'eval') return denial(cmd.args.join(' '), rules, dir, protectedRepo);
+        if (cmd.name === 'eval') return denial(cmd.args.join(' '), rules, [dir], protectedRepo);
         if (cmd.name !== 'git') {
-            const file = writtenGateFile(cmd, dir, protectedRepo);
-            return file ? { rule: rules.includes('push') ? 'push' : 'repo-write', reason: `it writes ${file}, part of the push gate (git config or hooks)` } : null;
+            const file = gateFileIn(writableArgs(cmd), dir, protectedRepo);
+            return file ? { rule: gateRule(rules), reason: `${cmd.name} may write ${file}, part of the push gate (git config or hooks)`, fix: FIX.read } : null;
         }
         const git = gitCall(cmd.args, cmd.env, dir);
         if (gitEnvUnknown && git.targets) git.targets.push(null);
-        if (git.sub === undefined) return { rule: rules[0], reason: 'a git command it cannot read (unknown option, -c alias, or a value from a variable)' };
+        if (git.sub === undefined) return { rule: rules[0], reason: 'a git command the guard cannot read (unknown option, -c alias, or a value from a variable)', fix: FIX.git };
         if (git.sub === null || git.help) return null;
         if (git.sub === 'config') return configDenial(git, dir, rules, protectedRepo);
         const pushes = git.sub === 'push' || git.sub === 'send-pack' || (git.sub === 'subtree' && git.rest.includes('push'));
-        const rule = rules.includes('push') && pushes ? 'push' : rules.includes('repo-write') && GIT_WRITES.has(git.sub) ? 'repo-write' : null;
+        const rule = rules.includes('push') && pushes ? 'push' : rules.includes('repo-write') && gitWrites(git.sub, git.rest) ? 'repo-write' : null;
         if (!rule) return null;
-        if (touchesProtected(git.targets, protectedRepo)) return { rule, reason: `git ${git.sub} in the protected repository` };
+        const touches = touchesProtected(git.targets, protectedRepo);
+        if (touches) return { rule, reason: `git ${git.sub} ${WHERE[touches]}`, fix: touches === 'unknown' ? FIX.folder : undefined };
         // outside it, a push still must stay on this machine (T59c); send-pack and subtree are not read that far
         // config that can move a push elsewhere (pushurl, insteadOf, pushRemote, push.default) is not followed (R60c R2)
         const redirected = gitConfigUnknown || Object.keys(cmd.env).some((k) => k.startsWith('GIT_CONFIG'))
             || git.config.some((k) => /^(remote|url|branch|push)\./.test(k));
         if (rule === 'push' && (redirected || !(git.sub === 'push' && git.targets.length === 1 && pushStaysLocal(git.rest, git.targets[0], protectedRepo)))) {
-            return { rule, reason: `git ${git.sub} to a destination not certainly local` };
+            return git.rest.some(unknownWord) ? { rule, reason: `git ${git.sub} to a destination the guard cannot tell`, fix: FIX.literal }
+                : { rule, reason: `git ${git.sub} to a destination not certainly on this machine and outside the protected repository` };
         }
         return null;
     };
-    for (const words of cmds) {
-        if (words === OPEN) { outer.push(dir); continue; }
-        if (words === CLOSE) { if (outer.length) dir = outer.pop(); continue; }
+    // for each open block, the folders the line may have been in at its start and at the end of its branches
+    const blocks = [];
+    for (const line of cmds) {
+        if (line === OPEN) { outer.push(dirs); continue; }
+        if (line === CLOSE) { if (outer.length) dirs = outer.pop(); continue; }
+        const { keywords, words } = pastKeywords(line);
+        for (const k of keywords) {
+            if (BLOCK_STARTS.has(k)) { blocks.push(dirs); continue; }
+            const ends = BLOCK_ENDS.has(k);
+            if (!blocks.length || !(ends || k === 'else' || k === 'elif')) continue;
+            // a cd inside may not have run (a branch, an empty loop) or ran in a subshell (a block in a pipe)
+            moveTo([...blocks.pop(), ...dirs]);
+            if (!ends) blocks.push(dirs);
+        }
+        const redirected = inEach((dir) => {
+            const file = gateFileIn(redirectedTo(line.redirects), dir, protectedRepo);
+            return file && { rule: gateRule(rules), reason: `a redirect writes ${file}, part of the push gate (git config or hooks)` };
+        });
+        if (redirected) return redirected;
         for (const cmd of commandsOf(words)) {
-            cmd.sep = words.sep;
-            const found = judge(cmd);
+            cmd.sep = line.sep;
+            if (['cd', 'pushd', 'popd'].includes(cmd.name)) {
+                // in a pipe or in the background the cd runs in a subshell of its own (R60b L1)
+                if (cmd.sep !== '|' && cmd.sep !== '&') moveTo(dirs.map((dir) => afterCd(cmd, dir)));
+                continue;
+            }
+            const found = inEach((dir) => judge(cmd, dir));
             if (found) return found;
         }
     }
-    // a substitution runs where the line was when it ran: known only when the line never moved
+    // a substitution runs where the line was when it ran: any folder it was in
     for (const sub of subs) {
-        const found = denial(sub, rules, moved ? null : start, protectedRepo);
+        const found = denial(sub, rules, [...visited], protectedRepo);
         if (found) return found;
     }
     // a heredoc body is judged as commands unless the line is `cat > file <<EOF` alone (T63g); as data, an
@@ -535,16 +693,16 @@ function denial(command, rules, start, protectedRepo) {
     const toFile = heredocToFile(cmds);
     for (const h of heredocs) {
         if (!toFile) {
-            const found = denial(h.body, rules, moved ? null : start, protectedRepo);
-            if (found) return found;
+            const found = denial(h.body, rules, [...visited], protectedRepo);
+            if (found) return { ...found, reason: `a line of the heredoc body, judged as a command: ${found.reason}`, fix: [FIX.heredoc, found.fix].filter(Boolean).join(' ') };
             continue;
         }
         if (h.quoted) continue;
         const inner = substitutionsIn(h.body);
-        if (!inner.ok && rules.includes('push') && /\bpush\b/.test(h.body)) return { rule: 'push', reason: 'an unclosed substitution in a heredoc around push' };
+        if (!inner.ok && rules.includes('push') && /\bpush\b/.test(h.body)) return { rule: 'push', reason: 'an unclosed substitution in a heredoc body around push', fix: FIX.quote };
         for (const sub of inner.subs) {
-            const found = denial(sub, rules, moved ? null : start, protectedRepo);
-            if (found) return found;
+            const found = denial(sub, rules, [...visited], protectedRepo);
+            if (found) return { ...found, reason: `a substitution in a heredoc body, which the shell runs: ${found.reason}`, fix: [FIX.quote, found.fix].filter(Boolean).join(' ') };
         }
     }
     return null;
@@ -559,8 +717,7 @@ export function pathDenial(path, cwd, repoRoot, rules = ['repo-write']) {
     if (!path) return null;
     const full = isAbsolute(path) ? path : resolve(cwd, path);
     if (rules.includes('push') || rules.includes('repo-write')) {
-        const protectedRepo = repoRoot ? { root: repoRoot, common: gitCommonDir(repoRoot) } : null;
-        if (gateFile(full, protectedRepo)) return { rule: rules.includes('push') ? 'push' : 'repo-write', reason: `${path} is part of the push gate (git config or hooks)` };
+        if (gateFile(full, repositoryAt(repoRoot))) return { rule: gateRule(rules), reason: `${path} is part of the push gate (git config or hooks)` };
     }
     if (!repoRoot || !rules.includes('repo-write')) return null;
     const target = pathKey(full);

@@ -45,12 +45,14 @@ struct SessionJson: Decodable {
     var promptedAt: Double?
     var jobId: String?
     var parkedJobId: String?
+    /// A background process started ahead of need. Its file loses the mark once it takes a conversation.
+    var spare: Bool?
 }
 
 extension SessionJson {
     enum CodingKeys: String, CodingKey {
         case pid, sessionId, cwd, startedAt, procStart, status, statusUpdatedAt, updatedAt, name, entrypoint, tmux
-        case waitingFor, promptedAt, jobId, parkedJobId
+        case waitingFor, promptedAt, jobId, parkedJobId, spare
     }
 
     /// pid and cwd are required; any other field of an unexpected type reads as absent.
@@ -71,6 +73,7 @@ extension SessionJson {
         promptedAt = try? c.decodeIfPresent(Double.self, forKey: .promptedAt)
         jobId = try? c.decodeIfPresent(String.self, forKey: .jobId)
         parkedJobId = try? c.decodeIfPresent(String.self, forKey: .parkedJobId)
+        spare = try? c.decodeIfPresent(Bool.self, forKey: .spare)
     }
 }
 
@@ -122,14 +125,14 @@ private func openDialog(_ waitingFor: String?) -> OpenDialog? {
     }
 }
 
-/// One sessions file → record, or nil when its process is gone.
+/// One sessions file → record, or nil when its process is gone or is a spare, which has no conversation.
 func fromSessionJson(
     _ json: SessionJson,
     isAlive alive: (Int) -> Bool = isAlive,
     transcriptExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
     projectsDir: String = claudeProjectsDir
 ) -> ClaudeRecord? {
-    guard alive(json.pid) else { return nil }
+    guard json.spare != true, alive(json.pid) else { return nil }
     return ClaudeRecord(
         pid: json.pid,
         sessionId: json.sessionId,

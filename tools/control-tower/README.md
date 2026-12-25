@@ -353,7 +353,7 @@ Prints `my turn N` while N > 0. Prints nothing and exits 0 when N is 0 or `.buil
 | Source | Used for |
 |---|---|
 | `~/.my-team/sessions/<team>/manifest.json`, then under its `state_root`: `workers/<w>/status.json`, `mailbox/<w>.json`, `incoming-spool/<w>/` | live teams, workers, mail counts, self-reported state (read the way `my-team status --all --json` does) |
-| `~/.claude/sessions/<pid>.json` | Claude pid, tmux pane, busy/idle, what an open dialog asks (`waitingFor`; the pane's screen when it is not there), a background command left running, the job a session moved to the background goes on in, transcript |
+| `~/.claude/sessions/<pid>.json` | Claude pid, tmux pane, busy/idle, what an open dialog asks (`waitingFor`; the pane's screen when it is not there), a background command left running, the job a session moved to the background goes on in, transcript. A spare background process (`spare`) is no session until it takes a conversation |
 | `sysctl` / libproc | processes, Codex processes and their open rollout files |
 | `tmux list-panes` / `list-clients` / `capture-pane` | worker liveness, pane titles, attached sessions, permission prompts |
 | transcript tails (last 200 KB) | last user / assistant message |

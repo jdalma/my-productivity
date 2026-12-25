@@ -117,6 +117,25 @@ private func afterTheJobsProcess(state: String?, procStart: String = "") throws 
     #expect(history.count == 2 && history.allSatisfy(\.live), "resuming either would run it twice")
 }
 
+@Test func aSpareProcessIsASessionOnlyOnceItTakesAConversation() throws {
+    let home = try myTeamBase()
+    defer { try? FileManager.default.removeItem(atPath: home) }
+    let me = ProcessInfo.processInfo.processIdentifier
+    func board(_ fields: String) throws -> Board {
+        try write("\(home)/sessions/\(me).json", """
+            {"pid":\(me),"sessionId":"f14d33bb","jobId":"f14d33bb","cwd":"/w","kind":"bg","statusUpdatedAt":\(t0),\(fields)}
+            """)
+        return read(loadClaudeSessions(dir: "\(home)/sessions", projectsDir: "\(home)/projects", jobsDir: "\(home)/jobs"))
+    }
+    let spare = try board(#""spare":true,"status":"idle""#)
+    #expect(spare.loose.isEmpty && myTurnCount(spare) == 0)
+
+    let working = try board(#""status":"busy""#)
+    #expect(working.loose.map(\.pid) == [Int(me)] && myTurnCount(working) == 0)
+    let answered = try board(#""status":"idle""#)
+    #expect(answered.loose.map(\.pid) == [Int(me)] && myTurnCount(answered) == 1)
+}
+
 @Test func aJobNoPaneIsParkedOnStaysASessionOfItsOwn() {
     let b = read([paneFile(["status": "idle"]), job(at: 30, ["status": "busy"])])
     #expect(b.loose.map(\.pid) == [950])

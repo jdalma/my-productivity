@@ -39,6 +39,8 @@ public struct StateFile: Codable, Hashable, Sendable {
     public var updatedAt: String?
     /// my-team's hook wrote it, not the worker. Not in the JSON.
     public var byHook = false
+    /// The hook wrote it because the turn ended on an error, not for a dialog. Not in the JSON.
+    public var turnError = false
     /// When the file was written, there when it does not say itself. Not in the JSON.
     public var writtenAt: String?
 

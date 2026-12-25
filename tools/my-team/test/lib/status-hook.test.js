@@ -35,12 +35,21 @@ test('a prompt writes working, the end of the turn idle, a permission prompt blo
 test('a turn ended by an API error is blocked with the error text; one ended by Esc is idle', () => withFile((file) => {
     fire(file, 'UserPromptSubmit');
     fire(file, 'StopFailure', { error: 'rate_limit', last_assistant_message: 'API Error: Rate limit reached' });
-    assert.deepEqual([read(file).state, read(file).reason], ['blocked', 'API Error: Rate limit reached']);
+    assert.deepEqual([read(file).state, read(file).reason, read(file).turn_error], ['blocked', 'API Error: Rate limit reached', true]);
     fire(file, 'UserPromptSubmit');
+    assert.deepEqual([read(file).state, read(file).turn_error], ['working', undefined], 'the next turn clears it');
     fire(file, 'StopFailure', { error: 'server_error' });
     assert.equal(read(file).reason, 'server_error');
     fire(file, 'Interrupt', { source: 'user', reason: 'stop' });
     assert.equal(read(file).state, 'idle');
+}));
+
+test('a subagent ended by an API error leaves the working worker\'s state', () => withFile((file) => {
+    fire(file, 'UserPromptSubmit');
+    fire(file, 'StopFailure', { agent_id: 'a1', agent_type: 'general-purpose', error: 'unknown', last_assistant_message: 'API Error: 400' });
+    assert.equal(read(file).state, 'working');
+    fire(file, 'Notification', { agent_id: 'a1', notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' });
+    assert.equal(read(file).state, 'blocked', 'its permission prompt waits on the user all the same');
 }));
 
 test('the Notification hook is only for prompts that wait on the user, not the idle reminder of every wait', () => {

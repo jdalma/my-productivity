@@ -289,6 +289,18 @@ private func devOnDisk(_ status: String, writtenAt: Double = 100, _ claude: Clau
     #expect(reportedTrouble(try devOnDisk("{\(fields)}", asking))?.reason == "Claude needs your permission to use Bash")
 }
 
+@Test func aTurnThatEndedOnAnErrorShowsUntilTheNextOne() throws {
+    let error = #""state":"blocked","reason":"API Error: 529","updated_at":"\#(iso(100))","turn_error":true"#
+    func shown(_ status: String, _ claude: String, since: Double, prompted: Double) throws -> StateFile? {
+        reportedTrouble(try devOnDisk(status, paneFile(at: since, ["status": claude, "promptedAt": t0 + prompted * 1000])))
+    }
+    let ended = try shown("{\(error),\"by\":\"hook\"}", "idle", since: 101, prompted: 50)
+    #expect(ended?.turnError == true && ended?.reason == "API Error: 529")
+    #expect(try shown("{\(error),\"by\":\"hook\"}", "busy", since: 200, prompted: 200) == nil, "a new turn")
+    #expect(try shown("{\(error),\"by\":\"hook\"}", "idle", since: 210, prompted: 200) == nil, "a new turn, over")
+    #expect(try shown("{\(error)}", "idle", since: 101, prompted: 50)?.turnError == false, "the worker's own word")
+}
+
 @Test func aFailureWithoutATimeIsAsOldAsItsFile() throws {
     func shown(_ status: String, prompted: Double) throws -> Bool {
         reportedTrouble(try devOnDisk(status, paneFile(at: 300, ["status": "idle", "promptedAt": t0 + prompted * 1000]))) != nil

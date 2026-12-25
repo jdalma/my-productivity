@@ -178,10 +178,11 @@ public func displayState(_ w: Worker) -> WorkerDisplayState {
     return displayState(w.session)
 }
 
-/// The `failed` or `blocked` a worker wrote in its status.json, with its reason; nil once a later turn began. my-team's
-/// hook writes `blocked` there too while a dialog is open, which the row's own state says.
+/// The `failed` or `blocked` a worker wrote in its status.json, or the error my-team's hook wrote there when the turn
+/// ended on one (`turnError`), with its reason; nil once a later turn began. The hook writes `blocked` there too while
+/// a dialog is open, which the row's own state says.
 public func reportedTrouble(_ w: Worker) -> StateFile? {
-    guard let report = w.stateFile, !report.byHook, ["failed", "blocked"].contains(report.state) else { return nil }
+    guard let report = w.stateFile, !report.byHook || report.turnError, ["failed", "blocked"].contains(report.state) else { return nil }
     if let reported = parseISO(report.updatedAt) ?? parseISO(report.writtenAt), let began = w.turnBegan, reported < began { return nil }
     return report
 }

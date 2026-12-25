@@ -931,7 +931,7 @@ public struct TaskBoardLanding: Decodable, Hashable, Sendable {
     /// A worker's worktree serves its next tasks too, so a done task's content is read at `commit`, not from the tree.
     public var repo: String?
     public var commit: String
-    /// What the landing is judged against: the last approved landing's commit, the task's base before one (G4 W2).
+    /// What the landing is judged against: the base its worker gave, or the one `board-land` picked.
     public var baseCommit: String?
     /// The landing's commits as the board lists them; empty for a document task.
     public var commits: [String]

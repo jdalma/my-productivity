@@ -110,6 +110,14 @@ ${border}
   list.
 ${'─'.repeat(60)}
 `,
+    'Codex, 66x12: the arrow follows a row that fills the box': `${'─'.repeat(66)}
+› Users/example/.my-team/sessions/my-team/workers/dev-tower-7/AGENTS.md↑
+  for the peer protocol, then pick up the last run before anything
+  new: run board-status with "open":true; read /Users/example/.my-
+  team/handoffs/my-team/2026-12-25-1200/workers/dev-tower-7.md (the
+  last handoff; the board and git win over it); run mailbox-list.
+${'─'.repeat(66)}
+`,
 };
 
 test('detects an unsent notice wrapped inside a word, or with its first rows scrolled out of the input box', () => {

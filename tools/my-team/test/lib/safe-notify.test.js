@@ -71,6 +71,7 @@ test('nothing is typed where the user is writing or choosing, and the result say
         'a shell command being written': [claudeShell('! \x1b[39mls'), unsent],
         'shell mode, still empty': [claudeShell('! \x1b[2m\x1b[39mTry "edit app.js to…"\x1b[0m'), unsent],
         'a Codex draft': [codex('hello draft'), unsent],
+        'a draft that is only an arrow': [codex('↑'), unsent],
         'a long draft, its first rows scrolled out of the box': [`⏺ Done.\n\n\x1b[38;5;244m─── \x1b[38;5;248m↑ 6 more \x1b[38;5;244m${'─'.repeat(67)}\n  \x1b[39mshows up, and I would like it to stay where it is\n  while the text below it grows.\n\x1b[38;5;244m${line}\n  \x1b[38;5;220m⏵⏵ auto mode on\x1b[39m`, unsent],
         'a permission prompt': [PERMISSION, prompt],
         'a permission prompt, cursor on No': [PERMISSION.replace('❯ 1.', '  1.').replace('  3.', '❯ 3.'), prompt],

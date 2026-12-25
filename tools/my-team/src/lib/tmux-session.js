@@ -587,7 +587,7 @@ function inputLine(screen, kept = screen) {
     const cut = (i) => /^\s*─{3} ↑ \d+ more ─/u.test(rows[i - 1] ?? '');
     const at = rows.findLastIndex((row, i) => marker.test(row) || (/^!(\s|$)/.test(row) && boxed(i)) || cut(i));
     if (at === -1) return null;
-    const arrow = /\s↑$/u;
+    const arrow = /(?<=\S\s*)↑$/u; // alone in the line it is what the user typed
     const region = [keptRows[at].replace(marker, '').replace(arrow, '')];
     for (let i = at + 1; i < rows.length; i++) {
         if (rows[i] === '' ? !boxed(at) : /^[\s─═-]+$/u.test(rows[i])) break;

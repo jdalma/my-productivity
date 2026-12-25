@@ -17,7 +17,7 @@
  *   api board-add, -assign, -take, -note, -land, -verdict, -finding, -cancel, -announce, -wait, -answer, -ask, -decision-edit, -progress, board-pushable
  */
 
-import { Command } from 'commander';
+import { Command, CommanderError } from 'commander';
 import { existsSync, readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
@@ -140,8 +140,14 @@ async function boardRun(opts, fn, mutating, name) {
         console.error(`[my-team] error: ${code}: ${err.message}`);
         if (guide) console.error(`[my-team] the rules of this command: ${guide}`);
         if (mutating && refusedWorker()) console.error(`[my-team] if this stops your task, tell your orchestrator: my-team api send-message --input '${blockedExample(opts, code, err.message)}' --json`);
-        process.exit(1);
+        await exitAfterOutput(1);
     }
+}
+
+/** process.exit drops what the reader of a pipe has not taken yet: end only when all of it is out. */
+async function exitAfterOutput(code) {
+    await Promise.all([process.stdout, process.stderr].map((stream) => new Promise((done) => stream.write('', done))));
+    process.exit(code);
 }
 
 function emit(result, jsonOutput) {
@@ -157,7 +163,12 @@ async function main() {
     program
         .name('my-team')
         .description('Multi-project tmux worker orchestration with per-worker cwd.')
-        .version(readVersion());
+        .version(readVersion())
+        // before the subcommands, which copy it: commander would end the process itself, with its help half written
+        .exitOverride((err) => {
+            process.stdout.on('error', () => {});   // a reader that has left is no error of the command
+            throw err;
+        });
 
     // start
     program
@@ -344,8 +355,9 @@ async function main() {
     try {
         await program.parseAsync(process.argv);
     } catch (err) {
-        console.error(`[my-team] error: ${err.message}`);
-        process.exit(1);
+        // commander has printed its own (help, version, a usage error)
+        if (!(err instanceof CommanderError)) console.error(`[my-team] error: ${err.message}`);
+        await exitAfterOutput(err instanceof CommanderError ? err.exitCode : 1);
     }
 }
 

@@ -389,6 +389,15 @@ test('--remove-worktree keeps a folder with unsaved work: a changed file, or one
     assertKept(fresh, /uncommitted/);
 });
 
+test('--remove-worktree keeps a folder with a new file for a user whose git status does not show new files', async (t) => {
+    const w = setupWorktree(t);
+    git(w.repo, 'merge', '-q', 'feat');
+    git(w.repo, 'config', 'status.showUntrackedFiles', 'no');
+    writeFileSync(join(w.tree, 'notes.md'), 'mine');
+    await w.remove();
+    assertKept(w, /uncommitted/);
+});
+
 test('--remove-worktree keeps a worktree that is on no branch: its commits may be nowhere else', async (t) => {
     const w = setupWorktree(t);
     git(w.repo, 'merge', '-q', 'feat');

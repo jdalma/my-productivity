@@ -526,7 +526,8 @@ git config my-team.baseline <commit>     # its ancestors count as reviewed: work
   the repository: in its config, in the user's or the system's. It also refuses direct edits of those
   config files, of the repository's hooks folder and of its git folder itself, by a tool, a shell redirect
   or a command such as `rm`, `mv` or `chmod`. With
-  `repo-write`, it refuses every write to the repository's config.
+  `repo-write`, it refuses every `git config` write to the repository's config. Other git commands that write
+  that config, such as `git remote set-url` and `git branch --set-upstream-to`, pass.
 
 ## One cycle
 

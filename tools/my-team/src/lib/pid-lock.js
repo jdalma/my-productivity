@@ -61,3 +61,25 @@ export function tryPidLock(lockPath) {
         rmSync(tokenFile, { force: true });
     }
 }
+
+const sleepCell = new Int32Array(new SharedArrayBuffer(4));
+
+/**
+ * Run `fn` while holding the lock at `lockPath`. Synchronous on purpose: no critical section spans an await, so two
+ * calls in one process can never deadlock on each other. Only a lock whose holder pid is dead is taken over; a live
+ * holder, however slow, keeps it and the waiter throws after `waitMs`.
+ */
+export function withPidLock(lockPath, fn, waitMs = 10_000) {
+    const deadline = Date.now() + waitMs;
+    let lock = tryPidLock(lockPath);
+    while (!lock.release) {
+        if (Date.now() > deadline) throw new Error(`lock ${lockPath} still held by live pid ${lock.heldBy} after ${waitMs}ms`);
+        Atomics.wait(sleepCell, 0, 0, 5);
+        lock = tryPidLock(lockPath);
+    }
+    try {
+        return fn();
+    } finally {
+        lock.release();
+    }
+}

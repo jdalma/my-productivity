@@ -729,24 +729,11 @@ export async function sendToWorker(_sessionName, paneId, message, { waitMs = PAN
     }
 }
 
-function isTmuxPaneNotFoundError(error) {
+export function isTmuxPaneNotFoundError(error) {
     const err = error;
     const text = [err?.stderr, err?.stdout, err?.message]
         .filter((p) => typeof p === 'string').join('\n').toLowerCase();
     return /can't find pane|can't find window|can't find session|no such pane|pane not found|unknown pane/.test(text);
-}
-
-export async function getWorkerLiveness(paneId) {
-    try {
-        const result = await tmuxExecAsync(['display-message', '-t', paneId, '-p', '#{pane_dead}']);
-        return result.stdout.trim() === '0' ? 'alive' : 'dead';
-    } catch (error) {
-        return isTmuxPaneNotFoundError(error) ? 'dead' : 'unknown';
-    }
-}
-
-export async function isWorkerAlive(paneId) {
-    return (await getWorkerLiveness(paneId)) === 'alive';
 }
 
 /**

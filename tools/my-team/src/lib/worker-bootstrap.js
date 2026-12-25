@@ -263,6 +263,16 @@ function knowledgeGuidance(knowledge) {
     ].join('\n');
 }
 
+/**
+ * The end of the brief of a worker another worker added. Its first line stands alone: the roster shows it for a worker
+ * with no description and no brief of its own.
+ */
+export function spawnedByNote(spawner, board) {
+    return `Spawned by ${spawner}.\n` + (board
+        ? `Your work comes as a board task: start it with board-take and record it with board-land. Message ${spawner} ONLY when you need a decision to proceed — one question (kind question). No progress updates, no acknowledgements by message: progress goes on the board and your pane's stdout.`
+        : `Message ${spawner} ONLY (a) when you need a decision to proceed — one question (kind question) — or (b) when the ticket is done — one final report (reply_to the ticket). No progress updates, no acknowledgements: progress goes to your status file and your pane's stdout.`);
+}
+
 export function generateWorkerOverlay(params) {
     const { teamName, workerName, agentType, bootstrapInstructions } = params;
     const workerRole = params.workerRole ?? null;
@@ -490,11 +500,9 @@ so each answer resolves its own \`message_id\`.
 - Your own CLI's sub-agents and workflows are fine: they run inside this session and are not team members.
 - **Parallel work on one repo**: when a task splits into independent parts, add a peer on its own git worktree instead of doing them serially:
   \`my-team add-worker --team ${teamName} --name <new-name> --agent-type ${agentType} --cwd <repo-root> --worktree <branch> --description "<one line: what it owns>" --extra-prompt "<the brief below>"\`
-  This creates \`<repo-root>/.worktrees/<new-name>\` on \`<branch>\` (new or existing), boots a peer there, and every worker sees it in the \`roster\` on its next \`mailbox-list\`. The peer inherits your launch flags. ${!params.board ? 'Then hand it a ticket via send-message.' : workerRole === 'worker' ? 'Then ask pm to put its work on the board as a task assigned to it.' : 'Then put its work on the board as a task assigned to it (board-add, or board-assign to move one).'} The worktree gives it its own working tree, so neither of you has to ask the other before editing a file — git resolves the rest at merge time. Worktree cleanup after merge is the user's job, not yours.
+  This creates \`<repo-root>/.worktrees/<new-name>\` on \`<branch>\` (new or existing), boots a peer there, and every worker sees it in the \`roster\` on its next \`mailbox-list\`. The peer inherits your launch flags (one of another agent type does not). ${!params.board ? 'Then hand it a ticket via send-message.' : workerRole === 'worker' ? 'Then ask pm to put its work on the board as a task assigned to it.' : 'Then put its work on the board as a task assigned to it (board-add, or board-assign to move one).'} The worktree gives it its own working tree, so neither of you has to ask the other before editing a file — git resolves the rest at merge time. Worktree cleanup after merge is the user's job, not yours.
   Spawn protocol (you keep the task context; the peer works alone and does not report as it goes):
-  - \`--extra-prompt\` MUST say: ${params.board
-        ? `"Spawned by ${workerName}. Your work comes as a board task: start it with board-take and record it with board-land. Message ${workerName} ONLY when you need a decision to proceed — one question (kind question). No progress updates, no acknowledgements by message: progress goes on the board and your pane's stdout."`
-        : `"Spawned by ${workerName}. Message ${workerName} ONLY (a) when you need a decision to proceed — one question (kind question) — or (b) when the ticket is done — one final report (reply_to the ticket). No progress updates, no acknowledgements: progress goes to your status file and your pane's stdout."`}${otherOrchestrators.length > 0 ? `\n  - Tell the orchestrator (${otherOrchestrators.join(', ')}) in ONE message that you spawned this peer and what it owns, so the team's picture of who is working stays complete.` : ''}
+  - add-worker ends the peer's brief with who spawned it and when to message you: leave that out of \`--extra-prompt\`.${otherOrchestrators.length > 0 ? `\n  - Tell the orchestrator (${otherOrchestrators.join(', ')}) in ONE message that you spawned this peer and what it owns, so the team's picture of who is working stays complete.` : ''}
 ${params.board
         ? `  - The ticket = a file with goal + inputs (file paths) + expected deliverable, given as the task's \`ticket\`.
   - Do not ask the peer for progress; read the task's progress on the board (\`board-status\` with "task") instead. Handle its question when it arrives in your inbox.`

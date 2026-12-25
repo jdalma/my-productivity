@@ -6,6 +6,8 @@
 import { readFileSync, existsSync, readdirSync } from 'fs';
 import { join } from 'path';
 
+import { atomicWriteJson } from '../lib/fs-utils.js';
+import { withPidLock } from '../lib/pid-lock.js';
 import { getStateRootBase } from '../lib/state-root.js';
 
 /**
@@ -46,6 +48,23 @@ export function loadManifest(teamName, stateRoot) {
     } catch (err) {
         throw new Error(`Cannot parse manifest at ${p}: ${err.message}`);
     }
+}
+
+/**
+ * Read-change-write of a team's manifest under `<manifest>.lock`, so two commands that change one roster at once each
+ * keep the other's change. `change` edits the manifest it is given, synchronously; when it throws, nothing is written.
+ * Returns the manifest as written.
+ */
+export function updateManifest(teamName, stateRoot, change) {
+    const path = manifestPathForTeam(teamName, stateRoot);
+    // taking the lock makes the folder, and a team that is gone must not get an empty one
+    loadManifest(teamName, stateRoot);
+    return withPidLock(`${path}.lock`, () => {
+        const manifest = loadManifest(teamName, stateRoot);
+        change(manifest);
+        atomicWriteJson(path, manifest);
+        return manifest;
+    });
 }
 
 /**

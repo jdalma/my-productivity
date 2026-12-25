@@ -53,7 +53,7 @@ import { listPanes } from './team-liveness.js';
 import { TeamPaths, absPath } from './state-paths.js';
 import { atomicWriteJson, appendFileWithMode, ensureDirWithMode } from './fs-utils.js';
 import { appendEvent } from './events.js';
-import { tryPidLock } from './pid-lock.js';
+import { withPidLock } from './pid-lock.js';
 import { wakeRecipient } from './fresh-wake.js';
 
 export const MAILBOX_SCHEMA_VERSION = 3;
@@ -168,30 +168,9 @@ function writeMailboxAt(canonicalPath, workerName, mailbox) {
     });
 }
 
-const LOCK_WAIT_MS = 10_000;
-const sleepCell = new Int32Array(new SharedArrayBuffer(4));
-
-/**
- * Run `fn` while holding `<mailboxFile>.lock` (pid-lock.js).
- * Synchronous on purpose: no critical section spans an await, so two calls in one process can
- * never deadlock on each other. Only a lock whose holder pid is dead is taken over; a live holder,
- * however slow, keeps it and the waiter throws after the wait (MY_TEAM_MAILBOX_LOCK_WAIT_MS).
- */
+/** Run `fn` while holding `<mailboxFile>.lock`; MY_TEAM_MAILBOX_LOCK_WAIT_MS is how long a live holder is waited for. */
 function withMailboxLock(mailboxFile, fn) {
-    const lockPath = `${mailboxFile}.lock`;
-    const waitMs = Number.parseInt(process.env.MY_TEAM_MAILBOX_LOCK_WAIT_MS ?? '', 10) || LOCK_WAIT_MS;
-    const deadline = Date.now() + waitMs;
-    let lock = tryPidLock(lockPath);
-    while (!lock.release) {
-        if (Date.now() > deadline) throw new Error(`mailbox lock ${lockPath} still held by live pid ${lock.heldBy} after ${waitMs}ms`);
-        Atomics.wait(sleepCell, 0, 0, 5);
-        lock = tryPidLock(lockPath);
-    }
-    try {
-        return fn();
-    } finally {
-        lock.release();
-    }
+    return withPidLock(`${mailboxFile}.lock`, fn, Number.parseInt(process.env.MY_TEAM_MAILBOX_LOCK_WAIT_MS ?? '', 10) || undefined);
 }
 
 /**

@@ -7,7 +7,7 @@
  * overlay_path} — the shape start.js actually writes and add-worker appends to.
  *
  * No real tmux session exists in tests, so the tmux-touching functions
- * (isWorkerAlive / addWorkerPane / spawnWorkerInPane / waitForPaneReady /
+ * (listPanes / addWorkerPane / spawnWorkerInPane / waitForPaneReady /
  * sendToWorker / killPane) are injected via runAddWorker's `deps` seam. The
  * disk side (ensureWorkerStateDir / generateWorkerOverlay / writeFile /
  * atomicWriteJson / loadManifest) runs for real against the mkdtemp dir and is
@@ -79,10 +79,19 @@ function readManifest(ctx) {
     return JSON.parse(readFileSync(join(ctx.stateRoot, 'manifest.json'), 'utf-8'));
 }
 
+const pane = (paneId, worker, session = 'test-session') => ({ session, paneId, worker });
+
+/** The panes tmux would list: every worker of the manifest live, and the new worker's pane. */
+const livePanes = async () => {
+    const path = join(process.env.MY_TEAM_STATE_ROOT_BASE ?? '', 't1', 'manifest.json');
+    const { workers } = existsSync(path) ? JSON.parse(readFileSync(path, 'utf-8')) : { workers: [] };
+    return [...workers.map((w) => pane(w.pane_id, w.name)), pane('%9', 'carol'), pane('%9', 'cody')];
+};
+
 /** Default tmux stubs: everything succeeds, new pane id is %9. */
 function okDeps(overrides = {}) {
     return {
-        isWorkerAlive: async () => true,
+        listPanes: livePanes,
         addWorkerPane: async () => ({ paneId: '%9' }),
         spawnWorkerInPane: async () => {},
         waitForPaneReady: async () => true,
@@ -357,7 +366,7 @@ test('rejects name with invalid characters (underscore)', async () => {
 test('rejects when no worker pane is alive (team session not live)', async () => {
     const ctx = setupTeam({ workers: ['alice', 'bob'] });
     try {
-        const deps = okDeps({ isWorkerAlive: async () => false });
+        const deps = okDeps({ listPanes: async () => [] });
         await assert.rejects(() => runAddWorker(validOpts(), deps), /not live|session/i);
     } finally { cleanup(ctx); }
 });
@@ -369,7 +378,7 @@ test('anchors on the first ALIVE worker when an earlier pane is dead', async () 
     let splitAnchor = null;
     try {
         const deps = okDeps({
-            isWorkerAlive: async (paneId) => paneId !== '%1', // alice (%1) dead, bob (%2) alive
+            listPanes: async () => [pane('%2', 'bob'), pane('%9', 'carol')],
             addWorkerPane: async (_session, anchorPaneId) => { splitAnchor = anchorPaneId; return { paneId: '%9' }; },
         });
         await runAddWorker(validOpts(), deps);
@@ -832,4 +841,262 @@ test('without --deny no guard hook is installed (T59 d): a claude worker\'s sett
         assert.equal(existsSync(join(ctx.stateRoot, 'workers', 'cody', 'guard-settings.json')), false);
         await assert.rejects(runAddWorker(validOpts({ name: 'dave', deny: 'force-push', allowSharedCwd: true }), deps), /deny/);
     } finally { cleanup(ctx); }
+});
+
+// ── the roster is checked on tmux's own answer, and again right before the save ──
+
+/** Lets everyone go on once `n` have arrived. */
+function barrier(n) {
+    let open;
+    const all = new Promise((resolve) => { open = resolve; });
+    return () => { n -= 1; if (n === 0) open(); return all; };
+}
+
+/**
+ * Two add-worker calls that both passed the first check before either is saved; which one saves first is open.
+ * Returns the pane of the one that joined, the other's pane and error, and the panes killed.
+ */
+async function addTwoAtOnce(first, second) {
+    const ready = barrier(2);
+    const killed = [];
+    const add = (opts, paneId) => runAddWorker(validOpts(opts), okDeps({
+        addWorkerPane: async () => ({ paneId }),
+        waitForPaneReady: ready,
+        listPanes: async () => [...await livePanes(), pane('%8', first.name), pane('%9', second.name)],
+        killPane: async (id) => { killed.push(id); },
+    }));
+    const results = await Promise.allSettled([add(first, '%8'), add(second, '%9')]);
+    assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+    const lost = results.findIndex((r) => r.status === 'rejected');
+    return { joined: ['%9', '%8'][lost], refused: ['%8', '%9'][lost], error: results[lost].reason.message, killed };
+}
+
+test('of two add-worker calls with one name, one goes on and the other stops before it makes anything', async () => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    const repo = makeRepo();
+    const killed = [];
+    const add = (n) => runAddWorker(validOpts({ cwd: repo, worktree: `feat-${n}`, extraPrompt: `Brief ${n}.` }), okDeps({
+        killPane: async (id) => { killed.push(id); },
+    }));
+    try {
+        const results = await Promise.allSettled([add(0), add(1)]);
+        assert.deepEqual(results.map((r) => r.status).sort(), ['fulfilled', 'rejected']);
+        const lost = results.findIndex((r) => r.status === 'rejected');
+        assert.match(results[lost].reason.message, /Another add-worker is adding 'carol'/);
+        assert.deepEqual(readManifest(ctx).workers.map((w) => w.name), ['alice', 'carol']);
+        assert.deepEqual(killed, [], 'the other opened no pane');
+        assert.deepEqual(branches(repo), [`feat-${1 - lost}`, 'main']);
+        assert.equal(git(join(repo, '.worktrees', 'carol'), 'rev-parse --abbrev-ref HEAD'), `feat-${1 - lost}`);
+        assert.match(roleContext(ctx), new RegExp(`Brief ${1 - lost}\\.`), 'the worker reads its own brief');
+        await assert.rejects(() => add(2), /Duplicate worker name 'carol'/);
+    } finally {
+        cleanup(ctx);
+        rmSync(repo, { recursive: true, force: true });
+    }
+});
+
+test('a name the roster has by the time of the save is refused, and the new pane closed', async () => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    let killed = null;
+    try {
+        await assert.rejects(() => runAddWorker(validOpts(), okDeps({
+            waitForPaneReady: async () => {
+                const m = readManifest(ctx);
+                m.workers.push({ ...m.workers[0], name: 'carol', pane_id: '%8' });
+                writeFileSync(join(ctx.stateRoot, 'manifest.json'), JSON.stringify(m), 'utf-8');
+            },
+            killPane: async (id) => { killed = id; },
+        })), /Duplicate worker name 'carol'/);
+        assert.equal(killed, '%9');
+        assert.deepEqual(readManifest(ctx).workers.map((w) => [w.name, w.pane_id]), [['alice', '%1'], ['carol', '%8']]);
+    } finally { cleanup(ctx); }
+});
+
+test('two add-worker calls with one cwd: one joins, the other is refused, as when they come one after the other', async () => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    try {
+        const { joined, refused, error, killed } = await addTwoAtOnce({ name: 'carol' }, { name: 'dave' });
+        assert.match(error, /already used by '(carol|dave)'/);
+        assert.deepEqual(readManifest(ctx).workers.map((w) => w.pane_id), ['%1', joined]);
+        assert.deepEqual(killed, [refused]);
+    } finally { cleanup(ctx); }
+});
+
+test('a team that is shut down while the worker starts does not get it: shutdown leaves the manifest in place', async () => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    let down = false;
+    let killed = null;
+    try {
+        await assert.rejects(() => runAddWorker(validOpts(), okDeps({
+            waitForPaneReady: async () => { down = true; },
+            listPanes: async () => (down ? [pane('%9', 'carol')] : livePanes()),
+            killPane: async (id) => { killed = id; },
+        })), /not live/);
+        assert.equal(killed, '%9');
+        assert.deepEqual(readManifest(ctx).workers.map((w) => w.name), ['alice']);
+    } finally { cleanup(ctx); }
+});
+
+test('a team that was shut down and started again meanwhile does not get a worker whose pane closed with the old session', async () => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    let again = false;
+    try {
+        await assert.rejects(() => runAddWorker(validOpts(), okDeps({
+            waitForPaneReady: async () => {
+                again = true;
+                const m = readManifest(ctx);
+                m.session_name = 'my-team-t1-new:0';
+                writeFileSync(join(ctx.stateRoot, 'manifest.json'), JSON.stringify(m), 'utf-8');
+            },
+            listPanes: async () => (again ? [pane('%1', 'alice', 'my-team-t1-new')] : livePanes()),
+        })), /pane %9 is gone/);
+        assert.deepEqual(readManifest(ctx).workers.map((w) => w.name), ['alice']);
+    } finally { cleanup(ctx); }
+});
+
+test('a stopped team whose pane ids are another session\'s panes now is not live: nothing is split there', async () => {
+    const ctx = setupTeam({ workers: ['alice', 'bob'] });
+    let split = false;
+    try {
+        await assert.rejects(() => runAddWorker(validOpts(), okDeps({
+            listPanes: async () => [pane('%1', 'x1', 'my-team-other-zz'), pane('%2', '', 'editor')],
+            addWorkerPane: async () => { split = true; return { paneId: '%9' }; },
+        })), /not live/);
+        assert.equal(split, false);
+    } finally { cleanup(ctx); }
+});
+
+test('add-worker keeps the config\'s name rule: two characters or more, and no name that differs only in case', async () => {
+    const ctx = setupTeam({ workers: ['Al'] });
+    try {
+        await assert.rejects(() => runAddWorker(validOpts({ name: 'c' }), okDeps()), /name must match/);
+        await assert.rejects(() => runAddWorker(validOpts({ name: 'al' }), okDeps()), /'al' collides with 'Al'/);
+    } finally { cleanup(ctx); }
+});
+
+// ── what the calling worker passes on ──
+
+/** Runs add-worker as t1's worker alice, whose manifest entry gets `entry`, in a team whose manifest gets `team`. Returns carol. */
+async function addAsAlice(ctx, opts = {}, { entry = {}, team = {} } = {}) {
+    const m = readManifest(ctx);
+    Object.assign(m, team);
+    Object.assign(m.workers[0], entry);
+    writeFileSync(join(ctx.stateRoot, 'manifest.json'), JSON.stringify(m), 'utf-8');
+    process.env.MY_TEAM_WORKER = 't1/alice';
+    try {
+        await runAddWorker(validOpts(opts), okDeps());
+    } finally { delete process.env.MY_TEAM_WORKER; }
+    return readManifest(ctx).workers.at(-1);
+}
+const roleContext = (ctx, name = 'carol') => readFileSync(join(ctx.stateRoot, 'workers', name, 'AGENTS.md'), 'utf-8').split(/^## Role Context$/m)[1];
+
+test('launch_args are inherited between workers of one agent type only: another CLI does not know the flags', async () => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    try {
+        const entry = { launch_args: ['--dangerously-skip-permissions'] };
+        assert.deepEqual((await addAsAlice(ctx, { name: 'cody', agentType: 'codex' }, { entry })).launch_args, []);
+        assert.deepEqual((await addAsAlice(ctx, { allowSharedCwd: true }, { entry })).launch_args, ['--dangerously-skip-permissions']);
+    } finally { cleanup(ctx); }
+});
+
+test('a worker added by a worker is told who added it and when to message it, after its own brief', async () => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    try {
+        const carol = await addAsAlice(ctx, { extraPrompt: 'Own the cart.' });
+        assert.match(roleContext(ctx), /^\nOwn the cart\.\n\nSpawned by alice\.\nMessage alice ONLY \(a\) when you need a decision[^\n]*\(b\) when the ticket is done/);
+        assert.match(carol.extra_prompt, /Spawned by alice\./, 'a restart from the manifest tells it again');
+        assert.equal(carol.description, 'Own the cart.');
+    } finally { cleanup(ctx); }
+});
+
+test('in a board team the new worker is told its work comes as a board task; without a brief that is its whole Role Context', async () => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    try {
+        await addAsAlice(ctx, {}, { team: { board: { store: 'sqlite' } } });
+        assert.match(roleContext(ctx), /^\nSpawned by alice\.\nYour work comes as a board task: start it with board-take and record it with board-land\. Message alice ONLY when you need a decision/);
+    } finally { cleanup(ctx); }
+});
+
+test('nobody is named when the user, a worker of another team or a removed worker runs add-worker', async () => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    try {
+        for (const [name, caller] of [['carol', undefined], ['cody', 'other/alice'], ['carol', 't1/gone']]) {
+            if (caller) process.env.MY_TEAM_WORKER = caller;
+            await runAddWorker(validOpts({ name, allowSharedCwd: true, extraPrompt: 'Own the cart.' }), okDeps());
+            assert.doesNotMatch(roleContext(ctx, name), /Spawned by/, `caller ${caller}`);
+            const m = readManifest(ctx);
+            m.workers.length = 1;
+            writeFileSync(join(ctx.stateRoot, 'manifest.json'), JSON.stringify(m), 'utf-8');
+        }
+    } finally {
+        delete process.env.MY_TEAM_WORKER;
+        cleanup(ctx);
+    }
+});
+
+// ── --worktree: a refused or failed add leaves nothing behind ──
+
+const branches = (repo) => git(repo, 'branch --format="%(refname:short)"').split('\n');
+
+/** Whether a worktree was ever made here: making one lists .worktrees/ in the exclude file, and a rollback leaves that line. */
+const touched = (repo) => /^\.worktrees\/$/m.test(readFileSync(join(repo, '.git', 'info', 'exclude'), 'utf-8'));
+
+test('--worktree: a wrong argument or a missing CLI is refused before the worktree or the branch is made', async () => {
+    const ctx = setupTeam();
+    const repo = makeRepo();
+    const savedPath = process.env.PATH;
+    const bin = mkdtempSync(join(ctx.base, 'bin-'));
+    const realGit = execFileSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf-8' }).trim();
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\nexec '${realGit}' "$@"\n`, { mode: 0o755 });
+    writeFileSync(join(bin, 'which'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    try {
+        await assert.rejects(() => runAddWorker(validOpts({ cwd: repo, worktree: 'feat-x', role: 'boss' }), okDeps()), /role must be one of/);
+        assert.deepEqual([touched(repo), branches(repo)], [false, ['main']]);
+        process.env.PATH = bin;
+        await assert.rejects(() => runAddWorker(validOpts({ cwd: repo, worktree: 'feat-y' }), okDeps()), /requires 'claude', but command not found/);
+        process.env.PATH = savedPath;
+        assert.deepEqual([touched(repo), branches(repo)], [false, ['main']]);
+    } finally {
+        process.env.PATH = savedPath;
+        cleanup(ctx);
+        rmSync(repo, { recursive: true, force: true });
+    }
+});
+
+const failingSplit = (before = () => {}) => okDeps({ addWorkerPane: async () => { before(); throw new Error('split failed'); } });
+
+test('--worktree: a rollback deletes the branch it made, and only that one', async () => {
+    const ctx = setupTeam();
+    const repo = makeRepo();
+    try {
+        await assert.rejects(() => runAddWorker(validOpts({ cwd: repo, worktree: 'feat-new' }), failingSplit()), /split failed/);
+        assert.deepEqual(branches(repo), ['main']);
+
+        git(repo, 'branch feat-old');
+        await assert.rejects(() => runAddWorker(validOpts({ cwd: repo, worktree: 'feat-old' }), failingSplit()), /split failed/);
+        assert.deepEqual(branches(repo), ['feat-old', 'main'], 'a branch that was there stays');
+
+        const commit = () => execSync('git -c user.email=t@t -c user.name=t commit -q --allow-empty -m work', { cwd: join(repo, '.worktrees', 'carol') });
+        await assert.rejects(() => runAddWorker(validOpts({ cwd: repo, worktree: 'feat-work' }), failingSplit(commit)), /split failed/);
+        assert.deepEqual(branches(repo), ['feat-old', 'feat-work', 'main'], 'a branch that got a commit stays');
+    } finally {
+        cleanup(ctx);
+        rmSync(repo, { recursive: true, force: true });
+    }
+});
+
+test('--worktree: a worktree git cannot make leaves no branch and does not touch what is in its place', async () => {
+    const ctx = setupTeam();
+    const repo = makeRepo();
+    const taken = join(repo, '.worktrees', 'carol', 'notes.md');
+    try {
+        mkdirSync(join(repo, '.worktrees', 'carol'), { recursive: true });
+        writeFileSync(taken, 'mine');
+        await assert.rejects(() => runAddWorker(validOpts({ cwd: repo, worktree: 'feat-x' }), okDeps()), /already exists/);
+        assert.deepEqual(branches(repo), ['main']);
+        assert.equal(readFileSync(taken, 'utf-8'), 'mine');
+    } finally {
+        cleanup(ctx);
+        rmSync(repo, { recursive: true, force: true });
+    }
 });

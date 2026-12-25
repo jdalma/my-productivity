@@ -114,7 +114,8 @@ test('a board team hands out, reports and follows work on the board: no line of 
     assert.match(peer, /Then put its work on the board as a task assigned to it/, 'a team without roles: every worker is pm');
     assert.match(dev, /Then ask pm to put its work on the board as a task assigned to it/);
     for (const text of [pm, dev, peer]) {
-        assert.match(text, /MUST say: "Spawned by (pm|dev|solo)\. Your work comes as a board task: start it with board-take and record it with board-land[^\n]*ONLY when you need a decision/);
+        assert.match(text, /add-worker ends the peer's brief with who spawned it and when to message you: leave that out of `--extra-prompt`/);
+        assert.doesNotMatch(text, /Spawned by/, 'add-worker writes that line, not the worker');
         assert.match(text, /The ticket = a file[^\n]*given as the task's `ticket`/);
         assert.match(text, /Do not ask the peer for progress; read the task's progress on the board/);
         assert.match(text, /Closeout[^\n]*land your tasks with board-land first and wait for their verdicts[^\n]*Once they are approved[^\n]*names your tasks on the board and their verdicts[^\n]*Never remove yourself/);

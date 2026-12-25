@@ -196,6 +196,33 @@ private func session(_ id: String, team: String?, worker: String, at: String, ag
     #expect(workers[1]["pane_id"] == nil && workers[1]["overlay_path"] == nil)
 }
 
+/// my-team records a worker without a role as `"role":null`, and refuses that in a config.
+@Test func aFieldTheManifestLeavesNullIsNotInTheConfig() throws {
+    let root = NSTemporaryDirectory() + "launch-\(UUID().uuidString)"
+    let teams = "\(root)/teams", state = "\(root)/sessions"
+    try FileManager.default.createDirectory(atPath: "\(state)/t", withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(atPath: teams, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    // the user gave `lead` its role after the run
+    try Data(#"""
+        {"team_name":"t","workers":[
+          {"name":"a","agent_type":"claude","cwd":"/w"},
+          {"name":"lead","agent_type":"claude","cwd":"/w","role":"orchestrator"}]}
+        """#.utf8).write(to: URL(fileURLWithPath: "\(teams)/t.json"))
+    try Data(#"""
+        {"team_name":"t","group":null,"workers":[
+          {"name":"a","cwd":"/w","agent_type":"claude","role":null,"description":"","launch_args":[]},
+          {"name":"lead","cwd":"/w","agent_type":"claude","role":null,"description":"","launch_args":[]},
+          {"name":"added","cwd":"/w","agent_type":"claude","role":null,"description":"","launch_args":[],"env":null}]}
+        """#.utf8).write(to: URL(fileURLWithPath: "\(state)/t/manifest.json"))
+    let base = try #require(teamBase("t", teams: teams, stateBase: state))
+    let workers = try #require(base["workers"] as? [[String: Any]])
+    #expect(workers.map { $0["name"] as? String } == ["a", "lead", "added"])
+    #expect(workers.map { $0["role"] as? String } == [nil, "orchestrator", nil])
+    let json = String(decoding: try JSONSerialization.data(withJSONObject: base), as: UTF8.self)
+    #expect(!json.contains("null"), "\(json)")
+}
+
 @Test func aShellCommandLineQuotesEveryArgument() {
     #expect(shellCommandLine(["/bin/sh", "-c", "echo \"$1\" it's", "sh", #"{"a":"b c"}"#])
         == #"'/bin/sh' '-c' 'echo "$1" it'\''s' 'sh' '{"a":"b c"}'"#)

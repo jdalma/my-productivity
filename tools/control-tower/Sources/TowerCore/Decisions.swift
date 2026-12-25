@@ -130,10 +130,12 @@ public struct SeenDecisions: Sendable {
 
 // The user's own answer (T174): my-team's board-answer as `user` (T173), which my-team refuses from a worker's process.
 
-/// `board-answer` of `decision` as the user: a wait by its task's id, a board-ask by its `D#N`.
+/// `board-answer` of `decision` as the user: a board-ask by its `D#N`, a wait by its question's id (`T5:2`), so that an
+/// answer sent late is not recorded on the task's next question. A wait listed without a number goes by its task's id.
 public func decisionAnswerArgv(team: String, decision: BoardDecision, chosen: String, answer: String,
                                myTeam: String = myTeamBin) -> [String] {
-    let input = ["team_name": team, "by": "user", "id": decision.taskId ?? decision.id, "chosen": chosen, "answer": answer]
+    let id = decision.id.contains(/:\d+$/) ? decision.id : decision.taskId ?? decision.id
+    let input = ["team_name": team, "by": "user", "id": id, "chosen": chosen, "answer": answer]
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     let json = asciiJSON(String(decoding: (try? encoder.encode(input)) ?? Data(), as: UTF8.self))
@@ -146,7 +148,7 @@ public enum DecisionAnswerOutcome: Equatable, Sendable {
     case failed(String)
 }
 
-/// What board-answer's answer says; a my-team from before T173 knows no `user` and is said so.
+/// What board-answer's answer says; a my-team that knows no `user`, or takes no question number, is said so.
 func decisionAnswerOutcome(_ r: CommandResult?) -> DecisionAnswerOutcome {
     struct Answer: Decodable { var ok: Bool; var code: String?; var message: String?; var warning: String? }
     guard let r else { return .failed("my-team을 실행하지 못했습니다") }
@@ -163,7 +165,8 @@ func decisionAnswerOutcome(_ r: CommandResult?) -> DecisionAnswerOutcome {
     if a.code == "invalid-transition" {
         return .failed("이미 답이 기록됐거나 철회한 결정입니다. 이번에 보낸 답은 기록되지 않았습니다.")
     }
-    if a.message?.contains("'user' is not in team") == true {
+    // a my-team that takes no question number looks for a task named `T5:2`
+    if a.message?.contains("'user' is not in team") == true || a.message?.contains(/^no task .+:\d+$/) == true {
         return .failed("설치된 my-team이 앱에서 보낸 답을 받지 않습니다. my-team을 새로 설치하거나, 답을 pm에게 알려 주세요.")
     }
     if let said = a.message, said.hasPrefix("chosen must be one of") {

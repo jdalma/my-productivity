@@ -135,7 +135,7 @@ function newestBackup(stateRoot) {
  * previous run's mail, work files or events: an existing state_root moves to
  * <state_root>.<timestamp>.bak first, and the start stops if it cannot. `keep` (--continue)
  * uses it as it is, or starts a new team when it holds no run. When there is no run, or one that was never used (a new
- * start stopped halfway, after it had moved the state), it says where the newest backup is.
+ * start stopped halfway, after it had moved the state), it says which backup to go back to.
  */
 export async function prepareStateRoot(stateRoot, { keep }) {
     if (keep) {
@@ -143,7 +143,7 @@ export async function prepareStateRoot(stateRoot, { keep }) {
         const backup = ran && existsSync(eventsLogPath(stateRoot)) ? null : newestBackup(stateRoot);
         if (!ran || backup) {
             console.log(`[my-team] --continue: ${ran ? `the last run at ${stateRoot} has no message and no board change.` : `no previous state at ${stateRoot}; starting a new team.`}`
-                + (backup ? ` The newest backup of a run is ${backup}. To continue from it, shut this team down, put that folder in place of ${stateRoot}, and start again.` : ''));
+                + (backup ? ` An earlier run is in ${backup}. To continue from it, shut this team down, put that folder in place of ${stateRoot}, and start again.` : ''));
         }
         if (existsSync(join(stateRoot, 'board.db'))) {
             // the team is down here (runStart's running guard): the one time its board may move to this schema (T50)

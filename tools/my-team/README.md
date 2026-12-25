@@ -495,11 +495,11 @@ the next `start` does with it is the caller's choice:
   archive, incoming-spool, `work/`, events and docs are used as they are, so mail
   not yet delivered reaches the workers of the new run. The manifest and each
   worker's `AGENTS.md` are written afresh. With no previous run in `state_root`,
-  it starts a new team, says so, and names the newest `.bak` that holds one; it
-  names it too when the last run has no message and no board change, as after a
-  new `start` that was stopped halfway. A
-  worker the last run had and the config does not name (one added mid-run) is not
-  started: one line names each, with its unread mail.
+  it starts a new team, says so, and names the `.bak` to go back to: the newest
+  with a message or a board change, or else the newest that holds a run. It names
+  it too when the last run has neither, as after a new `start` that was stopped
+  halfway. A worker the last run had and the config does not name (one added
+  mid-run) is not started: one line names each, with its unread mail.
 - The startup notice under `--continue` depends on the worker. A claude worker
   that resumes its conversation (`--resume` or `--continue` in its launch args)
   gets nothing when its `AGENTS.md` is unchanged, one line when mail waits, and

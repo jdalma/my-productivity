@@ -48,10 +48,8 @@ export function runApiBoardWrite(command) {
         // a derived task serves its parent's request; anyone else's add is refused by the board as before
         if (command === 'add' && !args.parent && pmsOf(roster).includes(actor)) requireGoal(team_name, args);
         // a document task lands no commit, so its worker need not be in a repository (T158)
-        // (R8 L1: `repo` is never the caller's, whatever the task turns out to be when the board reads it)
-        if (command === 'land') {
-            delete args.repo;
-            if (!isDocument((await store.get('task', String(args.id))) ?? {})) args.repo = toplevel(manifest.workers.find((w) => w.name === actor).cwd);
+        if (command === 'land' && !isDocument((await store.get('task', String(args.id))) ?? {})) {
+            args.repo = toplevel(manifest.workers.find((w) => w.name === actor).cwd);
         }
         return boardFor({ store, roster, manifest, actor })[command](args);
     }, { write: true });

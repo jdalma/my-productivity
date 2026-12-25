@@ -102,8 +102,9 @@ const NOT_TYPED = [
 ];
 
 /**
- * Whether the person at the pane typed to the worker after its last board-land (anywhere in the conversation when it
- * never landed). What a person said there is only in the conversation, so a new one would lose it.
+ * Whether the person at the pane typed to the worker after its last board-land or, as a reviewer never lands, its last
+ * board-verdict (anywhere in the conversation when it made neither). What a person said there is only in the
+ * conversation, so a new one would lose it.
  */
 export function paneInputSinceLand(jsonl) {
     let typed = false;
@@ -118,8 +119,8 @@ export function paneInputSinceLand(jsonl) {
         if (o.isSidechain) continue;
         if (o.type === 'assistant') {
             const content = Array.isArray(o.message?.content) ? o.message.content : [];
-            // the API call itself: a grep, a doc read or a commit message that names board-land is not a land
-            if (content.some((b) => b?.type === 'tool_use' && b.name === 'Bash' && /\bapi board-land\b/.test(b.input?.command ?? ''))) typed = false;
+            // the API call itself: a grep, a doc read or a commit message that names one of them does not count
+            if (content.some((b) => b?.type === 'tool_use' && b.name === 'Bash' && /\bapi board-(land|verdict)\b/.test(b.input?.command ?? ''))) typed = false;
             continue;
         }
         if (o.type !== 'user' || o.isMeta) continue;
@@ -196,8 +197,8 @@ export function lockPane(paneId, dir = join(homedir(), '.my-team', 'locks', 'fre
 
 /**
  * Wake `recipient` (wakeTarget's {role, long_lived, resume}, or null) for a message: type `trigger` as before, or, for
- * a role-worker idle past IDLE_LIMIT_MS that nobody typed to since its last board-land, start a new conversation in
- * its pane and type its `resume` line. `send(text)` types a line into the pane and resolves to
+ * a role-worker idle past IDLE_LIMIT_MS that nobody typed to since its last board-land or board-verdict, start a new
+ * conversation in its pane and type its `resume` line. `send(text)` types a line into the pane and resolves to
  * sendToWorker's answer. Returns the answer for the last line typed ({sent: false} when another sender is waking the
  * pane) and, when the recipient was a candidate, `wake` {result, reason}.
  */
@@ -216,7 +217,7 @@ export async function wakeRecipient(trigger, recipient, deps) {
 
     const transcript = read(session);
     if (transcript === null) return plain({ result: 'skipped', reason: 'its transcript could not be read' });
-    if (paneInputSinceLand(transcript)) return plain({ result: 'skipped', reason: 'the user typed in its pane after its last board-land' });
+    if (paneInputSinceLand(transcript)) return plain({ result: 'skipped', reason: 'the user typed in its pane after its last board-land or board-verdict' });
 
     // the sender holding the lock is waking it: its resume line runs mailbox-list, which takes this message too,
     // so typing anything here would only land in the middle of that wake

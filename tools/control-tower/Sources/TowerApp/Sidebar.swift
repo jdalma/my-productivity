@@ -29,13 +29,14 @@ func goneReason(_ id: RowID, starting: [String] = []) -> String? {
 }
 
 enum RowBadge: Equatable {
-    case waitingForUser(minutes: Int?)
+    case waitingForUser(minutes: Int?, backgroundCommand: Bool = false)
     case permission(minutes: Int?)
     case working
     case done(minutesAgo: Int?)
     case idle(minutes: Int?)
+    case noProcess
 
-    /// The row's leading icon. Shapes differ for working, permission and done, so color is not the only cue.
+    /// The row's leading icon. Shapes differ for working, permission, done and no process, so color is not the only cue.
     var icon: StatusIcon {
         switch self {
         case .working: .spinner
@@ -43,14 +44,15 @@ enum RowBadge: Equatable {
         case .permission: .alert
         case .done: .check
         case .idle: .idle
+        case .noProcess: .noProcess
         }
     }
 
     /// The row's trailing text: elapsed time in its largest unit (`4분`, `3시간`, `1일`); '' while working or unknown.
     var elapsed: String {
         switch self {
-        case .working: ""
-        case .waitingForUser(let m), .permission(let m), .done(let m), .idle(let m): m.map(shortDuration) ?? ""
+        case .working, .noProcess: ""
+        case .waitingForUser(let m, _), .permission(let m), .done(let m), .idle(let m): m.map(shortDuration) ?? ""
         }
     }
 
@@ -58,7 +60,7 @@ enum RowBadge: Equatable {
 }
 
 enum StatusIcon: Equatable, CaseIterable {
-    case spinner, waiting, alert, check, idle
+    case spinner, waiting, alert, check, idle, noProcess
 
     /// In a system menu, where a symbol has no color of its own: each state its own shape.
     var symbol: String {
@@ -68,9 +70,12 @@ enum StatusIcon: Equatable, CaseIterable {
         case .alert: "exclamationmark.circle.fill"
         case .check: "checkmark.circle.fill"
         case .idle: "circle"
+        case .noProcess: "xmark.circle"
         }
     }
 }
+
+let workerReportName = "워커가 적은 상태"
 
 struct LiveRow: Equatable {
     var id: RowID
@@ -94,8 +99,15 @@ struct LiveRow: Equatable {
         switch badge {
         case .waitingForUser: asksUser || worker == nil ? .waiting : nil
         case .idle: nil
-        case .working, .permission, .done: badge.icon
+        case .working, .permission, .done, .noProcess: badge.icon
         }
+    }
+
+    /// What the worker wrote of itself when it failed or is blocked, on one line.
+    var workerReport: String? {
+        guard let report = worker.flatMap(reportedTrouble) else { return nil }
+        let reason = report.reason?.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return [report.state == "failed" ? "실패" : "막힘", reason?.nonEmptyText].compactMap { $0 }.joined(separator: " · ")
     }
 
     /// The folder shown after the title; nil when it would repeat the title.
@@ -345,7 +357,7 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
     }
 
     // Before search: a row hidden by the query is still listed above, so its session stays out of history.
-    var listed = Set(board.loose.compactMap(\.transcript))
+    var listed = Set(board.loose.flatMap(\.transcripts))
     var all: [LiveRow] = []
     var teams: [TeamGroup] = []
     for team in sortTeams(board.teams) {
@@ -356,7 +368,7 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
                            title: w.cardName, folder: basename(w.session.cwd), path: abbreviate(w.session.cwd, home: home),
                            badge: badge, matched: w.transcript.flatMap { byTranscript[$0] }, asksUser: asking.contains(w.workerName))
         }
-        listed.formUnion(rows.compactMap(\.session.transcript))
+        listed.formUnion(rows.flatMap(\.session.transcripts))
         all += rows
         let teamHit = hit([team.name, team.group])
         let shown = rows.filter { teamHit || matches($0) }
@@ -485,9 +497,10 @@ func menuBarAccessibilityLabel(myTurn: Int) -> String {
 private func badge(_ state: WorkerDisplayState, at: String) -> RowBadge? {
     switch state {
     case .stopped: nil
+    case .noProcess: .noProcess
     case .permission(let since): .permission(minutes: minutes(from: since, to: at))
     case .done(let since): .done(minutesAgo: minutes(from: since, to: at))
-    case .waitingForUser(let since): .waitingForUser(minutes: minutes(from: since, to: at))
+    case .waitingForUser(let since, let command): .waitingForUser(minutes: minutes(from: since, to: at), backgroundCommand: command)
     case .working: .working
     case .idle(let since): .idle(minutes: minutes(from: since, to: at))
     }
@@ -642,13 +655,13 @@ struct TeamLineParts: Equatable {
 }
 
 /// A team line's parts, of the rows it lists (so a search's matches). Status counts run permission request, done,
-/// working; a zero count, the idle state and waiting for an answer are left out (a waiting worker the user owes an
-/// answer shows its ✋ on its own line). `myTurn` keeps the first two, and `myTurnTotal` adds up every my-turn state, waiting for an answer included.
+/// working, no process; a zero count, the idle state and waiting for an answer are left out (a waiting worker the user
+/// owes an answer shows its ✋ on its own line). `myTurn` keeps the first two, and `myTurnTotal` adds up every my-turn state, waiting for an answer included.
 func teamLine(_ team: TeamGroup, _ density: TeamLineDensity) -> TeamLineParts {
     func count(_ badge: RowBadge) -> Int { team.rows.filter { $0.badge.icon == badge.icon }.count }
     let myTurn: [RowBadge] = [.permission(minutes: nil), .waitingForUser(minutes: nil), .done(minutesAgo: nil)]
     let shown: [RowBadge] = [.permission(minutes: nil), .done(minutesAgo: nil)]
-        + ([.myTurn, .myTurnTotal].contains(density) ? [] : [.working])
+        + ([.myTurn, .myTurnTotal].contains(density) ? [] : [.working, .noProcess])
     let statuses = shown.compactMap { badge -> TeamStatusCount? in
         let n = count(badge)
         return n > 0 ? TeamStatusCount(badge: badge, count: n) : nil
@@ -700,11 +713,13 @@ func sessionSummaryLine(_ rows: [LiveRow]) -> String {
 
 func badgeLabel(_ b: RowBadge) -> String {
     switch b {
-    case .waitingForUser(let m): m.map { "답 기다림 \(duration(minutes: $0))" } ?? "답 기다림"
+    case .waitingForUser(let m, let command):
+        (m.map { "답 기다림 \(duration(minutes: $0))" } ?? "답 기다림") + (command ? " · 백그라운드 명령 실행 중" : "")
     case .permission(let m): m.map { "권한 요청 \(duration(minutes: $0))" } ?? "권한 요청"
     case .working: "작업 중"
     case .done(let m): m.map { "\(duration(minutes: $0)) 전 완료" } ?? "완료"
     case .idle(let m): m.map { "쉬는 중 \(duration(minutes: $0))" } ?? "쉬는 중"
+    case .noProcess: "프로세스 없음"
     }
 }
 

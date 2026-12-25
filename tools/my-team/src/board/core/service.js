@@ -34,6 +34,8 @@ const texts = (v, name, { nonEmpty = false } = {}) => {
     if (nonEmpty && !v.length) fail('invalid', `${name} needs at least one item`);
     return v;
 };
+/** A text field that may be left out: null then. */
+const optionalText = (v, name) => (v == null ? null : typeof v === 'string' ? v : fail('invalid', `${name} must be text`));
 
 /**
  * The part of a check or a rerun the board can compare (T53): {counts, failures, excused}, null when `v` gives
@@ -84,6 +86,8 @@ const OTHER_CHOICE = '기타';
 const WITHDRAWN = '철회';
 /** A decision's id: D#, then its number in the team (T146, R3 M1). No task id has a #, so a task named D1 stays a task. */
 const DECISION_ID = /^D#(\d+)$/;
+/** A task's nth question as the decision list names it: T5:2 (waitId in queries.js). No task id has a colon. */
+const WAIT_ID = /^([^:]+):\d+$/;
 
 /**
  * A decision brief someone can decide from alone (T115, T117): question, context, two options or more with their pros
@@ -126,7 +130,7 @@ const deliverableOf = (v) => (DELIVERABLES.includes(v) ? (v === 'document' ? v :
 const DELIVERABLE_STATES = ['new', 'ready', 'doing', 'changes'];
 
 /** board-edit's inputs: the task field each one corrects, and what a value must be (T158). */
-const EDITS = {
+export const EDITS = {
     title: ['title', (v) => text(v, 'title')],
     ticket: ['ticket_path', (v) => text(v, 'ticket')],
     constraints: ['constraints', (v) => text(v, 'constraints')],
@@ -244,6 +248,17 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
     async function getTask(id) {
         return (await store.get('task', text(id, 'id'))) ?? fail('not-found', `no task ${id}`);
     }
+    /** The id of the question `task` waits on now. */
+    const openWaitId = async (task) => waitId(task.id, (await store.logOf([task.id])).filter((e) => e.kind === 'task' && e.action === 'wait').length);
+    /** The waiting task `id` names, for `command`: by the task's id, or by its question's (T5:2), which must be the one open now. */
+    async function waitingTask(id, command) {
+        const asked = WAIT_ID.exec(id ?? '');
+        const task = await getTask(asked ? asked[1] : id);
+        move(command, task);
+        const open = asked && await openWaitId(task);
+        if (asked && open !== id) fail('invalid-transition', `${id} is not the question ${task.id} waits on now, ${open}: read the board again`);
+        return task;
+    }
     async function family(task) {
         const rootId = task.parent_id ?? task.id;
         const root = rootId === task.id ? task : await store.get('task', rootId);
@@ -254,6 +269,32 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
     const rootLock = (task, fam) => (task.parent_id ? [touch('task', fam.root)] : []);
     async function approved(landingId) {
         return (await store.list('verdict', { landing_id: landingId, verdict: 'approve' })).length > 0;
+    }
+    /**
+     * The base of a landing that gives none: of the task's own base and the last approved commit of its family's
+     * `landings` (oldest first), the one with fewer commits to `commit`; as many, the task's. Either can be the
+     * nearer: work stacked on an approved sibling starts there, work from a later main starts at the task's base.
+     */
+    async function defaultBase(task, landings, repo, commit) {
+        let last = null;
+        // a document task's landing has no commit
+        for (const l of landings) if (l.commit && await approved(l.id)) last = l.commit;
+        const candidates = [...new Set([task.base_commit, last])].filter(Boolean);
+        if (!candidates.length) fail('invalid', `${task.id} has no base: give base`);
+        const near = [], unfit = new Set();
+        for (const base of candidates) {
+            try {
+                const { ancestor, commits } = await git.range(repo, base, commit);
+                if (commits.length) near.push({ base, count: commits.length });
+                else unfit.add(ancestor ? `${base} is the landed commit itself` : `${base} is not an ancestor of ${commit}`);
+            } catch (err) {
+                // a sibling's commit may be in another repository
+                if (err.code !== 'invalid') throw err;
+                unfit.add(err.message);
+            }
+        }
+        if (!near.length) fail('invalid', `no default base for ${task.id}: ${[...unfit].join('; ')}: give base`);
+        return near.reduce((a, b) => (b.count < a.count ? b : a)).base;
     }
     async function familyFindings(fam) {
         return store.list('finding', { task_id: fam.tasks.map((t) => t.id) });
@@ -311,8 +352,8 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
             if (input.id && all.includes(id)) fail('invalid', `task ${id} exists`);
             const state = assignee ? 'ready' : 'new';
             const row = {
-                id, parent_id: parent?.id ?? null, title, ticket_path: input.ticket ?? null, state, assignee, reviewer,
-                priority, base_commit: input.base ?? null, constraints: input.constraints ?? null, deliverable,
+                id, parent_id: parent?.id ?? null, title, ticket_path: optionalText(input.ticket, 'ticket'), state, assignee, reviewer,
+                priority, base_commit: input.base ?? null, constraints: optionalText(input.constraints, 'constraints'), deliverable,
                 assigned_at: assignee ? now() : null, ...created(),
             };
             return {
@@ -424,13 +465,13 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
         /**
          * board-answer: pm records the user's decision, the option chosen (or 기타) and the user's words; the task
          * goes back to the state it waited from (T115). The user records it too, as USER: the asker and pm hear of it.
+         * `id` with the question's number (T5:2) keeps an answer given late from landing on the task's next question.
          */
         answer: (input = {}) => run(async () => {
             // a roster that names a worker `user` (made before the name was kept) leaves the name to that worker
             if (actor !== USER || names().includes(USER)) needPm();
             if (DECISION_ID.test(input.id ?? '')) return answerDecision(input);
-            const task = await getTask(input.id);
-            move('answer', task);
+            const task = await waitingTask(input.id, 'answer');
             const chosen = labelOf(input, [...task.waiting.options.map((o) => o.label), OTHER_CHOICE]);
             const answer = answerText(input);
             const state = task.waiting.resume_state;
@@ -511,15 +552,12 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
             const landings = (await store.list('landing', { task_id: fam.tasks.map((t) => t.id) }))
                 .sort((x, y) => (x.created_at < y.created_at ? -1 : x.created_at > y.created_at ? 1 : 0));
             let base = doc ? '' : input.base;
-            if (base === undefined) {
-                // the last approved commit: a document task's landing has none
-                for (const l of landings) if (l.commit && await approved(l.id)) base = l.commit;
-                base ??= task.base_commit ?? fail('invalid', `${task.id} has no base: give base`);
-            }
             let range = { commits: [] }, commits = [];
             if (!doc) {
+                if (!git) fail('invalid', 'no git to check the range with');
+                if (base === undefined) base = await defaultBase(task, landings, repo, commit);
                 if (!COMMIT.test(base)) fail('invalid', 'base must be a full commit hash');
-                range = git ? await git.range(repo, base, commit) : fail('invalid', 'no git to check the range with');
+                range = await git.range(repo, base, commit);
                 if (!range.ancestor) fail('invalid', `${base} is not an ancestor of ${commit}`);
                 commits = input.commits === undefined ? range.commits : texts(input.commits, 'commits');
                 const outside = commits.filter((c) => !range.commits.includes(c));
@@ -558,7 +596,7 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
             const leftOpen = (await familyFindings(fam)).filter((f) => f.state === 'open' && !named.has(f.id)).map((f) => f.id);
             const row = {
                 id, task_id: task.id, repo, commit, base_commit: base, commits, check_cmd: check.cmd, check_result: check.result,
-                focus, closes, report_path: report, review_report_path: reviewReport, deployed: input.deployed ?? null,
+                focus, closes, report_path: report, review_report_path: reviewReport, deployed: optionalText(input.deployed, 'deployed'),
                 left_out: range.commits.filter((c) => !commits.includes(c)), check_detail: checkData, unverified, ...created(),
             };
             const states = { state_from: task.state, state_to: state };
@@ -640,14 +678,16 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
                 // a fix from another family's landing counts only once that landing is approved (T87)
                 const approvedIds = new Set(all.filter((v) => v.verdict === 'approve').map((v) => v.landing_id));
                 const pendingOutside = (f) => f.state === 'fixed' && !famLandings.has(f.fixed_in) && !approvedIds.has(f.fixed_in);
+                const stateOf = (f) => (reopened.some((r) => r.id === f.id) ? 'reopened by this verdict'
+                    : f.state === 'fixed' ? `fixed in ${f.fixed_in}, which is not approved yet` : f.state);
                 const must = [...findings.filter((f) => f.state === 'open' || reopened.some((r) => r.id === f.id) || pendingOutside(f)), ...newFindings]
-                    .filter((f) => f.severity === 'must').map((f) => f.id);
-                if (must.length) fail('invalid', `cannot approve with open must findings in the family: ${must.join(', ')}. Answer changes, or have pm settle them with board-finding (backlog, accepted-limit, rejected)`);
+                    .filter((f) => f.severity === 'must').map((f) => `${f.id} (${stateOf(f)})`);
+                if (must.length) fail('invalid', `cannot approve while must findings of the family are unsettled: ${must.join(', ')}. Answer changes, or have pm settle them with board-finding (backlog, accepted-limit, rejected)`);
             }
             const reopenLocks = await outsideLocks([...reopened, ...fixing].filter((f) => !famIds.includes(f.task_id)), new Set(famIds));
             const row = {
                 id: vid, landing_id: landing.id, verdict, verified_commit: landing.commit, report_path: report,
-                rerun_cmd: rerun.cmd, rerun_result: rerun.result, side_notes: input.side_notes ?? null, rerun_detail: rerunData, ...created(),
+                rerun_cmd: rerun.cmd, rerun_result: rerun.result, side_notes: optionalText(input.side_notes, 'side_notes'), rerun_detail: rerunData, ...created(),
             };
             const states = { state_from: task.state, state_to: state };
             return {
@@ -784,17 +824,16 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
 
         /**
          * board-decision-edit: an open decision says what the talk about it has come to (T203). `id` is a decision
-         * D#…, or the task whose wait it is. pm or the worker who asked gives the brief's fields that change (and,
-         * for a D#…, `tasks`); the rest stay, and the brief left is checked as board-ask checks one. The log keeps
-         * what each field was under the decision's id (a wait's as the decision list gives it, T5:2); the other of pm and
-         * the asker is told.
+         * D#…, or the task whose wait it is, by its id or its question's (T5:2). pm or the worker who asked gives the
+         * brief's fields that change (and, for a D#…, `tasks`); the rest stay, and the brief left is checked as
+         * board-ask checks one. The log keeps what each field was under the decision's id (a wait's as the decision
+         * list gives it, T5:2); the other of pm and the asker is told.
          */
         'decision-edit': (input = {}) => run(async () => {
             const { id, ...given } = input;
             const decision = DECISION_ID.test(id ?? '') ? (await store.get('decision', id)) ?? fail('not-found', `no decision ${id}`) : null;
-            const task = decision ? null : await getTask(id);
-            if (task) move('decision-edit', task);
-            else if (decision.state !== 'open') {
+            const task = decision ? null : await waitingTask(id, 'decision-edit');
+            if (decision && decision.state !== 'open') {
                 fail('invalid-transition', `${decision.id} is ${decision.answer?.chosen === WITHDRAWN ? 'withdrawn' : 'already answered'}; only an open decision is edited`);
             }
             const asker = task ? task.waiting.asked_by : decision.created_by;
@@ -816,11 +855,11 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
             const row = task ? { ...task, waiting: { ...task.waiting, ...edited } } : { ...decision, brief: edited, tasks: tasks ?? decision.tasks };
             const at = now();
             const patch = task ? { waiting: row.waiting } : { brief: row.brief, tasks: row.tasks, updated_at: at, updated_by: actor };
-            const ref = task ? waitId(task.id, (await store.logOf([task.id])).filter((e) => e.kind === 'task' && e.action === 'wait').length) : decision.id;
+            const ref = task ? await openWaitId(task) : decision.id;
             return {
                 action: 'edit', kind: 'decision', ref,
                 changes: {
-                    updates: [{ kind: task ? 'task' : 'decision', key: id, expect_version: row.version, patch }],
+                    updates: [{ kind: task ? 'task' : 'decision', key: row.id, expect_version: row.version, patch }],
                     log: [log('edit', 'decision', ref, { at, detail: { changed } })],
                 },
                 notify: [...pms(), asker],

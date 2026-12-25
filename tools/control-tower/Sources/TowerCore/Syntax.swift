@@ -81,29 +81,8 @@ private final class BundleToken {}
 /// costly to compute and to lay out.
 public let syntaxLineLimit = 2000
 
-/// Fills `syntax` for every file whose language is known. Files the script cannot handle stay one color.
-/// Stops between files once cancelled; the caller drops a cancelled result.
-/// `nil` means `.shared`, first touched here so its script load runs off the caller's actor.
-public func highlighted(_ d: WorkspaceDiff, with h: SyntaxHighlighter? = nil) async -> WorkspaceDiff {
-    let h = h ?? .shared
-    func section(_ s: DiffSection) async -> DiffSection {
-        var s = s
-        for i in s.files.indices where !Task.isCancelled {
-            s.files[i].lines = await highlightedLines(s.files[i].lines, path: s.files[i].path, with: h)
-        }
-        for i in s.newFiles.indices where !Task.isCancelled {
-            s.newFiles[i].lines = await highlightedLines(s.newFiles[i].lines, path: s.newFiles[i].path, with: h)
-        }
-        return s
-    }
-    var d = d
-    if let c = d.committed { d.committed = await section(c) }
-    d.uncommitted = await section(d.uncommitted)
-    return d
-}
-
 /// One file's lines with `syntax` filled when the path's language is known; unchanged when it is not
-/// or the script fails.
+/// or the script fails. `nil` means `.shared`, first touched here so its script load runs off the caller's actor.
 public func highlightedLines(_ lines: [DiffLine], path: String, with h: SyntaxHighlighter? = nil) async -> [DiffLine] {
     guard let lang = syntaxLanguage(forPath: path) else { return lines }
     let at = lines.indices.filter { j in

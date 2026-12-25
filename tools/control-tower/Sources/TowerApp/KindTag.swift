@@ -98,6 +98,8 @@ struct StatusIconView: View {
             Image(systemName: "checkmark.circle.fill").font(.system(size: size)).foregroundStyle(.green)
         case .idle:
             Image(systemName: "circle").font(.system(size: size * 0.8)).foregroundStyle(.secondary)
+        case .noProcess:
+            Image(systemName: badge.icon.symbol).font(.system(size: size)).foregroundStyle(.red)
         }
     }
 }

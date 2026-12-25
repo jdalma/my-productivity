@@ -18,6 +18,8 @@ import { tmuxExec } from '../../src/lib/tmux-utils.js';
 if (process.env.MY_TEAM_TEST_TMUX) {
     const own = `${process.env.MY_TEAM_TEST_TMUX}-kill`;
     process.env.MY_TEAM_TEST_TMUX = own;
+    // open to the end: a server whose last session closes exits, and a session made at that moment fails
+    tmuxExec(['new-session', '-d', '-s', 'keep', 'exec cat'], { stdio: 'pipe' });
     test.after(() => {
         try { tmuxExec(['kill-server'], { stdio: 'pipe' }); } catch { /* none left */ }
         rmSync(`/tmp/tmux-${process.getuid()}/${own}`, { force: true });

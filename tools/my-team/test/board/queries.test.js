@@ -605,6 +605,27 @@ both('assignee_gone: ready, doing and changes work whose assignee has no pane or
     assert.deepEqual([...new Set(unknown.workers.map((w) => w.pane))], ['unknown']);
 });
 
+both('reviewer_gone: a task in review whose reviewer has no pane or left the roster, for pm and the whole board', async ({ store }) => {
+    const roster = [...ROSTER, { name: 'old', role: 'worker' }];
+    const as = (actor) => createBoard({ store, roster: () => roster, actor, now: () => new Date().toISOString(),
+        git: { range: async (repo, base, commit) => ({ ancestor: true, commits: [commit] }) } });
+    for (const [id, reviewer] of [['T1', 'rv'], ['T2', 'old'], ['T3', 'app'], ['T4', 'old'], ['T5', undefined]]) {
+        await as('pm').add({ id, title: id, assignee: 'core', reviewer, ...full });
+        if (id === 'T4') continue;
+        await as('core').take({ id });
+        await as('core').land(land(id, H(id[1])));
+    }
+    const pane = { pm: 'alive', core: 'alive', app: 'gone', rv: 'alive' };   // 'old' left the roster: ROSTER does not have it
+
+    const board = await status(store, ROSTER, { pane });
+    assert.deepEqual(board.reviewer_gone, [
+        { task_id: 'T2', reviewer: 'old', reviewer_pane: 'removed' }, { task_id: 'T3', reviewer: 'app', reviewer_pane: 'gone' },
+    ], 'T1 has a live reviewer, T4 is not in review yet, T5 is pm\'s to judge');
+    assert.deepEqual((await inbox(store, ROSTER, 'pm', {}, { pane })).reviewer_gone, board.reviewer_gone);
+    assert.equal('reviewer_gone' in (await inbox(store, ROSTER, 'core', {}, { pane })), false, 'pm only');
+    assert.deepEqual((await status(store, ROSTER)).reviewer_gone.map((t) => t.task_id), ['T2'], 'without tmux only the roster tells');
+});
+
 test('staleDoing: a record in the future is not stale; a doing task the log does not know counts from its last update', () => {
     const now = Date.UTC(2026, 10, 12);
     const doing = { id: 'T1', state: 'doing', assignee: 'core', updated_at: '2026-11-10T00:00:00.000Z' };

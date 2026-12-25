@@ -18,13 +18,13 @@ import { existsSync, mkdirSync, readdirSync } from 'fs';
 import { dirname, join } from 'path';
 
 import { refuseOutsider } from '../../board/compose.js';
-import { BoardError, DOC_DIRS } from '../../board/core/rules.js';
+import { BoardError, DOC_DIRS, TASK_ID } from '../../board/core/rules.js';
 import { getDocsDir } from '../../lib/state-root.js';
 import { validateTeamName } from '../../lib/team-name.js';
 
 const invalid = (message) => { throw new BoardError('invalid', message); };
 const numbered = (stem) => ({ task }, dir) => {
-    const re = new RegExp(`^${task}-${stem}(\\d+)\\.md$`);
+    const re = new RegExp(`^${task.replaceAll('.', '\\.')}-${stem}(\\d+)\\.md$`);
     const used = existsSync(dir) ? readdirSync(dir).map((f) => Number(re.exec(f)?.[1] ?? 0)) : [];
     return `${task}-${stem}${Math.max(0, ...used) + 1}.md`;
 };
@@ -43,7 +43,7 @@ const KINDS = {
 };
 // what a part of a file name may be: the caller's text never names another folder
 const PARTS = {
-    task: [/^T\d+[a-z]*$/, 'a task id (T12)'],
+    task: [TASK_ID, `a task id (T12): ${TASK_ID}`],
     slug: [/^[^\s/\\.][^\s/\\]*$/, 'a file name part: no space or slash, no leading dot'],
 };
 

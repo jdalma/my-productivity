@@ -164,6 +164,8 @@ struct DiffTreeSidebar: View {
                         ProgressView().controlSize(.small)
                     }
                 }
+            } else if case .failed(let why) = state.loaded?.result {
+                failure(why)
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -187,10 +189,18 @@ struct DiffTreeSidebar: View {
         .task(id: FullTreeKey(mode: state.treeMode, fetched: state.fetched)) { await state.loadFullTree() }
     }
 
+    private func failure(_ why: String) -> some View {
+        ReadFailure(why: why, workspace: workspace, state: state).scaledFont(.caption1).foregroundStyle(.secondaryText)
+    }
+
     private func section(_ title: String, _ s: DiffSection, _ part: DiffPart) -> some View {
         Section {
             let nodes = changeTree(s)
-            if nodes.isEmpty { Text("변경 없음").scaledFont(.caption1).foregroundStyle(.secondaryText) }
+            if let why = s.failure {
+                failure(why)
+            } else if nodes.isEmpty {
+                Text("변경 없음").scaledFont(.caption1).foregroundStyle(.secondaryText)
+            }
             ForEach(nodes, id: \.path) { TreeNodeRow(node: $0, part: part, openByDefault: { _ in true }, tree: state.tree) }
         } header: {
             Text(title).scaledFont(.subheadline, weight: .semibold)

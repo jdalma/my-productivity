@@ -72,6 +72,14 @@ private func landing(id: String = "T9#1", repo: String? = nil, commit: String = 
     let input = try reportDetailInput(landing: landing(repo: dir, commit: head, base: base, report: "고쳤다."), ticketPath: nil, reviewReport: nil).get()
     #expect(!input.document)
     #expect(input.diff?.contains("-a\n+b") == true)
+
+    // a repository's own text converter never runs
+    try put("#!/bin/sh\n: > '\(dir)/ran'\necho same\n", dir + "/conv.sh")
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/conv.sh")
+    _ = try g(["config", "diff.shown.textconv", dir + "/conv.sh"])
+    try put("*.txt diff=shown\n", dir + "/.gitattributes")
+    #expect(try reportDetailInput(landing: landing(repo: dir, commit: head, base: base, report: "고쳤다."), ticketPath: nil, reviewReport: nil).get().diff == input.diff)
+    #expect(!FileManager.default.fileExists(atPath: dir + "/ran"), "the text converter ran")
 }
 
 @Test func aKeptFileIsShownWithoutCallingClaudeAndANewOneIsWrittenOnce() throws {

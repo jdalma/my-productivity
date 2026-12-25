@@ -434,3 +434,21 @@ test('a new start is refused when tmux cannot say whether the team runs, and its
         rmSync(base, { recursive: true, force: true });
     }
 });
+
+test('a start with no manifest is refused while a detached session of the team is up, and when tmux gives no answer', async () => {
+    const base = mkdtempSync(join(tmpdir(), 'mt-start-'));
+    const config = join(base, 'demo.json');
+    writeFileSync(config, JSON.stringify({ team_name: 'demo-team', state_root: join(base, 'demo-team'),
+        workers: [{ name: 'pm', agent_type: 'claude', cwd: tmpdir() }] }));
+    const start = (listPanes) => runStart({ config, dryRun: true }, { listPanes });
+    const out = quiet();
+    try {
+        await assert.rejects(start(async () => [{ session: 'my-team-demo-team-abc1', paneId: '%1', worker: '' }]), /already running/);
+        await assert.rejects(start(async () => { throw new Error('spawn tmux ETIMEDOUT'); }), /ETIMEDOUT/, 'no answer is not "not running"');
+        assert.equal((await start(async () => [{ session: 'my-team-other-abc1', paneId: '%1', worker: 'pm' }])).dryRun, true);
+    } finally {
+        out.restore();
+        delete process.env.MY_TEAM_STATE_ROOT;
+        rmSync(base, { recursive: true, force: true });
+    }
+});

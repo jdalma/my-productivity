@@ -29,7 +29,7 @@ appended, and existing lines are never rewritten. The format is defined in one p
 | `tmux-denied` | the tmux shim on a worker's PATH | `args` | |
 | `tool-denied` | the worker guard hook (`deny` rules) | `tool`, `rule`, `target` | |
 | `board` | a board write command (`api board-*`), after its change is applied | `action`, `kind`, `ref`, `log_seq` | `state_from`, `state_to` |
-| `trigger-refused` | `api send-message` or a board notice, when the recipient's pane in the manifest is no longer its pane (the message stays in the mailbox) | `to`, `pane`, `reason` | |
+| `trigger-refused` | `api send-message` or a board notice, when the trigger was not typed or not submitted: the recipient's pane in the manifest is no longer its pane, only a shell is left in it, or the user was writing, choosing or scrolling in it for 20 seconds (the message stays in the mailbox) | `to`, `pane`, `reason` | |
 | `fresh-wake` | `api send-message` or a board notice, when the recipient is a role-worker that is not `long_lived` and may have idled past the prompt cache (docs/fresh-wake-design.md) | `to`, `pane`, `result` (`fresh`: woken in a new conversation; `failed` or `skipped`: given the plain trigger) | `reason` |
 
 - `message` keeps `from` and `to` for existing readers. Its `worker` always equals `from`.

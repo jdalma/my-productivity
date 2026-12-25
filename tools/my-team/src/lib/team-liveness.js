@@ -6,18 +6,18 @@
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 
-import { PANE_FORMAT, parsePaneLine, tmuxCmdAsync } from './tmux-utils.js';
+import { PANE_FORMAT, parsePaneLine, tmuxExecAsync } from './tmux-utils.js';
 
 /**
- * All panes on the tmux server as {session, paneId, worker}. Empty when no
+ * All panes on the tmux server as {session, paneId, worker, command}. Empty when no
  * tmux server is running (every team is then dead). Any other failure throws:
  * an empty list would read as "nothing runs", and start would move a live
- * team's state aside.
+ * team's state aside. `timeout` (ms) is only for a caller that can do without the answer: past it, this throws too.
  */
-export async function listPanes(run = tmuxCmdAsync) {
+export async function listPanes(run = tmuxExecAsync, timeout = undefined) {
     let stdout;
     try {
-        ({ stdout } = await run(['list-panes', '-a', '-F', PANE_FORMAT]));
+        ({ stdout } = await run(['list-panes', '-a', '-F', PANE_FORMAT], { timeout }));
     } catch (err) {
         // "no current target": the server is up with no session left (a leftover client keeps it from exiting)
         if (/no server running|error connecting to|no current target/.test(err.stderr ?? '')) return [];

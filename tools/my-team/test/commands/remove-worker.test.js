@@ -14,6 +14,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { runRemoveWorker } from '../../src/commands/remove-worker.js';
+import { paneInputSinceLand } from '../../src/lib/fresh-wake.js';
 import { MAILBOX_SCHEMA_VERSION } from '../../src/lib/tmux-comm.js';
 
 function setupTeam({ teamName = 't1', workers = ['alice', 'bob', 'carol'] } = {}) {
@@ -75,7 +76,7 @@ function spyDeps(ctx) {
         deps: {
             listPanes: livePanes(ctx),
             killPane: async (id) => { killed.push(id); },
-            sendToWorker: async (_s, paneId, msg) => { notified.push([paneId, msg]); return true; },
+            sendToWorker: async (_s, paneId, msg) => { notified.push([paneId, msg]); return { sent: true }; },
         },
     };
 }
@@ -92,6 +93,8 @@ test('removes the worker from the roster, kills its pane, notifies the rest', as
         // (otherwise the removal would be silent for a team with no orchestrator).
         assert.deepEqual(notified.map(([p]) => p), ['%1', '%3']);
         assert.match(notified[0][1], /'bob' finished its assignment and has LEFT/);
+        const typed = (content) => JSON.stringify({ type: 'user', message: { content } });
+        assert.equal(paneInputSinceLand([typed('Team is live.'), typed(notified[0][1])].join('\n')), false, 'a fresh wake does not take the notice for the user typing');
     } finally { cleanup(ctx); }
 });
 

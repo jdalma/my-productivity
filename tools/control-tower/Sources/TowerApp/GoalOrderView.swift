@@ -4,11 +4,9 @@ import TowerCore
 // The task board's 순서 view (T214; design design/goal-order-view.md §2, §3): a section per goal, a column per wave,
 // a card per node. Read only: a card picks its task as a line of the panels does.
 
-/// The View menu's 상태별로 보기 ⌥⌘1 and 순서로 보기 ⌥⌘2 for the task board window in front (design §1).
 struct BoardModeControl {
     var mode: TaskBoardMode
-    /// my-team answers goal-order: an older one has neither item (design §3).
-    var supported: Bool
+    var orderSupported: Bool
     var set: (TaskBoardMode) -> Void
 }
 
@@ -28,6 +26,10 @@ struct GoalOrderList: View {
     /// this view has just appeared for it (T214 R1 S1). `scrolled` hands it back once done.
     let scrollTo: OrderScroll?
     let scrolled: () -> Void
+    /// A new value gives the list the keyboard and picks the first card the search found; a search that found none
+    /// changes nothing.
+    var keyboardRequest = 0
+    @FocusState private var focused: Bool
     @State private var width: CGFloat = 0
     @Environment(\.boardFontScale) private var scale
 
@@ -66,7 +68,15 @@ struct GoalOrderList: View {
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .focusable()
+            .focused($focused)
             .focusEffectDisabled()
+            .onChange(of: keyboardRequest) {
+                if !query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    guard let first = firstFoundCard(goals, query: query, folds: prefs.goalFolds) else { return }
+                    pick(first.task)
+                }
+                focused = true
+            }
             .onKeyPress(.upArrow) { move(.up, goals) }
             .onKeyPress(.downArrow) { move(.down, goals) }
             .onKeyPress(.leftArrow) { move(.left, goals) }

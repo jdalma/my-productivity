@@ -20,6 +20,8 @@ import TowerCore
     #expect(IdeBanner.text(.changed(path: "/w/a")).contains("바뀌었습니다"))
     #expect(!IdeBanner.text(.deleted(path: "/w/a", dirty: false)).contains("저장하지 않은 편집"))
     #expect(IdeBanner.text(.deleted(path: "/w/a", dirty: true)).contains("저장하지 않은 편집"))
+    #expect(IdeBanner.text(.changed(path: "/w/src/a.swift")).contains("a.swift"))
+    #expect(IdeBanner.text(.deleted(path: "/w/src/a.swift", dirty: false)).contains("a.swift"))
 }
 
 @Test func aRefusedSaveSaysWhyInWords() {
@@ -67,7 +69,7 @@ import TowerCore
 }
 
 @Test func everyRefusalOfAFileOperationHasItsWords() {
-    let all: [FileOpRefusal] = [.locked, .missing, .outside, .exists, .badName, .notAbsolute]
+    let all: [FileOpRefusal] = [.locked, .missing, .outside, .exists, .badName, .notAbsolute, .unsaved]
     #expect(Set(all.map(fileOpRefusalText)).count == all.count)
     #expect(fileOpRefusalText(.locked) == "파일 작업이 잠겨 있음")
 }

@@ -20,10 +20,10 @@ private func screenTail(_ captured: String, stripCR: Bool) -> [String] {
 /// Copy of `paneHasPermissionPrompt` in tools/my-team/src/lib/tmux-session.js, which stays Node.
 func paneHasPermissionPrompt(_ captured: String) -> Bool {
     let tail = screenTail(captured, stripCR: true)
-    let hasNumberedYes = tail.contains { $0.contains(#/^[❯>]?\s*1\.\s*Yes\b/#.ignoresCase()) }
-    let hasNumberedNo = tail.contains { $0.contains(#/^\s*\d+\.\s*No\b/#.ignoresCase()) }
+    let hasNumberedYes = tail.contains { $0.contains(#/^[❯›>]?\s*1\.\s*Yes\b/#.ignoresCase()) }
+    let hasNumberedNo = tail.contains { $0.contains(#/^[❯›>]?\s*\d+\.\s*No\b/#.ignoresCase()) }
     guard hasNumberedYes && hasNumberedNo else { return false }
-    let hasQuestion = tail.contains { $0.contains(#/Do you want to .+\?/#.ignoresCase()) }
+    let hasQuestion = tail.contains { $0.contains(#/(Do you want|Would you like) to .+\?/#.ignoresCase()) }
     let hasFooter = tail.contains { $0.contains(#/Esc to cancel/#.ignoresCase()) }
     return hasQuestion || hasFooter
 }

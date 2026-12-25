@@ -41,12 +41,15 @@ private func pids(marked marker: String) -> Set<String> {
     #expect(host.start(k, executable: "/bin/cat", arguments: [], onMessage: { got.append($0) }, onExit: { ended = true }) == nil)
     #expect(host.isRunning(k))
     let sent = (1...50).map { #"{"jsonrpc":"2.0","id":\#($0),"method":"x","params":{"text":"한글 \#(String(repeating: "a", count: $0 * 97))"}}"# }
-    for m in sent { #expect(host.send(k, m)) }
-    #expect(await until { got.count == sent.count })
+    var written = 0
+    for m in sent { host.send(k, m) { if $0 { written += 1 } } }
+    #expect(await until { got.count == sent.count && written == sent.count })
     #expect(got == sent)
     host.release(editor: 1)
     #expect(!host.isRunning(k))
-    #expect(!host.send(k, "{}"), "a stopped server takes nothing")
+    var taken: Bool?
+    host.send(k, "{}") { taken = $0 }
+    #expect(await until { taken == false }, "a stopped server takes nothing")
     try? await Task.sleep(for: .milliseconds(300))
     #expect(!ended, "stopping it is not its own end")
 }
@@ -87,6 +90,36 @@ private func pids(marked marker: String) -> Set<String> {
     #expect(host.start(k, executable: "/bin/cat", arguments: [], onMessage: { _ in }, onExit: {}) == nil)
     #expect(host.isRunning(k))
     host.stopAll()
+}
+
+@MainActor @Test func sendingToAServerThatNoLongerReadsFails() async {
+    let host = LanguageServerHost()
+    var closed = false
+    let k = key()
+    // stands in for a server that ended before the app heard of it; once it has heard, `send` fails without a write
+    let closeInput = #"exec 0<&-; printf 'Content-Length: 2\r\n\r\n{}'; exec sleep 30"#
+    _ = host.start(k, executable: "/bin/sh", arguments: ["-c", closeInput], onMessage: { _ in closed = true }, onExit: {})
+    #expect(await until { closed })
+    var taken: Bool?
+    host.send(k, "{}") { taken = $0 }
+    #expect(await until { taken == false })
+    host.stopAll()
+}
+
+@MainActor @Test func aServerThatDoesNotReadHoldsUpOnlyItsOwnMessages() async {
+    let host = LanguageServerHost()
+    let stuck = key(1), other = key(2)
+    var got: [String] = []
+    // must outlast the wait below: if it ends by itself, its message fails and `taken` is not nil
+    _ = host.start(stuck, executable: "/bin/sleep", arguments: ["\(testPatienceMinutes * 60)"], onMessage: { _ in }, onExit: {})
+    _ = host.start(other, executable: "/bin/cat", arguments: [], onMessage: { got.append($0) }, onExit: {})
+    var taken: Bool?
+    host.send(stuck, String(repeating: "a", count: 1_000_000)) { taken = $0 }  // more than a pipe holds
+    host.send(other, "{}") { _ in }
+    #expect(await until { got == ["{}"] })
+    #expect(taken == nil, "the stuck server's message still waits")
+    host.stopAll()
+    #expect(await until { taken == false }, "stopping the server ends the wait")
 }
 
 @MainActor @Test func aProgramThatDoesNotSpeakLSPIsStoppedAndReported() async {
@@ -148,21 +181,21 @@ func sourceKitLSPAnswersCompletionDefinitionAndDiagnosticsThroughTheHost() async
     }, onExit: {}) == nil)
     defer { host.stopAll() }
 
-    _ = host.send(k, rpc(1, "initialize", ["processId": NSNull(), "rootUri": URL(fileURLWithPath: real).absoluteString, "capabilities": [:]]))
+    host.send(k, rpc(1, "initialize", ["processId": NSNull(), "rootUri": URL(fileURLWithPath: real).absoluteString, "capabilities": [:]])) { _ in }
     #expect(await until { answers[1] != nil })
-    _ = host.send(k, rpc(nil, "initialized", [:]))
-    _ = host.send(k, rpc(nil, "textDocument/didOpen", ["textDocument": ["uri": mainURI, "languageId": "swift", "version": 1, "text": main]]))
+    host.send(k, rpc(nil, "initialized", [:])) { _ in }
+    host.send(k, rpc(nil, "textDocument/didOpen", ["textDocument": ["uri": mainURI, "languageId": "swift", "version": 1, "text": main]])) { _ in }
     #expect(await until { !diagnostics.isEmpty }, "a diagnostic for line 3")
     #expect(diagnostics.contains { (($0["range"] as? [String: Any])?["start"] as? [String: Any])?["line"] as? Int == 2 })
 
     // after "greeter." on line 2 (0-based line 1, character 14)
-    _ = host.send(k, rpc(2, "textDocument/completion", ["textDocument": ["uri": mainURI], "position": ["line": 1, "character": 14]]))
+    host.send(k, rpc(2, "textDocument/completion", ["textDocument": ["uri": mainURI], "position": ["line": 1, "character": 14]])) { _ in }
     #expect(await until { answers[2] != nil })
     let items = ((answers[2] as? [String: Any])?["items"] as? [[String: Any]]) ?? (answers[2] as? [[String: Any]]) ?? []
     #expect(items.contains { ($0["label"] as? String)?.hasPrefix("greet") == true })
 
     // Greeter on line 1 → Greeter.swift
-    _ = host.send(k, rpc(3, "textDocument/definition", ["textDocument": ["uri": mainURI], "position": ["line": 0, "character": 16]]))
+    host.send(k, rpc(3, "textDocument/definition", ["textDocument": ["uri": mainURI], "position": ["line": 0, "character": 16]])) { _ in }
     #expect(await until { answers[3] != nil })
     let target = (answers[3] as? [[String: Any]])?.first ?? (answers[3] as? [String: Any]) ?? [:]
     #expect(((target["uri"] ?? target["targetUri"]) as? String)?.hasSuffix("/Greeter.swift") == true)

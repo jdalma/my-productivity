@@ -2,7 +2,7 @@
 
 One view of every my-team worker and every Claude Code / Codex session on this Mac: who is waiting for you, for how long, and a click to jump to that tmux pane.
 
-Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a new Ghostty window runs `claude --resume <id>` or `codex resume <id>` in that session's directory); starting a team in the background (팀 실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); and writing the `아주 자세히` version of a report, ticket or decision when they press that button. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session, and never reads a my-team mailbox in a way that consumes it.
+Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a tmux session of its own runs `claude --resume <id>` or `codex resume <id>` in that session's directory, and the app's terminal shows it); starting a team in the background (팀 실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); and writing the `아주 자세히` version of a report, ticket or decision when they press that button. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session (only the tmux session of a resume that failed), and never reads a my-team mailbox in a way that consumes it.
 
 A Swift package for macOS 14+. `TowerCore` collects and judges, `TowerApp` is the menu bar app, and `tower-cli` prints the same data for scripts.
 
@@ -18,9 +18,9 @@ It installs only committed code that has the latest `origin/main` (it fetches it
 instance (`local.control-tower.test*`) skips the check. The installed commit:
 `plutil -extract ControlTowerCommit raw ~/Applications/ControlTower.app/Contents/Info.plist`.
 
-The script needs Node.js 22.12 or later and npm: it first builds the editor page (`editor-web/`, Monaco) with
-`npm ci && npm run build` into `Sources/TowerCore/Resources/editor/`, which is built, never committed. Without node it
-stops and says so. `swift build` and `swift test` do not need the editor page and run the same without
+The script needs Node.js 22.12 or later and npm: it first builds the editor page (`editor-web/`, Monaco) and the page
+that draws an Excalidraw file with `npm ci && npm run build` into `Sources/TowerCore/Resources/editor/`, which is
+built, never committed. Without node it stops and says so. `swift build` and `swift test` do not need the editor page and run the same without
 `Resources/editor/`. To build only the page: `(cd editor-web && npm ci && npm run build)`.
 
 - Opening the app opens the board window. Opening it again while it runs brings the board forward; there is still one menu bar icon.
@@ -45,7 +45,7 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   rest) and 새는 곳 (cache written again after a pause longer than the cache was kept, 5 minutes or an hour, and
   sessions compacted 3 times or more). A sentence is only shown when its sample is large enough, and names what it
   compares with. 사용량 and each model line of 어디에 also show an estimated cost in USD at the API prices in
-  `UsageCost.swift` (copied from Anthropic's pricing page on 2026-12-20), which is not what a subscription bills. A
+  `UsageCost.swift` (copied from Anthropic's pricing page on 2026-12-24), which is not what a subscription bills. A
   model without a price there shows 단가 없음: Claude Haiku 5.5 is one, as its price depends on each request's prompt
   length and the app keeps hourly sums. Fast mode, US-only inference and batch discounts are not counted, and a day
   stored before the app kept the 1-hour cache share prices every cache write at the 5-minute rate. Click a sentence to scroll to its group; double-click a project to search the sidebar for it, a
@@ -83,7 +83,9 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   count and `멈춤 N 숨김`, all of the workers the line lists by the state each shows. VoiceOver adds the task
   board's panel counts or why its read failed.
   Teams start folded: a click on the line opens its workers and is kept; a search opens every team; a worker picked
-  from elsewhere opens its team. With the list focused, ← folds the selected worker's team and → unfolds it; with
+  from elsewhere opens its team. A search changes the two lists only: the screen shown stays. Return in the search
+  field opens the first result and types into its terminal; ↓ goes to the list, on that result.
+  With the list focused, ← folds the selected worker's team and → unfolds it; with
   no folded team under the selection, → unfolds the first folded team down the list.
   The button opens the team's task board window and does not fold the team; its tooltip is the decisions waiting
   for the user (not at 0), then 시작 전, 결정 기다리는 작업 (when it has one), 진행 중, 리뷰 중 and 보류 (when it has one), or why the read failed (the
@@ -136,14 +138,15 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   A ready, doing or changes task the board lists as having its assignee gone (`assignee_gone`; my-team asks tmux) has an
   orange `담당 pane 없음` tag, `담당 팀에서 빠짐` when the assignee left the roster, on its line and beside 담당 in its detail.
   A my-team without the list shows neither.
-  A line shows the task's state icon, id, title, step (등록 → 배정 → 작업 → 리뷰 → 끝), to-do bar (`4/6` from the ticket),
-  assignee → reviewer, tags (결정, findings, `pm 차례 · …`, 수정 요청, 취소됨, 제출 직전) and how long it has stood.
+  A line shows the task's state icon, id, title, step (등록 → 배정 → 작업 → 리뷰 → 끝), to-do bar (`4/6` from the ticket,
+  read again when its file changes), assignee → reviewer, tags (결정, findings, `pm 차례 · …`, 수정 요청, 취소됨, 제출 직전) and how long it has stood.
   The last progress record is under it. A narrow list puts the step, to-do, people and tags on the second line.
   Click a panel's head to fold or unfold it, or Option-click to fold or unfold every panel. A folded head keeps its
   counts and gathers its lines' warnings. Folds are kept per team across launches. A search shows what it finds in
-  folded panels. Picking a task from elsewhere opens its panel. A new decision opens a folded 사용자 결정 once.
-  The toolbar's pink `결정 N` goes to the decisions. 끝남 shows its last 5 until 모두 보기. 지난 결정 opens under the
-  waiting ones. ↑ and ↓ move through the lines across panels, passing a folded panel's.
+  folded panels; Return and ↓ in the search field pick the first one and go to the list.
+  Picking a task from elsewhere opens its panel. A new decision opens a folded 사용자 결정 once.
+  The toolbar's pink `결정 N` goes to the decisions. 끝남 starts with the last to finish, a family by its latest, and
+  shows 5 until 모두 보기. 지난 결정 opens under the waiting ones. ↑ and ↓ move through the lines across panels, passing a folded panel's.
   The layout is yours, kept per team with the folds: drag a panel by its head to move it (a line shows where it
   goes), or use View › 묶음 (⌥⌘↑ / ⌥⌘↓ move the panel whose head you last clicked, else the picked task) or the
   head's right-click menu. Panels also stand side by side in columns, as many as the list has room for (a column
@@ -160,8 +163,8 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   its lines then scroll inside it with `↓ n개 더` at the bottom, and its head says 높이 고정. Double-click the edge or
   the tag to fit the lines again. ⌘Z takes back each move; 기본 배치로 되돌리기 (View › 묶음, the head's menu, or
   ↺ 배치 되돌리기 at the top) resets order, tops and heights but keeps the folds.
-  The toolbar's first control switches the list between 상태별 (the panels) and 순서 (View › 상태별로 보기 ⌥⌘1,
-  순서로 보기 ⌥⌘2; kept per team). 순서 shows each goal of the team (`my-team api goal-order`: the `## 순서` of its
+  The toolbar's first control switches the list between 상태별 (the panels), 순서 and 문서 (View › 상태별로 보기 ⌥⌘1,
+  순서로 보기 ⌥⌘2, 문서 보기 ⌥⌘3; kept per team). 순서 shows each goal of the team (`my-team api goal-order`: the `## 순서` of its
   goal files) as a section, the goals with a task to start first and the ones all done last and folded. A goal's
   head counts its tasks: `지금 시작 가능 N`, else `진행 중 N`; the tasks stopped for the user's decision are never in
   `진행 중 N` but beside it in pink, `결정 기다리는 작업 N`, which is all the head says when no other task is going on. A goal's
@@ -173,49 +176,80 @@ stops and says so. `swift build` and `swift test` do not need the editor page an
   cannot be picked). A click picks the task as a line does; ↑ ↓ move within a wave, ← → to the next wave's card at
   the same height. A goal with a cycle shows its path and that pm has to fix the order; a line of `## 순서` that does
   not read is a warning above the waves; 목표 파일 열기 (a goal head's menu) shows the file in the detail's place. With
-  an older my-team that has no goal-order, the switch and the two menu items are not there and the board shows the
-  panels. A task in a goal's order has 목표, 선행 and 후행 lines under 관련 작업 in its detail, each a link; 목표 goes to
+  an older my-team that has no goal-order, 순서 is not offered. A task in a goal's order has 목표, 선행 and 후행 lines under 관련 작업 in its detail, each a link; 목표 goes to
   its card in the 순서 view.
   With nothing picked the list takes the whole window. A picked task or decision opens its detail beside the list, or
   in its place when the window is narrow. Esc closes it. The latest announcement is a line at the top. 팀 개요 in the
   toolbar shows every announcement, each worker's tasks and the recent activity.
-  Under the panels, 문서 lists the team's documents: the lines of `<my-team state folder>/docs/<team>/index.md`
-  (`~/.my-team/docs/<team>/index.md`), a file kept by hand as `## group` headings over
-  `- [title](path or URL): note` lines, a path being relative to that folder. It is one line until unfolded, and
-  then at most 0.45 of the list's height. The file is read again after a read of the board when it changed; the app
-  never writes it. A click or Return opens a line (↑ ↓ move): a Markdown file in the detail's place, an `http` or
-  `https` link in the browser. Any other file leaves the app as a report's path does, in the editor the settings
-  name and under the same rules: nothing that runs, installs or goes elsewhere (a script, an executable, an app, an
-  installer, an internet shortcut, a folder), and SVG, calendar, contact and profile files not in the macOS
-  default app. One exception, for the documents alone: a file named `.html` or `.htm` (a team's mock) goes to
-  the macOS default app for it (usually the browser), whatever the editor. An Excalidraw drawing (`.excalidraw`)
-  goes to the app macOS has for it whatever the editor, or, with none (most Macs), Finder shows it selected; the
-  same rules hold but for the type's own check, as macOS knows no document type for it. A file opens only when its real path (symbolic links and `..` resolved) is in the team's documents
-  folder, and a Markdown file is read only when what was opened is in it. A line that does not open (a path that
-  leaves the folder, a `file://` address or any other scheme, a refused kind of file) says 열 수 없음 and why on
-  the line in a few words, and in full in its tooltip; a line that opens says in its tooltip what opens it (the window, the browser, the editor's name or the
-  macOS default app). The line's menu copies the path or the link and shows a file in Finder, without opening
-  it. The index file's first link on a list line is the document, the line's other words its note; an image and a
-  link written inside code are not links.
-  Those lines are 고른 문서. Under them, 모든 문서 lists every document in the folder without anyone listing it:
-  the Markdown, `.html`, `.htm`, PDF and `.excalidraw` files (not Excalidraw's `.excalidraw.svg` export; its
-  `.excalidraw.md` is Markdown), however deep, but no symbolic link (none is followed), no hidden
-  file, nothing inside a bundle (a folder macOS shows as one file, such as an app) and not the index itself. A line has the title (a Markdown file's first heading, else the file's name), the
-  path from the folder and when the file last changed; the latest change is first, or 폴더별 groups the lines by
-  the folder right under the documents folder, each group foldable. A group shows 20 lines until 더 보기. 문서 걸러
-  보기 keeps the lines of both lists whose title or path holds every word typed. Each list folds by its head. A
-  line of 모든 문서 opens by the same rules, judged again at the click, with one difference: its `.html` file is
-  not opened by a click (Finder에서 보기 and 경로 복사 remain) unless a line of the index opens the same file,
-  which the line marks with 고른 문서. The folder is read when the area is unfolded and every 10 seconds while it
-  stays so with 모든 문서 unfolded, off the main thread, apart from the board's own reading; a file whose time and size did not change
-  keeps its title unread.
+  문서 lists every document the team made, in the list's place; the line 문서 under the panels goes there too. A
+  document is Markdown, HTML (`.html`, `.htm`), PDF, a picture (`.png`, `.jpg`, `.jpeg`, `.gif`, `.webp`, `.svg`),
+  plain text (`.txt`, `.csv`, `.json`, `.log`) or an Excalidraw drawing (`.excalidraw`). It comes from three places:
+  - 팀 폴더, `<my-team state folder>/docs/<team>` (`~/.my-team/docs/<team>`): every file of those kinds, however deep, but
+    no symbolic link (none is followed), no hidden file, nothing inside a bundle (a folder macOS shows as one file,
+    such as an app) and not `index.md` itself.
+  - 작업 레포: a file outside that folder that a worker's transcript shows it wrote, or that the board names (a
+    ticket, a report, what a decision points at). Temporary folders are left out.
+  - artifact: a page a worker published on claude.ai, as its transcript says. The app does not ask claude.ai.
+
+  A file that comes from more than one of them is one line. A line has the title (a Markdown file's first heading,
+  else the file's name), when the file last changed (an artifact with no such file: when it was published), and under
+  them the kind, the places, the worker who made it, the tasks (from the path, and those the board ties it to) and
+  the path. The worker is there when a transcript or the board tells.
+  고른 문서 are the lines of the team folder's `index.md`, a file kept by hand as `## group` headings over
+  `- [title](path or URL): note` lines, a path being relative to that folder. The app never writes it. Its first link
+  on a list line is the document, the line's other words its note; an image and a link written inside code are not
+  links. 모든 문서 are the others, the latest change first, or 폴더별: by the folder right under the team folder,
+  then by repository, then the artifacts.
+  접은 폴더 holds the files that would bury the documents, by folder, with how many each has: a copy of a source
+  project (a folder with `.git` or a build file such as `package.json`, or a `node_modules` or `site-packages`), and
+  five or more pictures and text files in a folder with nothing else to read in it. Nothing is left out: the line
+  opens to the folders, a folder to its files. A Markdown, HTML, PDF or drawing in a source copy that a worker made
+  stays in 모든 문서.
+  The menus keep one place or one kind, and the toolbar's search (⌘F) the lines whose title, path, note, worker or
+  task holds every word typed; a head then counts the matches of all, `3/120`, and 접은 폴더 opens to say which
+  folders match.
+  The team folder and the index are read again at most every 10 seconds, when something in the folder changed. The
+  transcripts and the board's tasks are read apart from them, every 30 seconds; the first reading of a large team
+  takes some seconds, and the list says what is still missing until then: the transcripts, the board, or the number
+  of tasks not read yet.
+  A click or Return opens a line (↑ ↓ move): a document in the viewer, in the detail's place, a web link of the
+  index in the browser. An artifact opens as the page it was made from: the file, or the copy the app kept of it.
+  When that page may not be what was published, the line and the viewer say so; when there is none, the viewer says
+  why and offers 브라우저에서 열기.
+  A line of the index may name another kind of file. It leaves the app as a report's path does, in the editor the
+  settings name and under the same rules: nothing that runs, installs or goes elsewhere (a script, an executable, an
+  app, an installer, an internet shortcut, a folder), and calendar, contact and profile files not in the macOS
+  default app. A line of the index opens only when its real path (symbolic links and `..` resolved) is in the team
+  folder, a file of a repository only while its real path is still in the folder it was found in; this is judged
+  again at the click. A line that does not open (a path that leaves the folder, a `file://` address or any other
+  scheme, a refused kind of file) says 열 수 없음 and why on the line in a few words, and in full in its tooltip; a line
+  that opens says in its tooltip what opens it (the window, the browser, the editor's name or the macOS default app).
+  The line's menu copies the path or the link and shows a file in Finder, without opening it.
+  The viewer only shows a document; nothing in it changes the file. Its head has the title, the path, 닫기,
+  Finder에서 보기 and 다른 앱으로 열기, and 브라우저에서 열기 for a document that has a web address. A PDF, a picture, a
+  drawing and an HTML page can be made larger and smaller (the buttons, or a pinch) and fitted to the window again.
+  The file is looked at every second: a changed one shows in place, and one that is gone or cannot be read says why.
+  It reads at most 1 MB of Markdown, 8 MB of text and 64 MB of the others. 다른 앱으로 열기 takes the settings' editor
+  under the rules above, but HTML goes to the macOS default app (usually the browser), and a drawing to the app macOS
+  has for it or, with none, Finder shows it selected.
+  An HTML document is shown with nothing around it, since its script runs and may be anyone's: it can call no function
+  of the app, read no other file (a style sheet or a picture beside it, too), and send nothing out, so what a page
+  loads from the web is missing; 다른 앱으로 열기 shows it whole. WebGL and WebAssembly do not run in it. A pressed web
+  link is not followed: the viewer shows its address. On a macOS where WebKit's early name lookups and connections
+  cannot be turned off, the script does not run. `DocumentIsolationTests` tries each known way out.
+  A drawing is drawn from the file by Excalidraw's own code, built into the app, without the network; a file that is
+  no drawing, or an empty one, says so.
   Task boards open as tabs of one window, titled by team, whatever the system's tab preference; opening a team
   already there selects its tab. Other windows, diff windows too, never join them. The tab bar's + opens nothing.
   With a task board or a diff window in front, ⌘1 to ⌘9 go to that window's Nth tab (이동 names them); with the board
   window in front they go to the sidebar's Nth team or single terminal.
   A decision's line shows its number (`D#6`) where a task line shows its id, then the question; its tooltip and
   VoiceOver begin with `D#6, ` and the question. A decision's detail has its brief, the answer, and its tasks; a task's detail has its decisions. A waiting decision
-  is your turn too: it is in the menu bar count and the dropdown, and a new one sends a notification that opens it.
+  is answered in its own detail, which `답하기` under it in a task's detail opens. The choice and the words stay while
+  you look at another task or close the window, until my-team has recorded the answer or the app quits. When my-team
+  does not confirm an answer, the reason shows beside 보내기 and, wherever you are by then, on the board window or in a
+  notification, and the board is read again; for a decision answered meanwhile it says yours was not recorded. A
+  waiting decision is your turn too: it is in the menu bar count and the dropdown, and a new one sends a notification that opens it.
   A task's detail reads as a document: where it is (`shop 작업판 › 진행 중 › T5`), the title, a decision that waits
   for you on a pink ground, then its properties in two columns (state and whose move it is, assignee, reviewer, the
   to-do bar, its decisions, findings, the tasks around it). Under them, the goal, the to-do list as check boxes, the
@@ -242,6 +276,17 @@ Clicking a card:
 - tmux session nobody is attached to: select the pane, then open a new Ghostty window running `tmux attach`.
 - session outside tmux: bring its terminal app forward.
 
+Double-clicking an ended session (or its ▶, or 이어서 실행) resumes it inside the app:
+
+1. The app makes a detached tmux session, `claude-<id>-<time>` or `codex-<id>-<time>`, in the session's directory, on the
+   user's tmux server.
+2. The row's screen shows that tmux session in the app's terminal at once, a question asked at startup included.
+3. When the board has the running session, the screen moves on to that session's own, unless the user went elsewhere.
+
+A resume that ends in an error is reported with what its terminal showed, and its tmux session is removed. The app
+quitting leaves a resumed session running. A session running outside tmux cannot be shown in the app: end it, then
+resume it.
+
 ## tower-cli
 
 ```bash
@@ -251,7 +296,16 @@ swift build -c release --product tower-cli
 .build/release/tower-cli --history --limit 20   # past interactive Claude Code / Codex sessions, newest first
 .build/release/tower-cli --diff <dir>    # a git workspace vs its base branch: base, merge-base, committed/uncommitted file counts, untracked paths, `added`/`removed` lines of both together (a worker line's `+N −M`)
 .build/release/tower-cli --usage week    # Claude Code token usage of today, week or month, from the transcripts
+.build/release/tower-cli --outputs <team>    # the documents a my-team team made outside its documents folder, and the artifacts it published
 ```
+
+`--outputs` reads the Claude Code transcripts of the team's workers and the files its task board points to. What it
+found is kept under `~/Library/Application Support/ControlTower/outputs/v1/<state root>/<team>/`, with a copy of
+each artifact's page, so the list stays after Claude Code deletes its transcripts. `<state root>` is the folder of the
+teams' state, each `/` written as `%2F`. The team's folder goes once its state and its documents folder are both gone.
+A document that was there before is listed when a worker wrote it anew or changed it with a shell command, which look
+the same afterwards, and not when it was only changed with the `Edit` tool. `matches` is false for a page that may differ from the published one. Not listed: what
+Codex workers made, and a document a shell command made without naming its path (a script's own output, a copied folder).
 
 The app also notes what the user did, one line each, in
 `~/Library/Application Support/ControlTower/actions/v1.log`: `<UTC time>\t<screen>\t<action>`, each name from a fixed
@@ -302,7 +356,7 @@ Prints `my turn N` while N > 0. Prints nothing and exits 0 when N is 0 or `.buil
 | `sysctl` / libproc | processes, Codex processes and their open rollout files |
 | `tmux list-panes` / `list-clients` / `capture-pane` | worker liveness, pane titles, attached sessions, permission prompts |
 | transcript tails (last 200 KB) | last user / assistant message |
-| a session's worktree (its `cwd`'s git repository): `git ls-files`, the files the user opens in the board's editor, FSEvents on the folder | the editor and its folder tree. Files open locked; the app writes only a file the user unlocked, when they save it, and only over the bytes the edit started from. When the disk changed under an edit that is not saved, nothing is written or merged by itself: a banner asks (비교, 디스크로 다시 읽기, 덮어쓰기, 내 편집 유지), and only 덮어쓰기 writes. It never creates a file, nor writes one that was deleted |
+| a session's worktree (its `cwd`'s git repository): `git ls-files`, the files the user opens in the board's editor, FSEvents on the folder | the editor and its folder tree. Files open locked; the app writes only a file the user unlocked, when they save it, and only over the bytes the edit started from. When the disk changed under an edit that is not saved, nothing is written or merged by itself: a banner asks (비교, 디스크로 다시 읽기, 덮어쓰기, 내 편집 유지), and only 덮어쓰기 writes. It never creates a file, nor writes one that was deleted: such a file's text stays in its tab, and its banner copies it (내용 복사) |
 | `~/.claude/projects/*/<id>.jsonl` (`CLAUDE_CONFIG_DIR`), `~/.codex/sessions/**/rollout-*.jsonl` and `session_index.jsonl` (`CODEX_HOME`), first and last 256 KB each | session history: title, workspace, branch, last prompt; only `entrypoint: cli` Claude sessions and Codex TUI / CLI / Desktop sessions |
 
 `MY_TEAM_STATE_ROOT_BASE` overrides `~/.my-team/sessions`, as it does for my-team. Requires `tmux`.
@@ -321,11 +375,13 @@ building it with `scripts/bundle-app.sh` needs node for the editor page (Menu ba
 ```bash
 swift test
 CT_GCD_BLOCKING_TESTS=1 swift test --filter EveryGCDWorker
+(cd editor-web && npm ci && npm test)
 ```
 
 The second run is the tests that block every GCD worker for up to 20 s (`blockEveryGCDWorker`): they check that a
 timeout fires on a thread of its own (T130, T223). `swift test` skips them, since beside them any test waiting on
-work off the main actor waited those 20 s as well. CI runs both.
+work off the main actor waited those 20 s as well. The third is the editor page's file commands, run in node on
+stand-ins for Monaco: no page is built or opened. CI runs all three.
 
 `CT_DASHBOARD_SHOTS=<folder> swift test --filter Dashboard` draws the dashboard in every combination of brightness,
 width and scale, and the bar hover in every size, and writes each as a PNG in that folder to look at. A plain
@@ -335,9 +391,9 @@ width and scale, and the bar hover in every size, and writes each as a PNG in th
 
 A second Control Tower, with its own home, my-team state, tmux server, task board and settings, can be driven
 through accessibility while the installed one keeps running. It touches none of the user's apps, tmux server or
-files: outward actions (focus, resume, notifications, the login item) are lines in `$T/actions.log`
-(`TOWER_DRY_RUN`), tmux calls go to the test server's socket (`TOWER_TMUX_SOCKET`), and the task board comes from a
-fake `my-team` that answers `board-status` from a fixture.
+files: outward actions (focus, notifications, the login item) are lines in `$T/actions.log`
+(`TOWER_DRY_RUN`), tmux calls go to the test server's socket (`TOWER_TMUX_SOCKET`), a resume runs there with a fake
+`claude`, and the task board comes from a fake `my-team` that answers `board-status` from a fixture.
 
 ```bash
 # 1. build the test bundle from a copy of the commit under test, not the working tree
@@ -369,17 +425,19 @@ kill -TERM <test-instance.sh pid>             # not INT: a bash started with & f
 Fixture (`scripts/test-instance/fixture.py`): team `example-team` with a worker in each state (alpha 답 기다림,
 who asked the open decision D#2 and so has the hand; beta 작업 중, gamma 권한 요청, delta 완료, epsilon 쉬는 중 on a 220-column pane), most in a tmux window of their own;
 team `example-panes` (eta, theta, iota) with its workers as panes of one window, as my-team lays a team out; a
-loose session; an ended session and a worker of an ended team in history; git repositories in `work/alpha` and
+loose session; in history an ended session, one whose resume fails (`example: resume fails`) and a worker of an ended team; git repositories in `work/alpha` and
 `work/beta` with different committed and uncommitted changes; and a task board for `example-team` with a task in
 every group, T5's ticket, T12's decision brief and every report holding each Markdown block the app draws (`fake-my-team.py` answers it; `TestInstanceTests` checks these against the app's parsers).
 `scripts/test-instance/docs-fixture.py` writes `example-team`'s documents: an index with Markdown files, an `.html`
 file, an example.com link, a file that is not there and lines that must not open (a path and a symbolic link out of
-the folder, a `file://` address, a line without a link, a script with execute permission, a folder, an `.svg` file). `CT_TEST_DOCS=none` starts without an index file,
+the folder, a `file://` address, a line without a link, a script with execute permission, a folder). `CT_TEST_DOCS=none` starts without an index file,
 `CT_TEST_DOCS=empty` with one that lists nothing (`DocumentsTests` reads all three as the app does).
-The folder also holds what the index does not list, for 모든 문서: 43 documents (30 reports, reviews, tickets, an
-`.html` file nobody listed, a `.pdf`) beside files that are no document (a `.txt`, a `.png`, a hidden file); with
-`CT_TEST_DOCS=none` or `empty` it holds no document (`DocumentFolderTests`). Typing does not reach the test app, so
-`TOWER_DOCS_FILTER=<words>` in the environment starts the app with 문서 걸러 보기 filled.
+The folder also holds what the index does not list, for 모든 문서: 50 documents (30 reports, reviews, tickets, one or
+more of every kind the viewer shows, a broken picture) beside a hidden file, which is no document, and for 접은 폴더
+a copy of a source project (2 documents) and a folder of 6 pictures; with `CT_TEST_DOCS=none` or `empty` it holds no
+document (`DocumentFolderTests`). alpha's transcript publishes three artifacts: a page as it was published, one changed
+since, and one whose file is gone. The test folder is a temporary one, so nothing shows as 작업 레포. Typing does not
+reach the test app, so `TOWER_DOCS_FILTER=<words>` in the environment starts the app with the document search filled.
 
 Usage (`scripts/test-instance/usage_fixture.py`): transcripts with token usage for the dashboard, every name and
 number invented. `CT_TEST_USAGE=normal` (the default: 35 days in seven projects, the last 7 days above the weeks

@@ -12,6 +12,9 @@ import TowerCore
     private final class Server {
         let process: Process
         let input: FileHandle
+        /// Every use of `input` once the server runs: a write waits here, off the main thread, while the server does not
+        /// read, and `input` closes only after the writes before it.
+        let writes = DispatchQueue(label: "local.control-tower.lsp-writes")
         var reader = LSPFrameReader()
         let launch: Launch
 
@@ -60,6 +63,8 @@ import TowerCore
         process.currentDirectoryURL = URL(fileURLWithPath: key.root)
         process.environment = languageServerEnvironment()
         let stdin = Pipe(), stdout = Pipe()
+        // a write to a server that has ended fails; without this its SIGPIPE ends the app
+        _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
@@ -87,15 +92,14 @@ import TowerCore
         return nil
     }
 
-    /// Writes one message to the server of `key`; false when it does not run.
-    func send(_ key: LanguageServerKey, _ message: String) -> Bool {
-        guard let server = servers[key] else { return false }
+    /// Writes one message to the server of `key`, after the ones sent before it. `done` gets false when the server does
+    /// not run or takes no more.
+    func send(_ key: LanguageServerKey, _ message: String, done: @escaping @MainActor (Bool) -> Void) {
+        guard let server = servers[key] else { return done(false) }
         Self.log.debug("to \(key.server, privacy: .public): \(Self.summary(message), privacy: .public)")
-        do {
-            try server.input.write(contentsOf: LSPFrameReader.frame(Data(message.utf8)))
-            return true
-        } catch {
-            return false
+        server.writes.async { [input = server.input] in
+            let written = (try? input.write(contentsOf: LSPFrameReader.frame(Data(message.utf8)))) != nil
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(written) } }
         }
     }
 
@@ -127,8 +131,8 @@ import TowerCore
     private func stop(_ key: LanguageServerKey) {
         // taken out first: its end is then not reported as a server ending by itself
         guard let server = servers.removeValue(forKey: key) else { return }
-        try? server.input.close()
-        server.process.terminate()
+        server.writes.async { [input = server.input] in try? input.close() }
+        server.process.terminate()  // also ends a write that waits
     }
 
     private func received(_ data: Data, from key: LanguageServerKey, process: ObjectIdentifier) {

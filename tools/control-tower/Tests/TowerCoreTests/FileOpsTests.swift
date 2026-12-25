@@ -178,6 +178,39 @@ private struct Tree {
     }
 }
 
+@Test func aFileRenamedOntoAnOpenOneGoneFromTheDiskTakesItsPlace() async {
+    let t = Tree(); defer { t.remove() }
+    let files = EditorFiles(roots: [t.root], writer: t.writer())
+    await files.setFileOpsLocked(false)
+    let a = t.root + "/a.txt", b = t.root + "/b.txt"
+    for (path, text) in [(a, "a\n"), (b, "b\n")] {
+        t.put(text, path)
+        _ = await files.open(path, line: nil)
+    }
+    _ = await files.setReadOnly(b, false)
+    try! FileManager.default.removeItem(atPath: b)
+    #expect(await files.rename(a, to: "b.txt") == .done(path: b))
+    #expect(await files.handle(.writeFile(path: b, text: "x\n", baseHash: sha256(Data("a\n".utf8)))) == .refused(.readOnly),
+            "the renamed file was locked; the lock taken off the deleted one is not its own")
+}
+
+@Test func aFolderRenamedOntoOneGoneFromTheDiskTakesItsOpenFilesAlong() async {
+    let t = Tree(); defer { t.remove() }
+    let files = EditorFiles(roots: [t.root], writer: t.writer())
+    await files.setFileOpsLocked(false)
+    #expect(await files.createFolder(t.root + "/lib") == .done(path: t.root + "/lib"))
+    for path in ["/src/x.txt", "/lib/x.txt"] {
+        t.put(path, t.root + path)
+        _ = await files.open(t.root + path, line: nil)
+    }
+    _ = await files.setReadOnly(t.root + "/src/x.txt", false)
+    try! FileManager.default.removeItem(atPath: t.root + "/lib")
+    #expect(await files.rename(t.root + "/src", to: "lib") == .done(path: t.root + "/lib"))
+    guard case .written = await files.handle(.writeFile(path: t.root + "/lib/x.txt", text: "x\n", baseHash: sha256(Data("/src/x.txt".utf8)))) else {
+        return #expect(Bool(false), "not written")
+    }
+}
+
 /// T96: `FileManager.trashItem` goes to the user's trash whatever HOME says, so a test instance moves the file beside
 /// its log and writes a line there.
 @Test func underADryRunATrashedFileStaysBesideTheLog() async throws {

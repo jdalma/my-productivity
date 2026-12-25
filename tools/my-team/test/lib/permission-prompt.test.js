@@ -83,6 +83,14 @@ test('detects a live Write/overwrite permission modal', () => {
     assert.equal(paneHasPermissionPrompt(WRITE_MODAL), true);
 });
 
+test('detects the modal with the cursor on any answer, and Codex\'s, which marks the answer with ›', () => {
+    const onNo = READ_MODAL.replace('❯ 1. Yes', '  1. Yes').replace('  3. No', '❯ 3. No');
+    assert.notEqual(onNo, READ_MODAL);
+    assert.equal(paneHasPermissionPrompt(onNo), true);
+    assert.equal(paneHasPermissionPrompt(READ_MODAL.replace('❯', '›')), true);
+    assert.equal(paneHasPermissionPrompt('Would you like to run the following command?\n› 1. Yes, proceed (y)\n  2. No, and tell Codex what to do differently (esc)\n'), true);
+});
+
 test('does not flag a normal idle input line starting with ❯', () => {
     assert.equal(paneHasPermissionPrompt(IDLE_INPUT), false);
 });

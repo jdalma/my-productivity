@@ -91,7 +91,7 @@ public enum DocumentBlockReason: Hashable, Sendable {
 
 public enum DocumentTarget: Hashable, Sendable {
     case web(URL)
-    /// A file in the team's documents folder, by its path with symbolic links and `..` resolved.
+    /// A file, by its path with symbolic links and `..` resolved: of the index, only one in the team's documents folder.
     case file(String)
     /// A path in the folder with no file there.
     case missing(String)
@@ -121,10 +121,7 @@ public func documentTarget(_ link: String?, folder: String) -> DocumentTarget {
     let root = realPath(folder) ?? URL(fileURLWithPath: folder).standardizedFileURL.path
     func joined(_ p: String) -> String { p.hasPrefix("/") ? p : folder + "/" + p }
     if let scheme = link.prefixMatch(of: #/([A-Za-z][A-Za-z0-9+.\-]*):/#)?.1.lowercased() {
-        if ["http", "https"].contains(scheme) {
-            guard let url = URL(string: link), url.host() != nil else { return .blocked(.scheme) }
-            return .web(url)
-        }
+        if ["http", "https"].contains(scheme) { return documentTarget(web: link) }
         let isNameOfAFile = realPath(joined(link)) != nil
         guard isNameOfAFile else { return .blocked(.scheme) }
     }
@@ -138,66 +135,52 @@ public func documentTarget(_ link: String?, folder: String) -> DocumentTarget {
     return isInside(lexical, root) ? .missing(lexical) : .blocked(.outside)
 }
 
-public struct DocumentRow: Hashable, Sendable, Identifiable {
-    public enum Origin: Hashable, Sendable {
-        case index
-        case folder(modified: Date)
-    }
+func documentTarget(web address: String) -> DocumentTarget {
+    guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased()), url.host() != nil else { return .blocked(.scheme) }
+    return .web(url)
+}
 
-    /// A line of the index: its place there, top to bottom. A file of the folder: `folderRowID`.
+public struct DocumentRow: Hashable, Sendable, Identifiable {
+    /// A line of the index: its place there, top to bottom. A document found: `foundRowID`.
     public var id: Int
     public var line: DocumentLine
     public var target: DocumentTarget
-    public var origin: Origin
+    /// nil for a line of the index that stands for no document found: a web link, a file that is not there.
+    public var facts: DocumentFacts?
 
-    public init(id: Int, line: DocumentLine, target: DocumentTarget, origin: Origin = .index) {
+    public init(id: Int, line: DocumentLine, target: DocumentTarget, facts: DocumentFacts? = nil) {
         self.id = id
         self.line = line
         self.target = target
-        self.origin = origin
+        self.facts = facts
     }
 
-    public var isFromFolder: Bool { origin != .index }
+    public var isPicked: Bool { id >= 0 }
 }
 
-/// Below zero, so it never meets a place in the index, and from the path, so the same file keeps its id (and the
-/// selection) when the folder is read again.
-// ponytail: a hash, unique in practice for the files of one folder; keep rows by path if two ever meet.
-public func folderRowID(_ relative: String) -> Int { -1 - Int(UInt(bitPattern: relative.hashValue) >> 1) }
-
-/// The folder's files as lines: the title, the path from the folder as the note, and the file itself to open.
-public func folderRows(_ docs: [FolderDocument]) -> [DocumentRow] {
-    docs.map { d in
-        DocumentRow(id: folderRowID(d.relative), line: DocumentLine(title: d.title, link: d.relative, note: d.relative),
-                    target: .file(d.path), origin: .folder(modified: d.stamp.modified))
-    }
-}
-
-/// The lines whose title, link or note holds every word of `query`, whatever the case; all of them for no word.
-public func filterDocuments(_ rows: [DocumentRow], _ query: String) -> [DocumentRow] {
-    let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
-    guard !words.isEmpty else { return rows }
-    return rows.filter { r in
-        let text = [r.line.title, r.line.link ?? "", r.line.note].joined(separator: "\n")
-        return words.allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-    }
-}
+/// Below zero, so it never meets a place in the index, and from the path or the address, so the same document keeps
+/// its id (and the selection) when the list is read again.
+// ponytail: a hash, unique in practice for the documents of one team; keep rows by path if two ever meet.
+public func foundRowID(_ key: String) -> Int { -1 - Int(UInt(bitPattern: key.hashValue) >> 1) }
 
 public struct DocumentFolderGroup: Hashable, Sendable {
-    /// The folder right under the team's documents folder; empty for the files in the documents folder itself.
+    public var place: DocumentPlace
+    /// The folder right under the team's documents folder, or the repository; empty for the files in the documents
+    /// folder itself and for artifacts.
     public var name: String
     public var rows: [DocumentRow]
 }
 
-/// The folder's lines by the folder they are in right under the documents folder, the names in order and the files
-/// outside any folder first; each group keeps the order the lines came in.
+/// The documents folder's groups first, by name, then the repositories' and the artifacts'; each keeps the order the
+/// lines came in.
 public func groupByFolder(_ rows: [DocumentRow]) -> [DocumentFolderGroup] {
-    func folder(_ r: DocumentRow) -> String {
-        let parts = (r.line.link ?? "").split(separator: "/")
-        return parts.count > 1 ? String(parts[0]) : ""
+    let groups = Dictionary(grouping: rows) { r in
+        let place = r.facts?.places.first ?? .folder
+        return DocumentFolderGroup(place: place, name: place == .artifact ? "" : folders(above: r.line.note).first ?? "", rows: [])
     }
-    return Dictionary(grouping: rows, by: folder).map { DocumentFolderGroup(name: $0.key, rows: $0.value) }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    func order(_ g: DocumentFolderGroup) -> Int { DocumentPlace.allCases.firstIndex(of: g.place)! }
+    return groups.map { DocumentFolderGroup(place: $0.place, name: $0.name, rows: $1) }
+        .sorted { order($0) != order($1) ? order($0) < order($1) : $0.name.localizedStandardCompare($1.name) == .orderedAscending }
 }
 
 public struct DocumentSection: Hashable, Sendable {
@@ -259,6 +242,8 @@ func documentsFolder(team: String, base: String) -> String? {
     return URL(fileURLWithPath: base).deletingLastPathComponent().appendingPathComponent("docs/\(team)").path
 }
 
+public func documentsFolder(team: String) -> String? { documentsFolder(team: team, base: stateRootBase()) }
+
 /// The team's index read again only when its file changed since `known` (by modification time and size); what each
 /// line opens is looked at every time, since a report can appear without the index changing.
 func readTeamDocuments(team: String, base: String, known: TeamDocuments?, stamp: (String) -> FileStamp?,
@@ -296,10 +281,15 @@ public func readTeamDocuments(team: String, known: TeamDocuments?) -> TeamDocume
     readTeamDocuments(team: team, base: stateRootBase(), known: known, stamp: fileStamp) { readDocumentFile($0, folder: $1, what: "목록") }
 }
 
+public enum DocumentRead: Hashable, Sendable {
+    case read(Data)
+    case unreadable(String)
+}
+
 /// Reads a file of the team's documents, never writing. The file is opened once and what was opened is what is
 /// judged and read: its real path must be in `folder`, so a path replaced by a link out of the folder after it was
-/// judged is not read. Only a regular file within `pageSizeLimit`, as `readPage`.
-public func readDocumentFile(_ path: String, folder: String, what: String) -> PageRead {
+/// judged is not read. Only a regular file within `limit` bytes.
+public func readDocumentData(_ path: String, folder: String, what: String, limit: Int) -> DocumentRead {
     let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
     guard fd >= 0 else {
         return .unreadable(errno == ENOENT ? "\(what) 파일이 없습니다: \(path)" : "\(what) 파일을 읽지 못했습니다: \(path)")
@@ -311,10 +301,17 @@ public func readDocumentFile(_ path: String, folder: String, what: String) -> Pa
         return .unreadable("\(what) 파일을 읽지 않았습니다: \(DocumentBlockReason.outside.reason): \(path)")
     }
     var info = stat()
-    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= pageSizeLimit,
-          let data = try? file.read(upToCount: pageSizeLimit + 1) ?? Data(), data.count <= pageSizeLimit else {
-        return .unreadable("\(what) 파일을 읽지 못함: 1MB 이하의 일반 파일이 아닙니다: \(path)")
+    guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_size <= limit,
+          let data = try? file.read(upToCount: limit + 1) ?? Data(), data.count <= limit else {
+        return .unreadable("\(what) 파일을 읽지 못함: \(limit >> 20)MB 이하의 일반 파일이 아닙니다: \(path)")
     }
-    guard let text = String(data: data, encoding: .utf8) else { return .unreadable("\(what) 파일을 읽지 못했습니다: \(path)") }
-    return .read(text)
+    return .read(data)
+}
+
+/// `readDocumentData` of a UTF-8 text within `pageSizeLimit`, as `readPage`.
+public func readDocumentFile(_ path: String, folder: String, what: String) -> PageRead {
+    switch readDocumentData(path, folder: folder, what: what, limit: pageSizeLimit) {
+    case .unreadable(let why): return .unreadable(why)
+    case .read(let data): return String(data: data, encoding: .utf8).map { .read($0) } ?? .unreadable("\(what) 파일을 읽지 못했습니다: \(path)")
+    }
 }

@@ -86,7 +86,7 @@ function okDeps(overrides = {}) {
         addWorkerPane: async () => ({ paneId: '%9' }),
         spawnWorkerInPane: async () => {},
         waitForPaneReady: async () => true,
-        sendToWorker: async () => true,
+        sendToWorker: async () => ({ sent: true }),
         killPane: async () => {},
         ...overrides,
     };
@@ -184,7 +184,7 @@ test('resolves --team given a tmux session name (with :window suffix)', async ()
     const notices = [];
     try {
         const deps = okDeps({
-            sendToWorker: async (_s, paneId, msg) => { notices.push({ paneId, msg }); return true; },
+            sendToWorker: async (_s, paneId, msg) => { notices.push({ paneId, msg }); return { sent: true }; },
         });
         await runAddWorker(validOpts({ team: 'test-session:0' }), deps);
         const m = readManifest(ctx);
@@ -453,7 +453,7 @@ test('in a role team, the join notice tells the newcomer to report in to the orc
     const notices = [];
     try {
         const deps = okDeps({
-            sendToWorker: async (_session, paneId, msg) => { notices.push({ paneId, msg }); return true; },
+            sendToWorker: async (_session, paneId, msg) => { notices.push({ paneId, msg }); return { sent: true }; },
         });
         await runAddWorker(validOpts(), deps);
         // The ONLY sendToWorker call targets the new pane (%9). Existing panes
@@ -489,14 +489,14 @@ test('T71: in a board team the join notice has the newcomer start the tasks alre
         const m = readManifest(ctx);
         m.board = { store: 'sqlite' };
         writeFileSync(join(ctx.stateRoot, 'manifest.json'), JSON.stringify(m), 'utf-8');
-        await runAddWorker(validOpts(), okDeps({ sendToWorker: async (_s, paneId, msg) => { notices.push(msg); return true; } }));
+        await runAddWorker(validOpts(), okDeps({ sendToWorker: async (_s, paneId, msg) => { notices.push(msg); return { sent: true }; } }));
         assert.match(notices[0], /board-inbox[^.]*board-take[^.]*do not wait for the user/i);
         assert.ok(notices[0].length <= 500, `sendToWorker refuses past 500 chars: ${notices[0].length}`);
     } finally { cleanup(ctx); }
     const plain = setupTeam({ workers: [{ name: 'alice', role: 'orchestrator' }] });
     const plainNotices = [];
     try {
-        await runAddWorker(validOpts(), okDeps({ sendToWorker: async (_s, _p, msg) => { plainNotices.push(msg); return true; } }));
+        await runAddWorker(validOpts(), okDeps({ sendToWorker: async (_s, _p, msg) => { plainNotices.push(msg); return { sent: true }; } }));
         assert.doesNotMatch(plainNotices[0], /board-/);
     } finally { cleanup(plain); }
 });
@@ -506,7 +506,7 @@ test('in a peer team (no roles) the newcomer is told NOT to introduce itself', a
     const notices = [];
     try {
         const deps = okDeps({
-            sendToWorker: async (_session, paneId, msg) => { notices.push({ paneId, msg }); return true; },
+            sendToWorker: async (_session, paneId, msg) => { notices.push({ paneId, msg }); return { sent: true }; },
         });
         await runAddWorker(validOpts(), deps);
         assert.equal(notices.length, 1, 'still exactly one notice — to the new pane only');

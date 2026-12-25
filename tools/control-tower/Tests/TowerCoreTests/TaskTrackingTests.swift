@@ -279,6 +279,30 @@ private func repo() throws -> (dir: String, git: ([String]) throws -> String) {
     #expect(!FileManager.default.fileExists(atPath: marker), "the repository's signing program ran")
 }
 
+@Test func aTicketIsCountedAgainOnlyWhenItsFileHasChanged() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "tower-counts-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    let file = "\(dir)/T1.md", link = "\(dir)/link.md", later = "\(dir)/T2.md"
+    func write(_ items: String..., to path: String) throws {
+        let list = items.enumerated().map { "\($0.offset + 1). \($0.element)\n" }.joined()
+        try "# T1\n\n**What:**\n\(list)".write(toFile: path, atomically: true, encoding: .utf8)
+    }
+    try write("one", to: file)
+    try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: file)
+
+    var known = changedTicketCounts([file, link, later], known: [:])
+    #expect(known.mapValues(\.items) == [file: 1, link: 1, later: 0])
+    #expect(changedTicketCounts([file, link, later], known: known) == [:], "nothing changed, nothing read")
+
+    try write("one", "two", to: file)
+    let changed = changedTicketCounts([file, link, later], known: known)
+    #expect(changed.mapValues(\.items) == [file: 2, link: 2], "a link's file is what is looked at")
+    known.merge(changed) { $1 }
+    try write("one", to: later)
+    #expect(changedTicketCounts([file, link, later], known: known).mapValues(\.items) == [later: 1], "a ticket that was not there yet")
+}
+
 /// R47b L3: only a regular file under 1 MB is read as a ticket; a folder, a pipe or a huge file is said so at once.
 @Test func onlyARegularFileOfAReasonableSizeIsReadAsATicket() throws {
     let dir = FileManager.default.temporaryDirectory.appending(path: "tower-tickets-\(UUID().uuidString)").path

@@ -386,6 +386,8 @@ struct TaskBoardView: View {
     /// The team's goal order (T214); nil before the first read.
     var goalOrder: GoalOrderRead?
     @State private var query = ""
+    /// A new value gives the list shown the keyboard.
+    @State private var keyboardRequest = 0
     /// A new value scrolls the 순서 view to the picked task's card.
     @State private var orderScrollTo: OrderScroll?
     @State private var doneOpen = false
@@ -401,8 +403,8 @@ struct TaskBoardView: View {
     @State private var allWorkers = false
     /// Too narrow for the list and the detail side by side.
     @State private var narrow = false
-    /// The to-do item count of each unfinished task's ticket, by path (T128): read off the main thread, once each.
-    @State private var ticketItems: [String: Int] = [:]
+    /// The to-do item count of each unfinished task's ticket, by path (T128).
+    @State private var ticketItems: [String: TicketCount] = [:]
     /// The list's width beside the detail, app-wide; 0 until the divider is first dragged (T89).
     @AppStorage("taskBoardListWidth") private var storedListWidth = 0.0
     /// Each team's folded panels, kept across launches (v4 §7.7).
@@ -415,12 +417,10 @@ struct TaskBoardView: View {
     @State private var moveRequest = 0
     /// How many columns of panels the list has room for, as the list measures it (T154).
     @State private var columnRoom = 1
-    @State private var documents: TeamDocuments?
+    @State private var documents = DocumentListModel()
     @State private var shownPage: DocumentPage?
-    @State private var documentFileOpens: [Int: DocumentFileOpen] = [:]
     @State private var documentNotice: String?
     @AppStorage(fileEditorKey) private var storedEditor = ""
-    @State private var listHeight: CGFloat = 0
     @Environment(\.undoManager) private var undoManager
     @Environment(\.boardFontScale) private var scale
 
@@ -439,8 +439,7 @@ struct TaskBoardView: View {
         TaskBoardMode.shown(stored: prefs.wrappedValue.view, supported: goalOrder != .unsupported)
     }
 
-    /// The 상태별 | 순서 control shows once my-team is known to answer goal-order.
-    private var modeSupported: Bool { if case .unsupported = goalOrder { false } else { goalOrder != nil } }
+    private var orderSupported: Bool { if case .unsupported = goalOrder { false } else { goalOrder != nil } }
 
     /// Choosing a view closes the team overview, as the overview toggle clears the pick (design §1).
     private func setMode(_ m: TaskBoardMode) {
@@ -449,7 +448,7 @@ struct TaskBoardView: View {
     }
 
     private var modeControl: BoardModeControl {
-        BoardModeControl(mode: mode, supported: modeSupported, set: setMode)
+        BoardModeControl(mode: mode, orderSupported: orderSupported, set: setMode)
     }
 
     private var goals: [GoalOrder] { if case .ok(let g)? = goalOrder { g } else { [] } }
@@ -461,7 +460,7 @@ struct TaskBoardView: View {
         }
         .navigationSubtitle(taskBoardSubtitle(state))
         .focusedSceneValue(\.windowNavigation, shownNavigation)
-        .focusedSceneValue(\.panelArrange, mode == .order ? nil : arrangement)
+        .focusedSceneValue(\.panelArrange, mode == .panels ? arrangement : nil)
         .focusedSceneValue(\.boardMode, modeControl)
         .toolbar {
             if narrow && detailOpen {
@@ -471,15 +470,15 @@ struct TaskBoardView: View {
             }
             ToolbarItemGroup {
                 // design §1: first in the toolbar, icons only; not while the detail takes the list's place
-                if modeSupported && !(narrow && detailOpen) {
+                if !(narrow && detailOpen) {
                     Picker("보기", selection: Binding { mode } set: { setMode($0) }) {
-                        ForEach(TaskBoardMode.allCases, id: \.self) { m in
+                        ForEach(TaskBoardMode.offered(orderSupported: orderSupported), id: \.self) { m in
                             Image(systemName: m.symbol).accessibilityLabel(m.menuTitle).tag(m)
                         }
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .help(mode == .panels ? "순서로 보기 (\(Shortcut.order.label))" : "상태별로 보기 (\(Shortcut.panels.label))")
+                    .help(TaskBoardMode.offered(orderSupported: orderSupported).map { "\($0.menuTitle) (\(Shortcut.mode($0).label))" }.joined(separator: "\n"))
                 }
                 if open > 0 {
                     Button { showDecisions() } label: {
@@ -500,9 +499,18 @@ struct TaskBoardView: View {
                 Button("다시 읽기", systemImage: "arrow.clockwise", action: reload).help("다시 읽기 (⌘R)")
             }
             ToolbarItem {
-                SearchField(text: $query, prompt: "작업 검색", focusRequest: searchFocus)
+                SearchField(text: mode == .documents ? $documents.query.words : $query, prompt: mode == .documents ? "문서 검색" : "작업 검색",
+                            focusRequest: searchFocus, onReturn: {
+                    guard mode != .documents, !query.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+                    keyboardRequest += 1
+                    return true
+                }, onDown: {
+                    guard mode != .documents else { return false }
+                    keyboardRequest += 1
+                    return true
+                })
                     .frame(width: 200)
-                    .help("id, 제목, 담당, 리뷰어, 지적에서 찾기 (⌘F)")
+                    .help(mode == .documents ? "제목, 경로, 워커, 작업 번호에서 찾기 (⌘F)" : "id, 제목, 담당, 리뷰어, 지적에서 찾기 (⌘F)")
             }
         }
         // initial: the decisions open when the window opens are not new, the next one is (R9 S1)
@@ -521,14 +529,6 @@ struct TaskBoardView: View {
             shownPage = nil
             let p = unfoldingForPick(prefs.wrappedValue, pick: id, in: s, searching: !query.trimmingCharacters(in: .whitespaces).isEmpty)
             if p != prefs.wrappedValue { prefs.wrappedValue = p }
-        }
-        .task(id: [state?.lastOK.map { "\($0.timeIntervalSinceReferenceDate)" }, storedEditor]) {
-            guard state?.lastOK != nil else { return }
-            let (team, known, stored) = (team, documents, storedEditor)
-            (documents, documentFileOpens) = await Task.detached {
-                let d = readTeamDocuments(team: team, known: known)
-                return (d, fileOpensByRow(d, stored: stored))
-            }.value
         }
     }
 
@@ -591,9 +591,10 @@ struct TaskBoardView: View {
 
     @ViewBuilder
     private func content(now: Date) -> some View {
-        if let state, let status = state.status {
+        let status = state?.status
+        if status != nil || mode == .documents {
             VStack(spacing: 0) {
-                if let note = state.problem(now: now) {
+                if let note = state?.problem(now: now) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(TaskColor.orange)
                         Text(note).lineLimit(1).truncationMode(.tail).help(note)
@@ -605,9 +606,9 @@ struct TaskBoardView: View {
                 }
                 GeometryReader { geo in
                     let limits = SplitLimits(scale: scale)
-                    let line = selectedTask.flatMap { id in taskPanels(status).values.joined().first { $0.task.id == id } }
-                    let decision = selectedTask.flatMap { id in boardDecisions(status).first { $0.id == id } }
-                    let detailShown = line != nil || decision != nil || overviewShown || shownPage != nil
+                    let line = selectedTask.flatMap { id in status.flatMap { taskPanels($0).values.joined().first { $0.task.id == id } } }
+                    let decision = selectedTask.flatMap { id in status.flatMap { boardDecisions($0).first { $0.id == id } } }
+                    let detailShown = line != nil || decision != nil || overviewShown && status != nil || shownPage != nil
                     // v4 §7.4: wide, the detail beside the list, and with nothing picked the list takes the window; the
                     // list stays the same view either way, so a pick keeps its keyboard and its scroll (R9 M1).
                     // Narrow, the detail takes the list's place.
@@ -616,7 +617,7 @@ struct TaskBoardView: View {
                                        stored: storedListWidth > 0 ? storedListWidth : nil,
                                        save: { storedListWidth = $0 },
                                        navigation: shownNavigation,
-                                       arrangement: mode == .order ? nil : arrangement,
+                                       arrangement: mode == .panels ? arrangement : nil,
                                        boardMode: modeControl,
                                        detailShown: detailShown,
                                        list: list(status, now: now).scaledFont(.body).environment(\.boardFontScale, scale),
@@ -632,15 +633,10 @@ struct TaskBoardView: View {
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { narrow = $0 < SplitLimits(scale: scale).beside }
             }
-            .task(id: ticketsToCount(status)) {
-                let paths = ticketsToCount(status).filter { ticketItems[$0] == nil }
-                guard !paths.isEmpty else { return }
-                let counts = await Task.detached {
-                    paths.map { p -> (String, Int) in
-                        if case .read(let o, _) = readTicket(p) { (p, o.items.count) } else { (p, 0) }
-                    }
-                }.value
-                for (p, n) in counts { ticketItems[p] = n }
+            .task(id: [now, status.map(ticketsToCount)] as [AnyHashable]) {
+                let paths = status.map(ticketsToCount) ?? [], known = ticketItems
+                let changed = await Task.detached { changedTicketCounts(paths, known: known) }.value
+                if !changed.isEmpty { ticketItems.merge(changed) { $1 } }
             }
         } else if let failure = state?.shownFailure {
             failed(failure)
@@ -649,36 +645,66 @@ struct TaskBoardView: View {
         }
     }
 
-    private func list(_ s: TaskBoardStatus, now: Date) -> some View {
+    @ViewBuilder
+    private func list(_ status: TaskBoardStatus?, now: Date) -> some View {
+        if mode == .documents {
+            DocumentList(model: documents, team: team, board: status, storedEditor: storedEditor, notice: documentNotice, shown: shownPage) { row in
+                guard let folder = documentsFolder(team: team) else { return }
+                documentNotice = openDocument(row, folder: folder, stored: storedEditor,
+                                              failed: { why in Task { @MainActor in documentNotice = why } }) { page in
+                    pick(nil)
+                    overviewShown = false
+                    shownPage = page
+                }
+            }
+        } else if let status {
+            tasks(status, now: now)
+        }
+    }
+
+    private func tasks(_ s: TaskBoardStatus, now: Date) -> some View {
         VStack(spacing: 0) {
             if mode == .order {
                 GoalOrderList(read: goalOrder, query: query, selected: selectedTask, pick: pick, prefs: prefs,
                               openGoalFile: openGoalFile, reload: reload,
-                              scrollTo: orderScrollTo, scrolled: { orderScrollTo = nil })
+                              scrollTo: orderScrollTo, scrolled: { orderScrollTo = nil }, keyboardRequest: keyboardRequest)
             } else {
                 TaskPanelList(team: team, status: s, query: query, now: now, selected: selectedTask, pick: pick,
                               prefs: prefs, doneOpen: $doneOpen, pastOpen: $pastOpen, headTarget: $headTarget, arrange: arrange,
                               moveRequest: moveRequest,
-                              todoTotals: ticketItems,
-                              workerRow: workerRow, select: select, decisionsRequest: decisionsRequest, columnRoom: $columnRoom)
+                              todoTotals: ticketItems.mapValues(\.items),
+                              workerRow: workerRow, select: select, decisionsRequest: decisionsRequest, keyboardRequest: keyboardRequest, columnRoom: $columnRoom)
             }
             Divider()
-            DocumentsArea(documents: documents, fileOpens: documentFileOpens, storedEditor: storedEditor, notice: documentNotice,
-                          shownPagePath: shownPage?.path, maxHeight: listHeight * DocumentsArea.listShare) { row in
-                guard let folder = documents?.folder else { return }
-                documentNotice = openDocument(row, folder: folder, index: documents?.rows ?? [], stored: storedEditor,
-                                              failed: { why in Task { @MainActor in documentNotice = why } }) { path in
-                    pick(nil)
-                    overviewShown = false
-                    shownPage = DocumentPage(title: row.line.title, path: path, folder: folder)
+            Button { setMode(.documents) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: TaskBoardMode.documents.symbol).foregroundStyle(.secondaryText)
+                    Text("문서").fontWeight(.bold)
+                    Spacer(minLength: 8)
+                    Image(systemName: "chevron.right").scaledFont(.caption1, weight: .semibold).foregroundStyle(.secondaryText)
                 }
+                .scaledFont(.headline).padding(.horizontal, 16).padding(.vertical, 6).contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help("팀이 만든 문서와 artifact 보기 (\(Shortcut.documents.label))")
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
     }
 
     /// The detail with the board's ids titled in its texts, a press on one opening its task or decision (T69).
-    private func detail(_ s: TaskBoardStatus, line: TaskLine?, decision: BoardDecision?, now: Date) -> some View {
+    @ViewBuilder
+    private func detail(_ status: TaskBoardStatus?, line: TaskLine?, decision: BoardDecision?, now: Date) -> some View {
+        if let status {
+            boardDetail(status, line: line, decision: decision, now: now)
+        } else if let page = shownPage {
+            viewer(page)
+        }
+    }
+
+    private func viewer(_ page: DocumentPage) -> some View {
+        DocumentViewer(page: page, storedEditor: storedEditor) { shownPage = nil }.id(page.id)
+    }
+
+    private func boardDetail(_ s: TaskBoardStatus, line: TaskLine?, decision: BoardDecision?, now: Date) -> some View {
         detailContent(s, line: line, decision: decision, now: now)
             .environment(\.boardIds, BoardIds(status: s, team: team, findings: family?.family?.findings ?? [],
                                               verdicts: family?.family?.verdicts ?? [],
@@ -693,11 +719,9 @@ struct TaskBoardView: View {
     @ViewBuilder
     private func detailContent(_ s: TaskBoardStatus, line: TaskLine?, decision: BoardDecision?, now: Date) -> some View {
         if let page = shownPage {
-            DocumentPageView(title: page.title, path: page.path, folder: page.folder) { shownPage = nil }
+            viewer(page)
         } else if let decision {
-            // its own view for each decision: a choice and words made for one never go with another's answer (R161 S2)
             DecisionDetailView(decision: decision, tasks: s.tasks, team: team, now: now, pick: pick)
-                .id(decision.id)
         } else if let line {
             let shownFamily = family?.ref == TaskRef(team: team, task: line.task.id) ? family : nil
             // the board window has an editor for a worker in a tmux pane: links open there, else they stay text (D#17)
@@ -743,7 +767,7 @@ struct TaskBoardView: View {
         pick(nil)
         overviewShown = false
         shownPage = DocumentPage(title: [g.id, g.title].compactMap { $0 }.joined(separator: " "), path: g.path,
-                                 folder: documents?.folder ?? (g.path as NSString).deletingLastPathComponent)
+                                 allowedFolder: documentsFolder(team: team) ?? (g.path as NSString).deletingLastPathComponent)
     }
 
     /// The tickets whose to-do count the lines show: every unfinished task's (v4 §7.2).

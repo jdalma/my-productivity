@@ -14,6 +14,7 @@ import { join } from 'path';
 import { fileURLToPath } from 'url';
 
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
+import { fakeCli, waitForFakeCli } from '../lib/fake-cli.js';
 
 const MY_TEAM = fileURLToPath(new URL('../../bin/my-team', import.meta.url));
 
@@ -29,12 +30,6 @@ if (process.env.MY_TEAM_TEST_TMUX) {
 }
 const hasSqlite = await import('node:sqlite').then(() => true, () => false);
 const TEAM = 'flow-team';
-/**
- * A worker pane stand-in: it records each line typed into it and erases the echoed line, as a CLI clears its
- * input line on submit, so the trigger counts as submitted at the first Enter. (Clearing the whole screen
- * would push the line into tmux's history, where the submit check still finds it.)
- */
-const sink = (log) => `while IFS= read -r l; do printf '%s\\n' "$l" >> '${log}'; printf '\\033[1A\\033[2K'; done`;
 
 function scratchRepo(t) {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'mt-flow-repo-')));
@@ -50,11 +45,12 @@ function scratchTeam(t, repoDir) {
     t.after(() => rmSync(base, { recursive: true, force: true }));
     const session = `my-team-flow-${process.pid}`;
     const typedLog = join(base, 'typed.log');
-    tmuxExec(['new-session', '-d', '-s', session, sink(`${typedLog}.pm`)], { stdio: 'pipe' });
+    tmuxExec(['new-session', '-d', '-s', session, fakeCli(`${typedLog}.pm`)], { stdio: 'pipe' });
     t.after(() => { try { tmuxExec(['kill-session', '-t', session], { stdio: 'pipe' }); } catch { /* gone */ } });
     const first = tmuxExec(['display-message', '-p', '-t', session, '#{pane_id}'], { stdio: 'pipe' }).trim();
-    const more = ['core', 'rv'].map((w) => tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', session, sink(`${typedLog}.${w}`)], { stdio: 'pipe' }).trim());
+    const more = ['core', 'rv'].map((w) => tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', session, fakeCli(`${typedLog}.${w}`)], { stdio: 'pipe' }).trim());
     const panes = { pm: first, core: more[0], rv: more[1] };
+    waitForFakeCli(Object.values(panes));
     // as start does: a notice is typed only into a pane tagged with its worker's name (T63e1)
     for (const [name, id] of Object.entries(panes)) tmuxExec(['set-option', '-p', '-t', id, '@worker_name', name], { stdio: 'pipe' });
     const root = join(base, TEAM);

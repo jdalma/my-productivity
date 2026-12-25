@@ -34,7 +34,7 @@ import { guardLaunch } from '../lib/worker-guard.js';
 import { protocolReloadHook } from '../lib/protocol-reload.js';
 import { statusHooks } from '../lib/status-hook.js';
 import {
-    isWorkerAlive, addWorkerPane, applyTeamLayout, sendToWorker,
+    isWorkerAlive, addWorkerPane, sendToWorker,
     spawnWorkerInPane, waitForPaneReady,
 } from '../lib/tmux-session.js';
 import { tmuxExecAsync } from '../lib/tmux-utils.js';
@@ -118,7 +118,7 @@ export async function runAddWorker(opts, deps = {}) {
     // `tmux ls` shows). resolveTeamManifest scans manifests by session_name
     // when the value is not a team dir. CRITICAL: adopt the canonical team
     // name it returns — every downstream step (overlay teamName, MY_TEAM_WORKER
-    // env, greeting, and the Step 7 reload via opts.team) must key off the real
+    // env, greeting, and the reload via opts.team) must key off the real
     // team name, not the session-name input. Without this, a session-name input
     // would split a pane and then fail the commit-point reload (dir not found),
     // rolling back and killing the just-spawned pane.
@@ -289,11 +289,7 @@ async function addValidatedWorker(opts, deps, manifest, anchor, newWorker) {
         // as `start` does for its initial workers. The worker may simply be slow.
         await _waitForPaneReady(paneId, { timeoutMs: 30000 });
 
-        // ── Step 6: re-assert label + re-tile (cosmetic; ignore failures) ──
-        try { await tmuxExecAsync(['set-option', '-p', '-t', paneId, '@worker_name', opts.name]); } catch { /* ignore */ }
-        try { await applyTeamLayout(manifest.session_name); } catch { /* ignore */ }
-
-        // ── Step 7: manifest reload + append (commit point) ──
+        // ── Step 6: manifest reload + append (commit point) ──
         // Reload so we don't clobber a concurrent change and so we abort if the
         // team was shut down mid-operation (manifest gone → loadManifest throws).
         let fresh;
@@ -320,7 +316,7 @@ async function addValidatedWorker(opts, deps, manifest, anchor, newWorker) {
         throw err;
     }
 
-    // ── Step 8: join notice (the new worker reports in) ──
+    // ── Step 7: join notice (the new worker reports in) ──
     // Awareness of a new peer is ALREADY solved by `mailbox-list`'s `roster`
     // field, which every worker polls each cycle — so a greeting to every peer
     // is a duplicate channel that costs 2N messages per join (N greetings, N
@@ -358,13 +354,12 @@ async function addValidatedWorker(opts, deps, manifest, anchor, newWorker) {
         + `for the roster + peer protocol.${reportIn}${startWork}`;
     try {
         const sent = await _sendToWorker(manifest.session_name, paneId, greeting);
-        if (sent === false) {
-            // sendToWorker rejects (returns false) past its char cap or on a
-            // busy/copy-mode pane. Surface it: a silently-dropped greeting means
-            // the worker never learns its roster path — the exact failure this
-            // command exists to prevent.
+        if (!sent.sent) {
+            // Surface it: a silently-dropped greeting means the worker never
+            // learns its roster path — the exact failure this command exists
+            // to prevent.
             console.warn(
-                `[my-team] join greeting was NOT delivered to '${opts.name}' (pane ${paneId}). `
+                `[my-team] join greeting was NOT delivered to '${opts.name}' (pane ${paneId}): ${sent.refused}. `
                 + `The worker may not know its AGENTS.md path — point it to ${overlayPath} manually.`
             );
         }

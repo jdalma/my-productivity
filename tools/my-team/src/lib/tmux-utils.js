@@ -7,7 +7,7 @@
  * worker's shim (my-team).
  */
 
-import { exec, execFile, execFileSync, execSync, spawnSync } from 'child_process';
+import { execFile, execFileSync, spawnSync } from 'child_process';
 import { basename, isAbsolute, win32 as win32Path } from 'path';
 import { promisify } from 'util';
 
@@ -93,38 +93,20 @@ export async function tmuxExecAsync(args, opts) {
     });
 }
 
-function shellTmux() {
-    return [resolveTmuxBinaryPath(), ...tmuxSocketArgs()].map(quoteShellArg).join(' ');
-}
-
-export function tmuxShell(command, opts) {
-    assertTestIsolation();
-    const { stripTmux: _, ...execOpts } = opts ?? {};
-    return execSync(`${shellTmux()} ${command}`, { encoding: 'utf-8', ...execOpts, env: resolveEnv(opts) });
-}
-
-export async function tmuxShellAsync(command, opts) {
-    assertTestIsolation();
-    const { stripTmux: _, timeout, ...rest } = opts ?? {};
-    return promisify(exec)(`${shellTmux()} ${command}`, {
-        encoding: 'utf-8', env: resolveEnv(opts),
-        ...(timeout !== undefined ? { timeout } : {}), ...rest,
-    });
-}
-
-export async function tmuxCmdAsync(args, opts) {
-    if (args.some((a) => a.includes('#{'))) {
-        const escaped = args.map((a) => "'" + a.replace(/'/g, "'\\''") + "'").join(' ');
-        return tmuxShellAsync(escaped, opts);
-    }
-    return tmuxExecAsync(args, opts);
-}
-
 let realTmux;
 
 /** Not the shim a worker has first on PATH (T56): my-team's own calls (notifications, panes) are its to make. */
 function resolveTmuxBinaryPath() {
-    if (process.platform !== 'win32') return (realTmux ??= findRealTmux() ?? 'tmux');
+    if (process.platform !== 'win32') {
+        realTmux ??= findRealTmux();
+        if (realTmux) return realTmux;
+        throw new Error(
+            'tmux is not available. Install it:\n' +
+            '  macOS: brew install tmux\n' +
+            '  Ubuntu/Debian: sudo apt-get install tmux\n' +
+            '  Fedora: sudo dnf install tmux'
+        );
+    }
     try {
         const result = spawnSync('where', ['tmux'], { timeout: 5000, encoding: 'utf8' });
         if (result.status !== 0) return 'tmux';
@@ -135,10 +117,6 @@ function resolveTmuxBinaryPath() {
         // fall through
     }
     return 'tmux';
-}
-
-export function quoteShellArg(value) {
-    return `'${value.replace(/'/g, `'\"'\"'`)}'`;
 }
 
 /**
@@ -160,23 +138,27 @@ export function quoteShellArg(value) {
  * nobody will ever read.
  */
 /**
- * One pane per line for list-panes -F: pane id and @worker_name first, '|' between, the session name last. Not a
- * tab: without a UTF-8 locale tmux prints a tab as '_' (R70a R2). A pane id and a worker name hold no '|', so a
+ * One pane per line for list-panes -F: pane id, @worker_name and the pane's program, '|' between, the session name last.
+ * Not a tab: without a UTF-8 locale tmux prints a tab as '_' (R70a R2). A pane id and a worker name hold no '|', so a
  * session name with one still reads whole.
  */
-export const PANE_FORMAT = '#{pane_id}|#{@worker_name}|#{session_name}';
+export const PANE_FORMAT = '#{pane_id}|#{@worker_name}|#{pane_current_command}|#{session_name}';
 
 export function parsePaneLine(line) {
-    const a = line.indexOf('|');
-    const b = line.indexOf('|', a + 1);
-    return { session: line.slice(b + 1), paneId: line.slice(0, a), worker: line.slice(a + 1, b).trim() };
+    const [paneId, worker, command, ...session] = line.split('|');
+    return { session: session.join('|'), paneId, worker: worker.trim(), command };
 }
+
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'fish', 'ksh', 'dash', 'csh', 'tcsh']);
+
+/** Whether a pane's program is a shell. A worker's CLI is started from one, so it has then ended, been suspended or not started yet. */
+export const isShell = (command) => SHELLS.has(command);
 
 export async function resolvePaneBySessionWorker(sessionName, workerName) {
     const target = sessionName.split(':')[0];
     let stdout;
     try {
-        ({ stdout } = await tmuxCmdAsync(['list-panes', '-a', '-F', PANE_FORMAT]));
+        ({ stdout } = await tmuxExecAsync(['list-panes', '-a', '-F', PANE_FORMAT]));
     } catch (err) {
         throw new Error(`Cannot list tmux panes (is the tmux server running?): ${err.message}`);
     }

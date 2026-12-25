@@ -21,13 +21,19 @@ private func listed(_ d: FolderDocuments) -> [FolderDocument] {
     return []
 }
 
-@Test func aDocumentIsAMarkdownHTMLOrPDFFileByItsEnding() {
+@Test func aDocumentIsOfAKindByItsEnding() {
     #expect(DocumentKind(path: "/a/report.md") == .markdown)
     #expect(DocumentKind(path: "/a/REPORT.MD") == .markdown)
     #expect(DocumentKind(path: "/a/mock.html") == .html)
     #expect(DocumentKind(path: "/a/mock.HTM") == .html)
     #expect(DocumentKind(path: "/a/paper.pdf") == .pdf)
-    for name in ["shot.png", "notes.txt", "run.sh", "run.command", "out.log", "data.json", "x.svg", "x.xhtml", "x.md.txt", "md", "README"] {
+    for name in ["shot.png", "a.jpg", "a.JPEG", "a.gif", "a.webp", "x.svg", "flow.excalidraw.svg"] {
+        #expect(DocumentKind(path: "/a/\(name)") == .image, "\(name)")
+    }
+    for name in ["notes.txt", "table.csv", "data.json", "out.log", "x.md.txt"] {
+        #expect(DocumentKind(path: "/a/\(name)") == .text, "\(name)")
+    }
+    for name in ["run.sh", "run.command", "x.xhtml", "x.zip", "main.swift", "md", "README"] {
         #expect(DocumentKind(path: "/a/\(name)") == nil, "\(name)")
     }
 }
@@ -41,7 +47,7 @@ private func listed(_ d: FolderDocuments) -> [FolderDocument] {
     try write("\(folder)/reports/deep/er/b.md", "no heading here", at: 200)
     try write("\(folder)/design/mock.html", "<h1>not read</h1>", at: 400)
     try write("\(folder)/design/paper.pdf", "%PDF", at: 50)
-    for name in ["reports/shot.png", "reports/notes.txt", "tools/run.sh", "reports/out.log", "reports/.hidden.md", ".git/x.md"] {
+    for name in ["tools/run.sh", "reports/main.swift", "reports/.hidden.md", ".git/x.md"] {
         try write("\(folder)/\(name)", "# never", at: 999)
     }
     let docs = listed(listFolderDocuments(folder))
@@ -130,40 +136,18 @@ private func listed(_ d: FolderDocuments) -> [FolderDocument] {
     #expect(documentTarget(path: "\(folder)/reports/a.md", folder: folder) == .blocked(.outside))
 }
 
-@Test func aFilterFindsEveryWordInTheTitleOrThePath() {
-    let rows = folderRows([
-        FolderDocument(path: "/d/reports/T177-app-report.md", relative: "reports/T177-app-report.md", kind: .markdown,
-                       title: "T177 보고서 — Dashboard", stamp: FileStamp(modified: Date(timeIntervalSince1970: 3), size: 1)),
-        FolderDocument(path: "/d/review/T177-review.md", relative: "review/T177-review.md", kind: .markdown,
-                       title: "Review of the dashboard", stamp: FileStamp(modified: Date(timeIntervalSince1970: 2), size: 1)),
-        FolderDocument(path: "/d/design/mock.html", relative: "design/mock.html", kind: .html,
-                       title: "mock.html", stamp: FileStamp(modified: Date(timeIntervalSince1970: 1), size: 1)),
-    ])
-    func found(_ query: String) -> [String] { filterDocuments(rows, query).map { $0.line.link ?? "" } }
-    #expect(found("") == rows.map { $0.line.link ?? "" })
-    #expect(found("   ") == rows.map { $0.line.link ?? "" })
-    #expect(found("t177") == ["reports/T177-app-report.md", "review/T177-review.md"])
-    #expect(found("review") == ["review/T177-review.md"])
-    #expect(found("DASHBOARD") == ["reports/T177-app-report.md", "review/T177-review.md"])
-    #expect(found("보고서") == ["reports/T177-app-report.md"])
-    #expect(found("t177  review") == ["review/T177-review.md"])
-    #expect(found("design/") == ["design/mock.html"])
-    #expect(found("nothing here").isEmpty)
-    let fromIndex = DocumentRow(id: 0, line: DocumentLine(title: "Canvas", link: "https://example.com/a", note: "an example link"),
-                                target: .blocked(.noLink))
-    #expect(filterDocuments([fromIndex], "example.com") == [fromIndex])
-    #expect(filterDocuments([fromIndex], "LINK canvas") == [fromIndex])
-    #expect(filterDocuments([fromIndex], "report").isEmpty)
-}
-
-@Test func theFoldersLinesGroupByTheFolderRightUnderTheDocuments() {
-    let rows = folderRows(["reports/3.md", "top.md", "review/1.md", "reports/deep/2.md", "Design/x.md", "reports/1.md"].enumerated().map { i, r in
-        FolderDocument(path: "/d/\(r)", relative: r, kind: .markdown, title: r, stamp: FileStamp(modified: Date(timeIntervalSince1970: Double(-i)), size: 1))
-    })
-    let groups = groupByFolder(rows)
-    #expect(groups.map(\.name) == ["", "Design", "reports", "review"])
-    #expect(groups.map { $0.rows.map { $0.line.link ?? "" } } == [["top.md"], ["Design/x.md"], ["reports/3.md", "reports/deep/2.md", "reports/1.md"], ["review/1.md"]])
-    #expect(groupByFolder([]).isEmpty)
+@Test func aCopyOfASourceProjectIsMarkedByItsTopmostFolder() throws {
+    let (root, folder) = try scratch()
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    try write("\(folder)/package.json", "{}")
+    for name in ["analysis/cloned/.git/HEAD", "analysis/cloned/docs/a.md", "analysis/cloned/web/package.json", "analysis/cloned/web/b.md",
+                 "analysis/notes.md", "spikes/T1/Package.swift", "spikes/T1/c.md", "spikes/T2/node_modules/lib/d.md", "spikes/T2/e.md"] {
+        try write("\(folder)/\(name)")
+    }
+    let projects = Dictionary(uniqueKeysWithValues: listed(listFolderDocuments(folder)).map { ($0.relative, $0.project) })
+    #expect(projects == ["package.json": nil, "analysis/cloned/docs/a.md": "analysis/cloned", "analysis/cloned/web/package.json": "analysis/cloned",
+                         "analysis/cloned/web/b.md": "analysis/cloned", "analysis/notes.md": nil, "spikes/T1/c.md": "spikes/T1",
+                         "spikes/T2/node_modules/lib/d.md": "spikes/T2/node_modules", "spikes/T2/e.md": nil])
 }
 
 private let docsFixture = URL(fileURLWithPath: #filePath)
@@ -183,14 +167,18 @@ private func fixtureFolder(_ mode: String? = nil) throws -> (t: String, folder: 
     let (t, folder) = try fixtureFolder()
     defer { try? FileManager.default.removeItem(atPath: t) }
     let docs = listed(listFolderDocuments(folder))
-    #expect(docs.count == 43)
-    #expect(DocumentKind.allCases.map { k in docs.filter { $0.kind == k }.count } == [40, 2, 1, 0])  // the fixture has no drawing (T218)
-    #expect(groupByFolder(folderRows(docs)).map { "\($0.name) \($0.rows.count)" } == [" 1", "design 4", "reports 30", "review 3", "tickets 5"])
-    #expect(docs.prefix(3).map(\.relative) == ["reports/example-report-10.md", "reports/example-report-11.md", "reports/example-report-12.md"])
+    #expect(docs.count == 58)
+    #expect(DocumentKind.allCases.map { k in "\(k.rawValue) \(docs.filter { $0.kind == k }.count)" }
+        == ["markdown 42", "html 2", "pdf 1", "image 9", "text 3", "excalidraw 1"])
+    let found = teamDocumentList(index: [], folder: docs, outputs: TeamOutputs()) { _ in nil }.found
+    #expect(groupByFolder(found.filter { $0.facts?.fold == nil }).map { "\($0.name) \($0.rows.count)" }
+        == [" 1", "design 7", "reports 34", "review 3", "tickets 5"])
+    #expect(Set(found.compactMap { $0.facts?.fold }) == [DocumentFold(place: .folder, folder: "research/example-source", reason: .project),
+                                                         DocumentFold(place: .folder, folder: "reports/example-shots", reason: .bulk)])
+    #expect(docs.prefix(3).map(\.relative) == ["reports/example-data.json", "reports/example-output.txt", "reports/example-report-10.md"])
     #expect(docs.first { $0.relative == "tickets/example-ticket-without-a-heading.md" }?.title == "example-ticket-without-a-heading.md")
     #expect(docs.first { $0.relative == "reports/example-report-10.md" }?.title == "Example report 10")
-    for name in ["index.md", "escape.md", "reports/example-output.txt", "reports/example-shot.png", "reports/.example-hidden.md",
-                 "tools/example.command", "design/example-picture.svg"] {
+    for name in ["index.md", "escape.md", "reports/.example-hidden.md", "tools/example.command"] {
         #expect(!docs.contains { $0.relative == name }, "\(name)")
     }
     #expect(FileManager.default.fileExists(atPath: "\(folder)/reports/.example-hidden.md"))
@@ -218,7 +206,14 @@ func theRealFolderOfATeamLists() throws {
     #expect(!first.isEmpty)
     #expect(second.map(\.relative) == first.map(\.relative))
     let kinds = DocumentKind.allCases.map { k in "\(k.rawValue) \(first.filter { $0.kind == k }.count)" }.joined(separator: ", ")
-    print("T197 real folder \(folder): \(first.count) documents (\(kinds)); first read \(cold), next read \(warm) with \(reads) titles read again")
+    print("real folder \(folder): \(first.count) documents (\(kinds)); first read \(cold), next read \(warm) with \(reads) titles read again")
+    var list = TeamDocumentList()
+    let merge = clock.measure { list = teamDocumentList(index: nil, folder: first, outputs: TeamOutputs()) }
+    #expect(list.found.count == first.count)
+    var matches = 0
+    let search = clock.measure { matches = list.filtered(DocumentQuery(words: "report 1")).found.count }
+    let folds = Set(list.found.compactMap { $0.facts?.fold })
+    print("lines of their own \(list.found.filter { $0.facts?.fold == nil }.count), folded folders \(folds.count); merge \(merge), search \(search) with \(matches) matches")
 }
 
 @Test func anExcalidrawDrawingIsADocumentByItsEnding() throws {
@@ -226,12 +221,10 @@ func theRealFolderOfATeamLists() throws {
     #expect(DocumentKind(path: "/a/flow.excalidraw") == .excalidraw)
     #expect(DocumentKind(path: "/a/FLOW.Excalidraw") == .excalidraw)
     #expect(DocumentKind(path: "/a/flow.excalidraw.md") == .markdown)
-    #expect(DocumentKind(path: "/a/flow.excalidraw.svg") == nil)
     #expect(DocumentKind(path: "/a/flow.excalidrawlib") == nil)
     let (root, folder) = try scratch()
     defer { try? FileManager.default.removeItem(atPath: root) }
     try write("\(folder)/design/flow.excalidraw", #"{"type":"excalidraw","elements":[]}"#, at: 200)
-    try write("\(folder)/design/flow.excalidraw.svg", "<svg/>", at: 300)
     try write("\(folder)/notes.md", "# Notes", at: 100)
     let docs = listed(listFolderDocuments(folder))
     #expect(docs.map(\.relative) == ["design/flow.excalidraw", "notes.md"])

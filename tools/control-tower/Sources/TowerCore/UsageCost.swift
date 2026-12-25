@@ -11,13 +11,14 @@ public struct UsagePrice: Hashable, Sendable {
 
 /// Where `usagePrices` was copied from, and when it was last checked against it.
 public let usagePriceSource = "https://platform.claude.com/docs/en/about-claude/pricing"
-public let usagePriceCheckedOn = "2026-12-20"
+public let usagePriceCheckedOn = "2026-12-24"
 
 // Claude Haiku 5.5 is left out: its price depends on each request's prompt length, and the ledger keeps hourly sums.
 let usagePrices: [String: UsagePrice] = [
     "claude-fable-5-2": UsagePrice(input: 8, cacheWrite5m: 10, cacheWrite1h: 16, cacheRead: 0.20, output: 40),
     "claude-fable-5-1": UsagePrice(input: 10, cacheWrite5m: 12.5, cacheWrite1h: 20, cacheRead: 0.25, output: 50),
     "claude-fable-5": UsagePrice(input: 10, cacheWrite5m: 12.5, cacheWrite1h: 20, cacheRead: 1, output: 50),
+    "claude-opus-5-6": UsagePrice(input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.20, output: 20),
     "claude-opus-5-5": UsagePrice(input: 4, cacheWrite5m: 5, cacheWrite1h: 8, cacheRead: 0.20, output: 20),
     "claude-opus-5": UsagePrice(input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.50, output: 25),
     "claude-opus-4-8": UsagePrice(input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.50, output: 25),
@@ -26,6 +27,7 @@ let usagePrices: [String: UsagePrice] = [
     "claude-opus-4-5": UsagePrice(input: 5, cacheWrite5m: 6.25, cacheWrite1h: 10, cacheRead: 0.50, output: 25),
     "claude-opus-4-1": UsagePrice(input: 15, cacheWrite5m: 18.75, cacheWrite1h: 30, cacheRead: 1.50, output: 75),
     "claude-opus-4": UsagePrice(input: 15, cacheWrite5m: 18.75, cacheWrite1h: 30, cacheRead: 1.50, output: 75),
+    "claude-sonnet-5-6": UsagePrice(input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.10, output: 10),
     "claude-sonnet-5-5": UsagePrice(input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.10, output: 10),
     "claude-sonnet-5": UsagePrice(input: 2, cacheWrite5m: 2.5, cacheWrite1h: 4, cacheRead: 0.20, output: 10),
     "claude-sonnet-4-6": UsagePrice(input: 3, cacheWrite5m: 3.75, cacheWrite1h: 6, cacheRead: 0.30, output: 15),

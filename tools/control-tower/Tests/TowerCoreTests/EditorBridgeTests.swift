@@ -196,9 +196,10 @@ private func read(_ files: EditorFiles, _ path: String) async -> String? {
     put("a2", root + "/open.swift")
     try? FileManager.default.removeItem(atPath: root + "/gone.swift")
 
-    let commands = await files.diskChanged(FileWatchBatch(changed: ["open.swift", "other.swift"], deleted: ["gone.swift"]), root: root)
-    #expect(commands == [.fileDeleted(path: root + "/gone.swift"),
-                         .fileChangedOnDisk(path: root + "/open.swift", text: "a2", hash: sha256(Data("a2".utf8)))])
+    let paths = await files.openFiles(in: FileWatchBatch(changed: ["open.swift", "other.swift"], deleted: ["gone.swift"]), root: root)
+    #expect(paths == [root + "/gone.swift", root + "/open.swift"])
+    #expect(await files.changed(paths[0]) == .fileDeleted(path: root + "/gone.swift"))
+    #expect(await files.changed(paths[1]) == .fileChangedOnDisk(path: root + "/open.swift", text: "a2", hash: sha256(Data("a2".utf8))))
 }
 
 @Test func aRescanLooksAgainAtEveryOpenFile() async {
@@ -211,9 +212,10 @@ private func read(_ files: EditorFiles, _ path: String) async -> String? {
     put("b2", root + "/b.swift")
     try? FileManager.default.removeItem(atPath: root + "/a.swift")
 
-    let commands = await files.diskChanged(FileWatchBatch(rescan: true), root: root)
-    #expect(commands == [.fileDeleted(path: root + "/a.swift"),
-                         .fileChangedOnDisk(path: root + "/b.swift", text: "b2", hash: sha256(Data("b2".utf8)))])
+    let paths = await files.openFiles(in: FileWatchBatch(rescan: true), root: root)
+    #expect(paths == [root + "/a.swift", root + "/b.swift"])
+    #expect(await files.changed(paths[0]) == .fileDeleted(path: root + "/a.swift"))
+    #expect(await files.changed(paths[1]) == .fileChangedOnDisk(path: root + "/b.swift", text: "b2", hash: sha256(Data("b2".utf8))))
 }
 
 // MARK: - Buffers (G4 I7)
@@ -224,6 +226,7 @@ private func read(_ files: EditorFiles, _ path: String) async -> String? {
     #expect(NSDictionary(dictionary: try json(EditorCommand.overwrite(path: "/w/a", diskHash: "h2")))
             == ["kind": "overwrite", "path": "/w/a", "diskHash": "h2"])
     #expect(NSDictionary(dictionary: try json(EditorCommand.getText(path: "/w/a"))) == ["kind": "getText", "path": "/w/a"])
+    #expect(NSDictionary(dictionary: try json(EditorCommand.showBuffer(path: "/w/a"))) == ["kind": "showBuffer", "path": "/w/a"])
 }
 
 @Test func anOpenFileIsReadAgainFromTheDiskForAReload() async {

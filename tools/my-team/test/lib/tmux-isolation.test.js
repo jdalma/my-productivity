@@ -45,9 +45,9 @@ test('with the mark, tmux-utils names the test server itself, so a test outlivin
     // `ls` and `list-panes` on a named socket with no server only say so.
     const utils = fileURLToPath(new URL('../../src/lib/tmux-utils.js', import.meta.url));
     const name = `my-team-test-orphan-${process.pid}`;
-    const script = `import { tmuxExec, tmuxShell, tmuxCmdAsync } from ${JSON.stringify(utils)};
-        for (const call of [() => tmuxExec(['ls'], { stdio: 'pipe' }), () => tmuxShell('ls', { stdio: 'pipe' }),
-                            () => tmuxCmdAsync(['list-panes', '-a', '-F', '#{pane_id}'])]) {
+    const script = `import { tmuxExec, tmuxExecAsync } from ${JSON.stringify(utils)};
+        for (const call of [() => tmuxExec(['ls'], { stdio: 'pipe' }),
+                            () => tmuxExecAsync(['list-panes', '-a', '-F', '#{pane_id}'])]) {
             try { await call(); console.log('NO-ERROR'); } catch (e) { console.log(String(e.stderr || e.message).trim()); }
         }`;
     const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
@@ -55,6 +55,6 @@ test('with the mark, tmux-utils names the test server itself, so a test outlivin
         encoding: 'utf-8',
     });
     const lines = r.stdout.trim().split('\n');
-    assert.equal(lines.length, 3, r.stdout + r.stderr);
+    assert.equal(lines.length, 2, r.stdout + r.stderr);
     for (const l of lines) assert.match(l, new RegExp(`(no server running on|error connecting to) \\S*/${name}`), l);
 });

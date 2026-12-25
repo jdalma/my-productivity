@@ -19,6 +19,7 @@ import { boardFor } from '../../src/board/compose.js';
 import { createMemoryStore } from '../../src/board/store/memory/index.js';
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
 import { runStatus } from '../../src/commands/status.js';
+import { fakeCli, waitForFakeCli } from '../lib/fake-cli.js';
 
 if (process.env.MY_TEAM_TEST_TMUX) {
     const own = `${process.env.MY_TEAM_TEST_TMUX}-owner`;
@@ -29,15 +30,14 @@ if (process.env.MY_TEAM_TEST_TMUX) {
     });
 }
 
-const sink = (log) => `while IFS= read -r l; do printf '%s\\n' "$l" >> '${log}'; printf '\\033[1A\\033[2K'; done`;
-
 /** A session with one pane tagged as `worker`; returns its pane id and what has been typed into it. */
-function pane(t, base, session, worker) {
+function pane(t, base, session, worker, command = fakeCli) {
     const log = join(base, `${session}.typed`);
-    tmuxExec(['new-session', '-d', '-s', session, sink(log)], { stdio: 'pipe' });
+    tmuxExec(['new-session', '-d', '-s', session, command(log)], { stdio: 'pipe' });
     t.after(() => { try { tmuxExec(['kill-session', '-t', session], { stdio: 'pipe' }); } catch { /* gone */ } });
     const id = tmuxExec(['display-message', '-p', '-t', session, '#{pane_id}'], { stdio: 'pipe' }).trim();
     tmuxExec(['set-option', '-p', '-t', id, '@worker_name', worker], { stdio: 'pipe' });
+    if (command === fakeCli) waitForFakeCli([id]);
     return { id, typed: () => (existsSync(log) ? readFileSync(log, 'utf-8').split('\n').filter(Boolean) : []) };
 }
 
@@ -92,7 +92,7 @@ test('a pane in the team\'s own session that now carries another worker\'s name:
     const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'mt-owner-panes-')));
     t.after(() => rmSync(scratch, { recursive: true, force: true }));
     const mine = pane(t, scratch, 'own-session5', 'alice');
-    const otherPane = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', 'own-session5', sink(join(scratch, 'carol5.typed'))], { stdio: 'pipe' }).trim();
+    const otherPane = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', 'own-session5', fakeCli(join(scratch, 'carol5.typed'))], { stdio: 'pipe' }).trim();
     tmuxExec(['set-option', '-p', '-t', otherPane, '@worker_name', 'carol'], { stdio: 'pipe' });
     const { spool } = team(t, { session: 'own-session5', workers: [{ name: 'alice', pane_id: mine.id }, { name: 'bob', pane_id: otherPane }] });
     const r = await runApiSendMessage({ kind: 'notice', team_name: 'own-team', from_worker: 'alice', to_worker: 'bob', body: 'x' }, { env });
@@ -123,8 +123,9 @@ test('the team\'s own pane still gets the trigger, with no warning', async (t) =
     const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'mt-owner-panes-')));
     t.after(() => rmSync(scratch, { recursive: true, force: true }));
     const alice = pane(t, scratch, 'own-session3', 'alice');
-    const bobPane = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', 'own-session3', sink(join(scratch, 'bob3.typed'))], { stdio: 'pipe' }).trim();
+    const bobPane = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', 'own-session3', fakeCli(join(scratch, 'bob3.typed'))], { stdio: 'pipe' }).trim();
     tmuxExec(['set-option', '-p', '-t', bobPane, '@worker_name', 'bob'], { stdio: 'pipe' });
+    waitForFakeCli([bobPane]);
     const { spool } = team(t, { session: 'own-session3', workers: [{ name: 'alice', pane_id: alice.id }, { name: 'bob', pane_id: bobPane }] });
     const r = await runApiSendMessage({ kind: 'notice', team_name: 'own-team', from_worker: 'alice', to_worker: 'bob', body: 'hi' }, { env });
     assert.equal(r.warning, undefined, r.warning);
@@ -153,12 +154,66 @@ test('board notices take the same check, and leave process.env as it was (R70 L3
     assert.deepEqual(events.map((e) => e.type), ['board', 'trigger-refused'], 'T65: the board change first, then its notice\'s refusal');
 });
 
+test('a pane whose CLI has ended, with only the shell left: nothing typed, the reason in the warning, the timeline and status', async (t) => {
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'mt-owner-panes-')));
+    t.after(() => rmSync(scratch, { recursive: true, force: true }));
+    const alice = pane(t, scratch, 'own-session10', 'alice');
+    const bobPane = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', 'own-session10', 'exec /bin/sh'], { stdio: 'pipe' }).trim();
+    tmuxExec(['set-option', '-p', '-t', bobPane, '@worker_name', 'bob'], { stdio: 'pipe' });
+    const { spool, root } = team(t, { session: 'own-session10', workers: [{ name: 'alice', pane_id: alice.id }, { name: 'bob', pane_id: bobPane }] });
+    const r = await runApiSendMessage({ kind: 'notice', team_name: 'own-team', from_worker: 'alice', to_worker: 'bob', body: 'x' }, { env });
+    assert.doesNotMatch(tmuxExec(['capture-pane', '-p', '-t', bobPane], { stdio: 'pipe' }), /new-message/, 'the shell was given no command');
+    assert.equal(spool('bob'), 1);
+    assert.match(r.warning ?? '', /not typed .*only a shell \(\w+\) runs/);
+    const events = readFileSync(join(root, 'events.jsonl'), 'utf-8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepEqual(events.map((e) => e.type), ['message', 'trigger-refused']);
+    assert.match(events[1].reason, /only a shell/);
+
+    const status = async (json) => {
+        const out = [], log = console.log;
+        console.log = (x) => out.push(String(x));
+        try { await runStatus({ team: 'own-team', json }); } finally { console.log = log; }
+        return out.join('\n');
+    };
+    const workers = JSON.parse(await status(true)).workers;
+    assert.deepEqual(workers.map((w) => [w.name, w.alive, w.cli_running]), [['alice', true, true], ['bob', true, false]]);
+    assert.match(await status(false), /bob .*alive.*\n +no CLI: only a shell runs in the pane/);
+});
+
+test('a board notice is in every recipient\'s mailbox, and typed into the free panes, while one pane still waits on a prompt', async (t) => {
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'mt-owner-panes-')));
+    t.after(() => rmSync(scratch, { recursive: true, force: true }));
+    const screen = join(scratch, 'modal');
+    writeFileSync(screen, 'Do you want to proceed?\n❯ 1. Yes\n  2. No\n\nEsc to cancel\n');
+    const pm = pane(t, scratch, 'own-session11', 'pm');
+    const [core, rv] = [['core', screen], ['rv', '']].map(([name, shown]) => {
+        const id = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', 'own-session11', fakeCli(join(scratch, name), shown)], { stdio: 'pipe' }).trim();
+        tmuxExec(['set-option', '-p', '-t', id, '@worker_name', name], { stdio: 'pipe' });
+        return { name, id, typed: () => (existsSync(join(scratch, name)) ? readFileSync(join(scratch, name), 'utf-8') : '') };
+    });
+    waitForFakeCli([core.id, rv.id]);
+    while (!tmuxExec(['capture-pane', '-p', '-t', core.id], { stdio: 'pipe' }).includes('Esc to cancel')) await new Promise((r) => setTimeout(r, 50));
+    const { manifest, spool } = team(t, { session: 'own-session11', workers: [
+        { name: 'pm', role: 'orchestrator', pane_id: pm.id }, { name: 'core', role: 'worker', pane_id: core.id }, { name: 'rv', role: 'worker', pane_id: rv.id }] });
+    const roster = manifest.workers.map((w) => ({ name: w.name, role: w.role }));
+    let answered = false;
+    const announced = boardFor({ store: createMemoryStore(), roster, manifest, actor: 'pm' }).announce({ body: 'a' }).then((r) => { answered = true; return r; });
+    for (const end = Date.now() + 15_000; Date.now() < end && !(spool('rv') && rv.typed());) await new Promise((r) => setTimeout(r, 50));
+    assert.deepEqual([spool('core'), spool('rv'), answered], [1, 1, false], 'both messages are stored while core\'s pane still waits');
+    assert.match(rv.typed(), /new-message:pm/);
+    tmuxExec(['kill-pane', '-t', core.id], { stdio: 'pipe' });
+    const r = await announced;
+    assert.equal(core.typed(), '');
+    assert.match(r.warning ?? '', /notice to core not typed/);
+});
+
 test('a pane the team\'s session shares with a grouped session (control-tower\'s ct-<session>) still gets the trigger', async (t) => {
     const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'mt-owner-panes-')));
     t.after(() => rmSync(scratch, { recursive: true, force: true }));
     const alice = pane(t, scratch, 'own-session6', 'alice');
-    const bobPane = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', 'own-session6', sink(join(scratch, 'bob6.typed'))], { stdio: 'pipe' }).trim();
+    const bobPane = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', 'own-session6', fakeCli(join(scratch, 'bob6.typed'))], { stdio: 'pipe' }).trim();
     tmuxExec(['set-option', '-p', '-t', bobPane, '@worker_name', 'bob'], { stdio: 'pipe' });
+    waitForFakeCli([bobPane]);
     tmuxExec(['new-session', '-d', '-t', 'own-session6', '-s', 'ct-own-session6'], { stdio: 'pipe' });
     t.after(() => { try { tmuxExec(['kill-session', '-t', 'ct-own-session6'], { stdio: 'pipe' }); } catch { /* gone */ } });
     assert.equal(tmuxExec(['display-message', '-p', '-t', bobPane, '#{session_name}'], { stdio: 'pipe' }).trim(), 'ct-own-session6',

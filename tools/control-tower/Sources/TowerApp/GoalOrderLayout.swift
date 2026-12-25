@@ -4,18 +4,40 @@ import TowerCore
 // The task board's 순서 view (T214; design design/goal-order-view.md, T211): what each goal, wave and card says, in
 // what order, and the 목표·선행·후행 lines of a task's detail. The app only reads the order (`my-team api goal-order`).
 
-/// The task board's two views of one board (design §1). Kept per team in `TaskPanelPrefs.view`.
+/// The task board's views: two of the board (design §1) and the team's documents. Kept per team in `TaskPanelPrefs.view`.
 enum TaskBoardMode: String, CaseIterable {
-    case panels, order
+    case panels, order, documents
 
-    var label: String { self == .panels ? "상태별" : "순서" }
-    var menuTitle: String { self == .panels ? "상태별로 보기" : "순서로 보기" }
-    var symbol: String { self == .panels ? "square.stack" : "list.number" }
+    var label: String {
+        switch self {
+        case .panels: "상태별"
+        case .order: "순서"
+        case .documents: "문서"
+        }
+    }
+
+    var menuTitle: String {
+        switch self {
+        case .panels: "상태별로 보기"
+        case .order: "순서로 보기"
+        case .documents: "문서 보기"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .panels: "square.stack"
+        case .order: "list.number"
+        case .documents: "doc.on.doc"
+        }
+    }
+
+    static func offered(orderSupported: Bool) -> [TaskBoardMode] { allCases.filter { $0 != .order || orderSupported } }
 
     /// The stored view, as the window shows it: 순서 only where my-team can answer it (an older one has no
     /// goal-order, design §3); the stored value itself is kept.
     static func shown(stored: String?, supported: Bool) -> TaskBoardMode {
-        supported ? TaskBoardMode(rawValue: stored ?? "") ?? .panels : .panels
+        TaskBoardMode(rawValue: stored ?? "").flatMap { offered(orderSupported: supported).contains($0) ? $0 : nil } ?? .panels
     }
 }
 
@@ -277,6 +299,14 @@ func goalErrorLine(_ errors: [GoalOrderError]) -> String? {
 func goalCardMatches(_ n: GoalNode, query: String) -> Bool {
     let q = query.trimmingCharacters(in: .whitespaces)
     return q.isEmpty || [n.ref, n.task, n.title].compactMap { $0 }.contains { $0.localizedCaseInsensitiveContains(q) }
+}
+
+/// The first card the search finds in `goals`, given in the order the view lists them: one that is drawn (not in a
+/// folded goal or a cycle) and whose task is on the board.
+func firstFoundCard(_ goals: [GoalOrder], query: String, folds: [String: Bool]) -> GoalNode? {
+    goals.filter { $0.cycle == nil && !goalFolded($0, stored: folds) }
+        .flatMap { $0.waves.flatMap(waveCards) }
+        .first { $0.state != nil && goalCardMatches($0, query: query) }
 }
 
 /// The card the detail's 목표 line goes to: that goal's (by its file, two goals may share a G number) card of the task.

@@ -7,7 +7,8 @@
     "node": ">=22.12"
   },
   "scripts": {
-    "build": "vite build && node scripts/licenses.mjs"
+    "build": "vite build && node scripts/licenses.mjs",
+    "test": "node --experimental-strip-types --test test/files.test.ts"
   },
   "dependencies": {
     "@codingame/monaco-vscode-api": "37.6.1",
@@ -21,6 +22,7 @@
     "@codingame/monaco-vscode-swift-default-extension": "37.6.1",
     "@codingame/monaco-vscode-typescript-basics-default-extension": "37.6.1",
     "@codingame/monaco-vscode-yaml-default-extension": "37.6.1",
+    "@excalidraw/utils": "0.1.10",
     "monaco-languageclient": "11.0.3",
     "vscode": "npm:@codingame/monaco-vscode-extension-api@37.6.1",
     "vscode-jsonrpc": "10.0.1"

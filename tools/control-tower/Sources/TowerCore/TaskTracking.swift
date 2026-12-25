@@ -151,6 +151,27 @@ public func readTicket(_ path: String?) -> TicketRead {
     }
 }
 
+/// The ticket's file as it is now, a symbolic link followed as `readTicket` does; nil when there is none. Taken before
+/// the ticket is read, so that a change during the read is seen the next time.
+public func ticketStamp(_ path: String?) -> FileStamp? { path.flatMap(realPath).flatMap(fileStamp) }
+
+public struct TicketCount: Equatable, Sendable {
+    public var stamp: FileStamp?
+    public var items: Int
+}
+
+/// The counts of the tickets at `paths` whose files are not as they were in `known`.
+public func changedTicketCounts(_ paths: [String], known: [String: TicketCount]) -> [String: TicketCount] {
+    var out: [String: TicketCount] = [:]
+    for path in paths {
+        let stamp = ticketStamp(path)
+        if let k = known[path], k.stamp == stamp { continue }
+        let items = if case .read(let outline, _) = readTicket(path) { outline.items.count } else { 0 }
+        out[path] = TicketCount(stamp: stamp, items: items)
+    }
+    return out
+}
+
 // MARK: - To-do and progress
 
 public enum TodoStatus: Equatable, Sendable { case done, doing, notYet }

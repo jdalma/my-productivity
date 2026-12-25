@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 
-import { generateWorkerOverlay } from '../../src/lib/worker-bootstrap.js';
+import { generateGuide, generateWorkerOverlay } from '../../src/lib/worker-bootstrap.js';
 
 const skill = (name) => readFileSync(new URL(`../../../../plugins/workflow/skills/${name}/SKILL.md`, import.meta.url), 'utf-8');
 const skills = readdirSync(new URL('../../../../plugins/workflow/skills/', import.meta.url)).filter((n) => n.startsWith('my-team'));
@@ -61,8 +61,11 @@ test('every board-status a skill names says which part of the board: the whole b
     assert.deepEqual(bare, []);
 });
 
-test('a skill that closes a decision with 철회 says what closes a waiting task\'s question, which takes no 철회', () => {
-    const lines = skills.flatMap((name) => skill(name).split('\n')).filter((line) => line.includes('철회'));
-    assert.ok(lines.length > 0);
-    for (const line of lines) assert.match(line, /`D#…`[^\n]*`철회`[^\n]*대기 질문[^\n]*`기타`/);
+test('a skill or a pm guide that closes a decision with 철회 says what closes a waiting task\'s question, which takes no 철회', () => {
+    const guide = generateGuide('pm', { teamName: 'demo', workerRole: 'orchestrator' });
+    for (const texts of [skills.map(skill), [guide]]) {
+        const lines = texts.flatMap((text) => text.split('\n')).filter((line) => line.includes('철회'));
+        assert.ok(lines.length > 0);
+        for (const line of lines) assert.match(line, /`D#…`[^\n]*`철회`[^\n]*(대기 질문|waiting task's question)[^\n]*`기타`/);
+    }
 });

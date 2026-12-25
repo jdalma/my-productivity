@@ -74,9 +74,10 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   try's reason are kept in `~/Library/Application Support/ControlTower/advice/v1.json`.
 - Team line: one line per team in the sidebar, never two: a chevron (the fold), the team's name, a `작업판` button
   when the team keeps a task board, `워커 N`, the decisions waiting for the user in a pink `사용자 결정 N` tag (not at 0),
-  then an icon and a number for each of 권한 요청, 답 기다림, 완료 and 작업 중 (not at 0). The line never wraps. When
+  then an icon and a number for each of 권한 요청, 답 기다림, 완료, 작업 중 and 프로세스 없음 (not at 0). 프로세스 없음 is a
+  worker whose pane is there with nothing but a shell in it, two reads in a row. The line never wraps. When
   the name whole does not fit, it gives way in this order: `작업판` and `워커` become icons, then `사용자 결정` too, then
-  the worker count goes, then 작업 중 goes. What is your turn stays longest (the button, the decisions, 권한 요청, 답
+  the worker count goes, then 작업 중 and 프로세스 없음 go. What is your turn stays longest (the button, the decisions, 권한 요청, 답
   기다림, 완료): the name is cut to its first four characters first, then those three counts are added into one
   `내 차례` number (a tray icon) beside the decisions, and the name is cut further before any count is.
   The tooltip and VoiceOver read the same words whatever is drawn: `워커 N`, `내 차례 N`, `사용자 결정 N`, each state's
@@ -116,9 +117,9 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
 - 기록 (history): the ended Claude Code or Codex sessions outside any team, newest first, Claude or Codex picked
   above the list. A team's workers are not listed there: 팀 실행 starts a stopped team again.
 - Worker line: under an unfolded team, each worker's state icon, name, folder (when it is not the name) and time in
-  the state. The icon: a spinner while it works, a red mark for a permission prompt, a green check when done, and an
-  orange hand only for a worker the user owes an answer on the team's task board (it asked a decision still open, or
-  its task is stopped for one). A worker whose turn only ended, or that rests, has no icon, its place left empty; the
+  the state. The icon: a spinner while it works, a red mark for a permission prompt, a green check when done, a red
+  cross when its pane has no process but a shell (프로세스 없음), and an orange hand only for a worker the user owes an
+  answer on the team's task board (it asked a decision still open, or its task is stopped for one). A worker whose turn only ended, or that rests, has no icon, its place left empty; the
   tooltip still says its state. A session outside any team has the hand whenever its turn ended. A worker whose folder is a git work tree with changes has `+N −M` before the time: the lines added and
   removed against the base the diff window uses (a base picked there too), its 커밋된 변경 and 미커밋 변경 counts
   added up, so a line committed and then changed again counts twice. Untracked files count as added lines by the
@@ -268,7 +269,7 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
 Notifications and Open at Login need the `.app` bundle; `swift run TowerApp` works without them.
 The bundle is ad-hoc signed, not notarized: a personal tool built on this Mac.
 
-A card is **your turn** when the agent finished its turn and has no unread peer mail, or a permission prompt is on screen. A worker my-team reports dead is never your turn.
+A card is **your turn** when the agent finished its turn and has no unread peer mail, or a permission prompt or a question of the agent's is open. A worker my-team reports dead is never your turn.
 
 Clicking a card:
 
@@ -352,7 +353,7 @@ Prints `my turn N` while N > 0. Prints nothing and exits 0 when N is 0 or `.buil
 | Source | Used for |
 |---|---|
 | `~/.my-team/sessions/<team>/manifest.json`, then under its `state_root`: `workers/<w>/status.json`, `mailbox/<w>.json`, `incoming-spool/<w>/` | live teams, workers, mail counts, self-reported state (read the way `my-team status --all --json` does) |
-| `~/.claude/sessions/<pid>.json` | Claude pid, tmux pane, busy/idle, transcript |
+| `~/.claude/sessions/<pid>.json` | Claude pid, tmux pane, busy/idle, what an open dialog asks (`waitingFor`; the pane's screen when it is not there), a background command left running, the job a session moved to the background goes on in, transcript. A spare background process (`spare`) is no session until it takes a conversation |
 | `sysctl` / libproc | processes, Codex processes and their open rollout files |
 | `tmux list-panes` / `list-clients` / `capture-pane` | worker liveness, pane titles, attached sessions, permission prompts |
 | transcript tails (last 200 KB) | last user / assistant message |

@@ -337,8 +337,11 @@ func historySessions(_ facts: [TranscriptFacts], codexTitles: [String: String],
 
 func collectHistory(board: Board, roots: HistoryRoots, cache: HistoryCache) -> [HistorySession] {
     let facts = cache.facts(transcriptFiles(roots), parse: parseTranscript)
-    let live = Set((board.teams.flatMap { $0.workers.map(\.session) } + board.loose).compactMap(\.transcript))
-    return historySessions(facts, codexTitles: loadTitles(codexHome: roots.codexHome), liveTranscripts: live)
+    return historySessions(facts, codexTitles: loadTitles(codexHome: roots.codexHome), liveTranscripts: runningTranscripts(board))
+}
+
+func runningTranscripts(_ board: Board) -> Set<String> {
+    Set((board.teams.flatMap { $0.workers.map(\.session) } + board.loose).flatMap(\.transcripts))
 }
 
 /// Every interactive Claude Code and Codex session on disk, newest first. `board` marks the running ones.

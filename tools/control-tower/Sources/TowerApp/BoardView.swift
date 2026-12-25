@@ -950,7 +950,7 @@ private struct DetailView: View {
     @ViewBuilder private func live(_ row: LiveRow) -> some View {
         if let worker = workerScreen(of: row, in: board) {
             VStack(spacing: 8) {
-                WorkerScreenBar(state: ide, screen: worker.screen) {
+                WorkerScreenBar(state: ide, screen: worker.screen, report: row.workerReport) {
                     openWindow(id: "diff", value: DiffTarget(workspace: row.session.cwd))
                 }
                 IdeArea(root: row.session.cwd, worker: row.worker?.workerName, at: board.at, state: ide, screen: worker.screen,
@@ -984,6 +984,7 @@ private struct DetailView: View {
                 ("tmux", s.tmux.map { t in
                     "\(t.session) · pane \(t.pane)" + (team.map { $0.attached ? " · attached" : " · detached" } ?? "")
                 } ?? ""),
+                (workerReportName, row.workerReport ?? ""),
                 ("메일", row.worker.map { mailSummary([$0], at: board.at) } ?? ""),
                 ("diff 범위", diffScopeLabel(scope: nil, sharers: sharers)),
             ],
@@ -1196,10 +1197,17 @@ struct OpenDiffButton: View {
 struct WorkerScreenBar: View {
     let state: IdeState
     let screen: String
+    /// `LiveRow.workerReport`, cut to the room the buttons leave; whole in its tooltip.
+    var report: String?
     let openDiff: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
+            if let report {
+                let text = "\(workerReportName): \(report)"
+                Label(text, systemImage: "exclamationmark.triangle").scaledFont(.callout).foregroundStyle(.secondaryText)
+                    .lineLimit(1).help(text)
+            }
             Spacer(minLength: 0)
             TerminalEditorSwitch(state: state, screen: screen)
             OpenDiffButton(open: openDiff)

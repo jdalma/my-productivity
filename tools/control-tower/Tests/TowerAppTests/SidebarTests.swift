@@ -872,9 +872,11 @@ private func teamHistory(_ id: String, team: String?, worker: String, at: String
 
 /// T77: every state reads as its own word, and "대기" is none of them (pm decision 2026-11-12).
 @Test func eachStateHasItsOwnWords() {
-    let badges: [RowBadge] = [.waitingForUser(minutes: nil), .permission(minutes: nil), .working, .done(minutesAgo: nil), .idle(minutes: nil)]
+    let badges: [RowBadge] = [.waitingForUser(minutes: nil), .permission(minutes: nil), .working, .done(minutesAgo: nil), .idle(minutes: nil),
+                              .noProcess, .waitingForUser(minutes: nil, backgroundCommand: true)]
     let labels = badges.map(badgeLabel)
-    #expect(labels == ["답 기다림", "권한 요청", "작업 중", "완료", "쉬는 중"])
+    #expect(labels == ["답 기다림", "권한 요청", "작업 중", "완료", "쉬는 중", "프로세스 없음", "답 기다림 · 백그라운드 명령 실행 중"])
+    #expect(badgeLabel(.waitingForUser(minutes: 20, backgroundCommand: true)) == "답 기다림 20분 · 백그라운드 명령 실행 중")
     #expect(Set(labels).count == labels.count)
     #expect(labels.allSatisfy { !$0.contains("대기") })
     let timed: [RowBadge] = [.waitingForUser(minutes: 5), .permission(minutes: 5), .done(minutesAgo: 5), .idle(minutes: 5)]
@@ -918,7 +920,7 @@ private func teamHistory(_ id: String, team: String?, worker: String, at: String
 /// R48 L2: each state's menu symbol is its own shape, the menu having no colors.
 @Test func everyStateHasItsOwnMenuSymbol() {
     let symbols = StatusIcon.allCases.map(\.symbol)
-    #expect(symbols.count == 5 && Set(symbols).count == 5)
+    #expect(symbols.count == 6 && Set(symbols).count == 6)
 }
 
 /// R48 L1: a my-team failure is one short menu line, its first line cut, saying where the whole error is.
@@ -1165,3 +1167,29 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     #expect(liveRow(.permission(minutes: nil)).drawnIcon == .alert && liveRow(.done(minutesAgo: nil)).drawnIcon == .check)
 }
 
+@Test func aWorkerWithoutItsProcessShowsOnItsLineAndItsTeams() throws {
+    var gone = worker("gone", session: session("pane:t:%1", status: .unknown))
+    gone.shellOnlyReads = 2
+    let g = model(Board(at: at, teams: [team("t", [gone, worker("b", session: session("pane:t:%2", status: .busy))])], loose: [])).teams[0]
+    let row = try #require(g.rows.first { $0.title == "gone" })
+    #expect(badgeLabel(row.badge) == "프로세스 없음" && row.badge.elapsed.isEmpty)
+    #expect(row.drawnIcon == .noProcess)
+    #expect(teamLineTooltip(g) == "워커 2 · 작업 중 1 · 프로세스 없음 1", "a folded team tells it too")
+    #expect(teamLine(g, .myTurn).statuses.isEmpty, "not my turn")
+}
+
+@Test func whatAWorkerWroteIsOneLine() throws {
+    func text(_ state: StateFile) throws -> String? {
+        try #require(model(Board(at: at, teams: [team("t", [worker("a", state: state)])], loose: [])).liveRows.first).workerReport
+    }
+    #expect(try text(StateFile(state: "blocked", reason: "no VPN,\n  ask the user", updatedAt: at)) == "막힘 · no VPN, ask the user")
+    #expect(try text(StateFile(state: "failed", reason: nil, updatedAt: at)) == "실패")
+    #expect(try text(StateFile(state: "idle", reason: "waiting for mail", updatedAt: at)) == nil)
+}
+
+@Test func theConversationAMovedSessionLeftIsNotListedAsPast() {
+    var moved = session("pid:9", since: ago10)
+    (moved.transcript, moved.leftTranscript) = ("/t/moved.jsonl", "/t/left.jsonl")
+    let past = [history("Goes on", path: "/t/moved.jsonl", live: true), history("Left", path: "/t/left.jsonl", live: true), history("Over", path: "/t/over.jsonl")]
+    #expect(model(Board(at: at, teams: [], loose: [moved]), history: past).history.map(\.title) == ["Over"])
+}

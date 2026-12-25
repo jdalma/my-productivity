@@ -234,7 +234,7 @@ final class Tower {
     /// Double click on a history row: show the running session that reads it (`show`), else resume it in a tmux session
     /// of its own, which the row's screen shows until the board has the session.
     func open(_ h: HistorySession) {
-        if let s = sessions(board ?? Board(at: "", teams: [], loose: [])).first(where: { $0.transcript == h.transcriptPath }) {
+        if let s = sessions(board ?? Board(at: "", teams: [], loose: [])).first(where: { $0.transcripts.contains(h.transcriptPath) }) {
             show(s.handle)
             return
         }

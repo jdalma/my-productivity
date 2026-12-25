@@ -1186,3 +1186,10 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     #expect(try text(StateFile(state: "failed", reason: nil, updatedAt: at)) == "실패")
     #expect(try text(StateFile(state: "idle", reason: "waiting for mail", updatedAt: at)) == nil)
 }
+
+@Test func theConversationAMovedSessionLeftIsNotListedAsPast() {
+    var moved = session("pid:9", since: ago10)
+    (moved.transcript, moved.leftTranscript) = ("/t/moved.jsonl", "/t/left.jsonl")
+    let past = [history("Goes on", path: "/t/moved.jsonl", live: true), history("Left", path: "/t/left.jsonl", live: true), history("Over", path: "/t/over.jsonl")]
+    #expect(model(Board(at: at, teams: [], loose: [moved]), history: past).history.map(\.title) == ["Over"])
+}

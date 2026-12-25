@@ -357,7 +357,7 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
     }
 
     // Before search: a row hidden by the query is still listed above, so its session stays out of history.
-    var listed = Set(board.loose.compactMap(\.transcript))
+    var listed = Set(board.loose.flatMap(\.transcripts))
     var all: [LiveRow] = []
     var teams: [TeamGroup] = []
     for team in sortTeams(board.teams) {
@@ -368,7 +368,7 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
                            title: w.cardName, folder: basename(w.session.cwd), path: abbreviate(w.session.cwd, home: home),
                            badge: badge, matched: w.transcript.flatMap { byTranscript[$0] }, asksUser: asking.contains(w.workerName))
         }
-        listed.formUnion(rows.compactMap(\.session.transcript))
+        listed.formUnion(rows.flatMap(\.session.transcripts))
         all += rows
         let teamHit = hit([team.name, team.group])
         let shown = rows.filter { teamHit || matches($0) }

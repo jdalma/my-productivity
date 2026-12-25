@@ -20,6 +20,8 @@ struct ClaudeRecord: Decodable, Hashable {
     var jobId: String? = nil
     /// Set on a pane's record once its session moved to the background: the job that goes on with it.
     var parkedJobId: String? = nil
+    /// `Session.leftTranscript`.
+    var leftTranscript: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case pid, sessionId, cwd, startedAt, procStart, status, since, name, entrypoint, tmux, transcript
@@ -161,10 +163,11 @@ func foldParked(_ records: [ClaudeRecord]) -> [ClaudeRecord] {
         guard let id = r.parkedJobId else { return r }
         var r = r
         if let job = jobs[id] {
+            r.leftTranscript = r.transcript
             (r.sessionId, r.transcript, r.promptedAt) = (job.sessionId, job.transcript, job.promptedAt)
             (r.status, r.since, r.dialog, r.backgroundCommand) = (job.status, job.since, job.dialog, job.backgroundCommand)
         } else {
-            // the job has not started yet, or is gone: what the pane's record says it was doing is over
+            // the job is starting, or was removed: what the pane's record says it was doing is over
             (r.dialog, r.backgroundCommand) = (nil, false)
             if r.status == .busy { r.status = .unknown }
         }
@@ -172,13 +175,38 @@ func foldParked(_ records: [ClaudeRecord]) -> [ClaudeRecord] {
     }
 }
 
-func loadClaudeSessions(dir: String = "\(homeDir)/.claude/sessions", projectsDir: String = claudeProjectsDir) -> [ClaudeRecord] {
+/// The end of a job in `~/.claude/jobs/<id>/state.json`, which stays once its process is gone.
+private struct JobState: Decodable {
+    var state: String
+    var sessionId: String
+    var cwd: String
+    var lastTerminalAt: String?
+}
+
+/// The record of a job whose process is gone, as at its end; nil while it starts or works. It has its pane's process,
+/// so that it goes when the pane's record does.
+private func endedJob(_ id: String, of pane: ClaudeRecord, jobsDir: String, projectsDir: String) -> ClaudeRecord? {
+    guard let data = FileManager.default.contents(atPath: "\(jobsDir)/\(id)/state.json"),
+          let job = try? JSONDecoder().decode(JobState.self, from: data), ["done", "stopped", "failed"].contains(job.state) else { return nil }
+    var r = ClaudeRecord(pid: pane.pid, sessionId: job.sessionId, cwd: job.cwd, procStart: pane.procStart, status: .wait,
+                         since: job.lastTerminalAt)
+    r.transcript = findTranscript(projectsDir: projectsDir, cwd: job.cwd, sessionId: job.sessionId, exists: FileManager.default.fileExists)
+    r.jobId = id
+    return r
+}
+
+func loadClaudeSessions(dir: String = "\(homeDir)/.claude/sessions", projectsDir: String = claudeProjectsDir,
+                        jobsDir: String = "\(homeDir)/.claude/jobs") -> [ClaudeRecord] {
     guard let files = try? FileManager.default.contentsOfDirectory(atPath: dir) else { return [] }
     // name order: it decides loose order and which of two processes claims a worker pane
-    return files.filter { $0.hasSuffix(".json") }.sorted().compactMap { f in
+    let records = files.filter { $0.hasSuffix(".json") }.sorted().compactMap { f -> ClaudeRecord? in
         // unparsable or unexpected shape (e.g. no cwd): skip this file only
         guard let data = FileManager.default.contents(atPath: "\(dir)/\(f)"),
               let json = try? JSONDecoder().decode(SessionJson.self, from: data) else { return nil }
         return fromSessionJson(json, projectsDir: projectsDir)
+    }
+    let running = Set(records.compactMap(\.jobId))
+    return records + records.compactMap { r in
+        r.parkedJobId.flatMap { running.contains($0) ? nil : endedJob($0, of: r, jobsDir: jobsDir, projectsDir: projectsDir) }
     }
 }

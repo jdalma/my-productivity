@@ -9,6 +9,8 @@ struct CodexRecord: Decodable, Hashable {
     var threadId: String?
     var status: Status
     var since: String?
+    /// When its last turn began; nil when the rollout's tail does not reach back to it.
+    var turnStartedAt: String?
     var title: String
     var termProgram: String?
 }
@@ -75,18 +77,20 @@ func openFiles(_ pid: Int) -> OpenFiles? {
 }
 
 /// The last task_started vs task_complete/turn_aborted in a rollout tail.
-func classifyRollout(_ tail: String) -> (status: Status, since: String?) {
+func classifyRollout(_ tail: String) -> (status: Status, since: String?, turnStartedAt: String?) {
     let started = tail.range(of: #""type":"task_started""#, options: .backwards)
     // an interrupted turn (Esc) ends with turn_aborted instead of task_complete
     let complete = [#""type":"task_complete""#, #""type":"turn_aborted""#]
         .compactMap { tail.range(of: $0, options: .backwards) }
         .max { $0.lowerBound < $1.lowerBound }
-    guard let at = [started, complete].compactMap({ $0?.lowerBound }).max() else { return (.unknown, nil) }
-    let lineStart = tail[..<at].lastIndex(of: "\n").map { tail.index(after: $0) } ?? tail.startIndex
-    let lineEnd = tail[at...].firstIndex(of: "\n") ?? tail.endIndex
-    let ts = tail[lineStart..<lineEnd].firstMatch(of: #/"timestamp":"([^"]+)"/#).map { String($0.1) }
+    guard let at = [started, complete].compactMap({ $0?.lowerBound }).max() else { return (.unknown, nil, nil) }
+    func timestamp(_ at: String.Index) -> String? {
+        let lineStart = tail[..<at].lastIndex(of: "\n").map { tail.index(after: $0) } ?? tail.startIndex
+        let lineEnd = tail[at...].firstIndex(of: "\n") ?? tail.endIndex
+        return tail[lineStart..<lineEnd].firstMatch(of: #/"timestamp":"([^"]+)"/#).map { String($0.1) }
+    }
     let finished = (complete?.lowerBound).map { c in started.map { c > $0.lowerBound } ?? true } ?? false
-    return (finished ? .wait : .busy, ts)
+    return (finished ? .wait : .busy, timestamp(at), (started?.lowerBound).flatMap(timestamp))
 }
 
 /// The rollout's first line is `session_meta`; its payload carries id, cwd, timestamp.
@@ -169,7 +173,7 @@ func loadCodexSessions(
         let m = transcript.flatMap(meta)
         cwd = cwd ?? m?["cwd"] as? String ?? ""
         let threadId = m?["id"] as? String
-        let (status, since) = transcript.map { classifyRollout(readTail($0, bytes: tailBytes)) } ?? (.unknown, nil)
+        let (status, since, turnStartedAt) = transcript.map { classifyRollout(readTail($0, bytes: tailBytes)) } ?? (.unknown, nil, nil)
         return CodexRecord(
             pid: t.pid,
             ppid: t.ppid,
@@ -179,6 +183,7 @@ func loadCodexSessions(
             threadId: threadId,
             status: status,
             since: since,
+            turnStartedAt: turnStartedAt,
             title: threadId.flatMap { titles[$0] }.nonEmpty ?? "",
             termProgram: envOf(pid: t.pid, keys: ["TERM_PROGRAM"])["TERM_PROGRAM"]
         )

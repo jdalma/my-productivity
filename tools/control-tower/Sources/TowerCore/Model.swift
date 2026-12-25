@@ -37,6 +37,10 @@ public struct StateFile: Codable, Hashable, Sendable {
     public var state: String?
     public var reason: String?
     public var updatedAt: String?
+    /// my-team's hook wrote it, not the worker. Not in the JSON.
+    public var byHook = false
+    /// When the file was written, there when it does not say itself. Not in the JSON.
+    public var writtenAt: String?
 
     public init(state: String?, reason: String?, updatedAt: String?) {
         self.state = state
@@ -90,8 +94,12 @@ public struct Session: Codable, Hashable, Sendable {
     public var dialog: OpenDialog?
     /// Its turn ended with a command of its own still running in the background. Not in the JSON.
     public var backgroundCommand = false
-    /// When its last prompt came in; nil when the agent does not say. Not in the JSON.
+    /// When its last prompt came in, or a Codex turn last began; nil when the agent does not say. Not in the JSON.
     public var promptedAt: String?
+    /// The conversation its pane had before it moved to the background, where it goes on in `transcript`. Not in the JSON.
+    public var leftTranscript: String?
+    /// Every conversation it runs: none of them is over.
+    public var transcripts: [String] { [transcript, leftTranscript].compactMap { $0 } }
 
     public init(
         handle: String, agent: AgentKind, pid: Int, cwd: String, startedAt: String?,
@@ -171,6 +179,9 @@ public struct Worker: Codable, Hashable, Sendable {
     /// How many reads in a row, up to `readsToMissTheProcess`, found its pane with nothing but a shell in it. Not in
     /// the JSON.
     public var shellOnlyReads = 0
+    /// When the turn it is in, or its last one, began, as far as the reads show, in epoch milliseconds. Not
+    /// in the JSON.
+    public var turnBegan: Double?
 
     /// One read is not enough: a worker just started has only the shell its CLI is typed into.
     static let readsToMissTheProcess = 2

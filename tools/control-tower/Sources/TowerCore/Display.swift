@@ -126,9 +126,9 @@ public func looseColumns(_ board: Board) -> [(agent: AgentKind, sessions: [Sessi
 }
 
 /// How the board shows a session or worker. Highest priority first: a dead worker is stopped,
-/// one whose pane has only its shell left has no process, a permission prompt always needs the user,
-/// a worker that reported `done` stays done even on its turn (unless a busy turn began after that
-/// report), then my turn, working, idle.
+/// one whose pane has only its shell left has no process, an open dialog always needs the user, a worker
+/// that reported `done` stays done even on its turn (unless a busy turn began after that report), then my
+/// turn, working, idle.
 public enum WorkerDisplayState: Equatable, Sendable {
     case stopped
     /// Its pane is there, its CLI is not.
@@ -168,7 +168,7 @@ public func displayState(_ s: Session) -> WorkerDisplayState {
 public func displayState(_ w: Worker) -> WorkerDisplayState {
     if !w.alive { return .stopped }
     if w.noProcess { return .noProcess }
-    if w.permissionPrompt { return displayState(w.session) }
+    if w.permissionPrompt || w.dialog != nil { return displayState(w.session) }
     if w.stateFile?.state == "done" {
         // For a busy session `since` is when the turn started; an unparseable time keeps done.
         let reported = parseISO(w.stateFile?.updatedAt), turnStart = parseISO(w.since)
@@ -178,12 +178,11 @@ public func displayState(_ w: Worker) -> WorkerDisplayState {
     return displayState(w.session)
 }
 
-/// The `failed` or `blocked` a worker wrote in its status.json, with its reason; nil once a later turn began. A
-/// background command's end starts a turn without a prompt, so a busy session's `since` counts too.
+/// The `failed` or `blocked` a worker wrote in its status.json, with its reason; nil once a later turn began. my-team's
+/// hook writes `blocked` there too while a dialog is open, which the row's own state says.
 public func reportedTrouble(_ w: Worker) -> StateFile? {
-    guard let report = w.stateFile, ["failed", "blocked"].contains(report.state) else { return nil }
-    let turnStart = [w.promptedAt, w.status == .busy ? w.since : nil].compactMap(parseISO).max()
-    if let reported = parseISO(report.updatedAt), let turnStart, reported < turnStart { return nil }
+    guard let report = w.stateFile, !report.byHook, ["failed", "blocked"].contains(report.state) else { return nil }
+    if let reported = parseISO(report.updatedAt) ?? parseISO(report.writtenAt), let began = w.turnBegan, reported < began { return nil }
     return report
 }
 

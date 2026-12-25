@@ -117,9 +117,9 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
 - 기록 (history): the ended Claude Code or Codex sessions outside any team, newest first, Claude or Codex picked
   above the list. A team's workers are not listed there: 팀 실행 starts a stopped team again.
 - Worker line: under an unfolded team, each worker's state icon, name, folder (when it is not the name) and time in
-  the state. The icon: a spinner while it works, a red mark for a permission prompt, a green check when done, and an
-  orange hand only for a worker the user owes an answer on the team's task board (it asked a decision still open, or
-  its task is stopped for one). A worker whose turn only ended, or that rests, has no icon, its place left empty; the
+  the state. The icon: a spinner while it works, a red mark for a permission prompt, a green check when done, a red
+  cross when its pane has no process but a shell (프로세스 없음), and an orange hand only for a worker the user owes an
+  answer on the team's task board (it asked a decision still open, or its task is stopped for one). A worker whose turn only ended, or that rests, has no icon, its place left empty; the
   tooltip still says its state. A session outside any team has the hand whenever its turn ended. A worker whose folder is a git work tree with changes has `+N −M` before the time: the lines added and
   removed against the base the diff window uses (a base picked there too), its 커밋된 변경 and 미커밋 변경 counts
   added up, so a line committed and then changed again counts twice. Untracked files count as added lines by the
@@ -269,7 +269,7 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
 Notifications and Open at Login need the `.app` bundle; `swift run TowerApp` works without them.
 The bundle is ad-hoc signed, not notarized: a personal tool built on this Mac.
 
-A card is **your turn** when the agent finished its turn and has no unread peer mail, or a permission prompt is on screen. A worker my-team reports dead is never your turn.
+A card is **your turn** when the agent finished its turn and has no unread peer mail, or a permission prompt or a question of the agent's is open. A worker my-team reports dead is never your turn.
 
 Clicking a card:
 

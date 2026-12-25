@@ -26,15 +26,16 @@ private func paneFile(at seconds: Double = 0, _ fields: [String: Any]) -> Claude
 private let shell = PsRow(pid: shellPid, ppid: 1, args: "-zsh")
 private let cli = PsRow(pid: cliPid, ppid: shellPid, args: "claude --model opus")
 
-private func read(_ claude: [ClaudeRecord], rows: [PsRow] = [shell, cli], screen: String = "❯ ", spool: Int = 0,
-                  state: StateFile? = nil, after previous: Board? = nil) -> Board {
+private let devPane = Pane(session: teamSession, window: "@1", pane: "%1", pid: shellPid, dead: false, windowIndex: nil,
+                           layout: nil, workerName: "dev", title: "", cwd: "/w")
+
+private func read(_ claude: [ClaudeRecord], codex: [CodexRecord] = [], rows: [PsRow] = [shell, cli], screen: String = "❯ ",
+                  spool: Int = 0, state: StateFile? = nil, teams: [RawTeam]? = nil, after previous: Board? = nil) -> Board {
     var d = CollectDeps.stub
-    d.listPanes = {
-        [Pane(session: teamSession, window: "@1", pane: "%1", pid: shellPid, dead: false, windowIndex: nil, layout: nil,
-              workerName: "dev", title: "", cwd: "/w")]
-    }
+    d.listPanes = { [devPane] }
+    d.loadCodexSessions = { _ in codex }
     d.loadTeams = { _ in
-        [RawTeam(teamName: "demo", session: teamSession + ":0", startedAt: nil, teamAlive: true, workers: [
+        teams ?? [RawTeam(teamName: "demo", session: teamSession + ":0", startedAt: nil, teamAlive: true, workers: [
             RawWorker(name: "dev", paneId: "%1", alive: true, state: state?.state, reason: state?.reason,
                       stateUpdatedAt: state?.updatedAt, spool: spool, unread: 0, sentPending: 0),
         ])]
@@ -72,6 +73,48 @@ private func job(at seconds: Double, _ fields: [String: Any]) -> ClaudeRecord {
     #expect(displayState(dev(read([parked]))) == .idle(since: iso(0)))
     let idleWhenMoved = paneFile(["status": "idle", "parkedJobId": "b0f4b375"])
     #expect(displayState(dev(read([idleWhenMoved]))) == .waitingForUser(since: iso(0)))
+}
+
+/// The sessions `~/.claude` holds once a session moved to the background and its job's process is gone.
+private func afterTheJobsProcess(state: String?, procStart: String = "") throws -> [ClaudeRecord] {
+    let home = try myTeamBase()
+    defer { try? FileManager.default.removeItem(atPath: home) }
+    let me = ProcessInfo.processInfo.processIdentifier
+    try write("\(home)/sessions/\(me).json", """
+        {"pid":\(me),"sessionId":"left","cwd":"/w","status":"busy","statusUpdatedAt":\(t0),"parkedJobId":"b0f4b375",
+         "procStart":"\(procStart)","tmux":"\(teamSession):@1.%1"}
+        """)
+    for id in ["left", "moved"] { try write("\(home)/projects/-w/\(id).jsonl", "{}\n") }
+    if let state {
+        try write("\(home)/jobs/b0f4b375/state.json", """
+            {"state":"\(state)","sessionId":"moved","cwd":"/w","lastTerminalAt":"\(iso(90))"}
+            """)
+    }
+    return loadClaudeSessions(dir: "\(home)/sessions", projectsDir: "\(home)/projects", jobsDir: "\(home)/jobs")
+}
+
+@Test func aMovedSessionThatEndedStaysMyTurnOnceItsProcessIsGone() throws {
+    for state in ["done", "stopped", "failed"] {
+        let w = dev(read(try afterTheJobsProcess(state: state)))
+        #expect(displayState(w) == .waitingForUser(since: iso(90)), "\(state)")
+        #expect(w.myTurn && w.transcript?.hasSuffix("/-w/moved.jsonl") == true, "\(state)")
+    }
+    for state in ["starting", "working", nil] {
+        #expect(displayState(dev(read(try afterTheJobsProcess(state: state)))) == .idle(since: iso(0)), "\(state ?? "no job file")")
+    }
+}
+
+@Test func aMovedSessionWhoseOwnProcessIsGoneLeavesNothing() throws {
+    let reused = PsRow(pid: Int(ProcessInfo.processInfo.processIdentifier), ppid: 1, args: "vim", lstart: "2026-12-25T01:00:00.000Z")
+    let b = read(try afterTheJobsProcess(state: "done", procStart: "Thu Oct 29 10:35:09 2026"), rows: [shell, cli, reused])
+    #expect(b.loose.isEmpty && !dev(b).myTurn)
+}
+
+@Test func theConversationAMovedSessionLeftIsNotOver() {
+    let b = read([file(980, at: 0, ["status": "busy", "parkedJobId": "b0f4b375"]), job(at: 30, ["status": "busy"])])
+    let facts = [980, 950].map { TranscriptFacts(path: "/p/-w/s\($0).jsonl", id: "s\($0)", agent: .claude, title: "t", cwd: "/w") }
+    let history = historySessions(facts, codexTitles: [:], liveTranscripts: runningTranscripts(b))
+    #expect(history.count == 2 && history.allSatisfy(\.live), "resuming either would run it twice")
 }
 
 @Test func aJobNoPaneIsParkedOnStaysASessionOfItsOwn() {
@@ -131,6 +174,13 @@ private func job(at seconds: Double, _ fields: [String: Any]) -> ClaudeRecord {
     #expect(state("dialog open", spool: 1) == .idle(since: iso(5)))
 }
 
+@Test func aQuestionAskedAfterDoneShowsBeforeIt() {
+    let done = StateFile(state: "done", reason: nil, updatedAt: iso(100))
+    func state(_ fields: [String: Any]) -> WorkerDisplayState { displayState(dev(read([paneFile(at: 210, fields)], state: done))) }
+    #expect(state(["status": "waiting", "waitingFor": "input needed"]) == .waitingForUser(since: iso(210)))
+    #expect(state(["status": "idle"]) == .done(since: iso(100)))
+}
+
 @Test func aSessionOutsideTmuxSaysItsPermissionPrompt() {
     let b = read([file(980, at: 5, ["status": "waiting", "waitingFor": "permission prompt"])])
     #expect(b.loose.map(displayState) == [.permission(since: iso(5))])
@@ -162,5 +212,70 @@ private func job(at seconds: Double, _ fields: [String: Any]) -> ClaudeRecord {
     #expect(shown("idle", since: 110, promptedAt: 50, failed) == failed)
     for state in ["idle", "working", "done"] {
         #expect(shown("idle", since: 110, promptedAt: 50, StateFile(state: state, reason: "x", updatedAt: iso(100))) == nil, "\(state)")
+    }
+}
+
+/// One read after another of a worker whose status.json holds `state`: Claude Code's status, its `since`, its prompt's time.
+private func trouble(_ state: StateFile, _ reads: (status: String, since: Double, promptedAt: Double)...) -> [Bool] {
+    var last: Board?
+    return reads.map { r in
+        var fields: [String: Any] = ["status": r.status, "promptedAt": t0 + r.promptedAt * 1000]
+        if r.status == "waiting" { fields["waitingFor"] = "permission prompt" }
+        last = read([paneFile(at: r.since, fields)], state: state, after: last)
+        return reportedTrouble(dev(last!)) != nil
+    }
+}
+
+private let blockedAt100 = StateFile(state: "blocked", reason: "no VPN", updatedAt: iso(100))
+
+@Test func aFailureALaterTurnPassedStaysAwayOnceThatTurnEnds() {
+    #expect(trouble(blockedAt100, ("busy", 50, 50), ("idle", 110, 50), ("busy", 200, 50), ("idle", 210, 50)) == [true, true, false, false],
+            "the end of a background command starts a turn without a prompt")
+    #expect(trouble(blockedAt100, ("idle", 110, 50), ("idle", 210, 200)) == [true, false], "a whole turn between two reads")
+}
+
+@Test func theTurnThatWroteTheFailureKeepsIt() {
+    #expect(trouble(blockedAt100, ("busy", 50, 50), ("busy", 50, 110), ("idle", 130, 110)) == [true, true, true], "a prompt typed while it works")
+    #expect(trouble(blockedAt100, ("busy", 50, 50), ("waiting", 110, 50), ("busy", 120, 50), ("idle", 130, 50)) == [true, true, true, true],
+            "a permission given")
+}
+
+@Test func aCodexWorkersFailureGoesWithItsNextTurn() {
+    let rows = [shell, PsRow(pid: cliPid, ppid: shellPid, args: "codex")]
+    func shown(_ events: (type: String, at: Double)...) -> Bool {
+        let tail = events.map { #"{"timestamp":"\#(iso($0.at))","type":"event_msg","payload":{"type":"\#($0.type)"}}"# }.joined(separator: "\n")
+        let r = classifyRollout(tail)
+        let codex = CodexRecord(pid: cliPid, ppid: shellPid, cwd: "/w", startedAt: nil, transcript: nil, threadId: nil, status: r.status,
+                                since: r.since, turnStartedAt: r.turnStartedAt, title: "", termProgram: nil)
+        return reportedTrouble(dev(read([], codex: [codex], rows: rows, state: blockedAt100))) != nil
+    }
+    #expect(shown(("task_started", 50), ("task_complete", 110)))
+    #expect(!shown(("task_started", 50), ("task_complete", 110), ("task_started", 200), ("task_complete", 210)))
+}
+
+/// The worker of a team on disk whose status.json holds `status`, written at `writtenAt`.
+private func devOnDisk(_ status: String, writtenAt: Double = 100, _ claude: ClaudeRecord) throws -> Worker {
+    let base = try myTeamBase()
+    defer { try? FileManager.default.removeItem(atPath: base) }
+    let path = "\(try writeTeam(base, "demo", session: teamSession + ":0", workers: ["dev"]))/workers/dev/status.json"
+    try write(path, status)
+    try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: t0 / 1000 + writtenAt)], ofItemAtPath: path)
+    return dev(read([claude], teams: try loadTeams(base: base, panes: [devPane])))
+}
+
+@Test func whatMyTeamsHookWroteIsNotTheWorkersWord() throws {
+    let asking = paneFile(at: 100, ["status": "waiting", "waitingFor": "permission prompt", "promptedAt": t0 + 50_000])
+    let fields = #""state":"blocked","reason":"Claude needs your permission to use Bash","updated_at":"\#(iso(100))""#
+    #expect(reportedTrouble(try devOnDisk("{\(fields),\"by\":\"hook\"}", asking)) == nil)
+    #expect(reportedTrouble(try devOnDisk("{\(fields)}", asking))?.reason == "Claude needs your permission to use Bash")
+}
+
+@Test func aFailureWithoutATimeIsAsOldAsItsFile() throws {
+    func shown(_ status: String, prompted: Double) throws -> Bool {
+        reportedTrouble(try devOnDisk(status, paneFile(at: 300, ["status": "idle", "promptedAt": t0 + prompted * 1000]))) != nil
+    }
+    for status in [#"{"state":"blocked","reason":"no VPN"}"#, #"{"state":"blocked","reason":"no VPN","updated_at":"just now"}"#] {
+        #expect(try shown(status, prompted: 50), "\(status)")
+        #expect(try !shown(status, prompted: 200), "\(status)")
     }
 }

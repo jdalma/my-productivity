@@ -58,7 +58,7 @@ cd plugins/workflow/skills/my-team-closeout/scripts && python3 test_closeout_con
 cd plugins/workflow/skills/session-resume/scripts && python3 test_sessions.py
 ```
 
-GitHub Actions(`.github/workflows/ci.yml`)가 같은 명령을 PR마다 돌린다. 실제 private-patterns 파일은 CI에 없다.
+GitHub Actions(`.github/workflows/ci.yml`)가 같은 명령을 main에 push될 때 돌린다. PR에서는 돌지 않는다. 브랜치에서 돌리려면 `gh workflow run ci.yml --ref <브랜치>`로 직접 시작한다. 실제 private-patterns 파일은 CI에 없다.
 
 ## 운영 원칙
 

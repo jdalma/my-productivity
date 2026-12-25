@@ -10,7 +10,7 @@ import { join } from 'path';
 
 import { validateConfig } from '../../src/config/parser.js';
 
-const cfg = (top = {}, worker = {}) => ({ team_name: 'demo', workers: [{ name: 'a', agent_type: 'claude', cwd: tmpdir(), ...worker }], ...top });
+const cfg = (top = {}, worker = {}) => ({ team_name: 'demo', workers: [{ name: 'wa', agent_type: 'claude', cwd: tmpdir(), ...worker }], ...top });
 
 function withBase(base, fn) {
     const saved = process.env.MY_TEAM_STATE_ROOT_BASE;

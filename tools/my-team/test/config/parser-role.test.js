@@ -34,7 +34,7 @@ function cfg(cwd, workers) {
 
 test('no roles anywhere → legacy peer mode, role null on every worker', () => {
     withCwd((cwd) => {
-        const c = validateConfig(cfg(cwd, [{ name: 'a' }, { name: 'b' }]));
+        const c = validateConfig(cfg(cwd, [{ name: 'wa' }, { name: 'wb' }]));
         assert.deepEqual(c.workers.map((w) => w.role), [null, null]);
     });
 });
@@ -52,7 +52,7 @@ test('any role present → undeclared workers default to worker', () => {
 test('roles without any orchestrator are rejected', () => {
     withCwd((cwd) => {
         assert.throws(
-            () => validateConfig(cfg(cwd, [{ name: 'a', role: 'worker' }, { name: 'b' }])),
+            () => validateConfig(cfg(cwd, [{ name: 'wa', role: 'worker' }, { name: 'wb' }])),
             /no 'orchestrator'/
         );
     });
@@ -72,7 +72,7 @@ test('multiple orchestrators are allowed (two-hub team)', () => {
 test('invalid role value is rejected', () => {
     withCwd((cwd) => {
         assert.throws(
-            () => validateConfig(cfg(cwd, [{ name: 'a', role: 'leader' }])),
+            () => validateConfig(cfg(cwd, [{ name: 'wa', role: 'leader' }])),
             /role must be one of orchestrator\|worker/
         );
     });

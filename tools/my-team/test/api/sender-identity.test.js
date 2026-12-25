@@ -98,10 +98,10 @@ test('a config cannot set a worker\'s identity variables (e)', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'my-team-identity-cfg-'));
     try {
         for (const key of ['MY_TEAM_WORKER', 'OMC_TEAM_WORKER', 'MY_TEAM_STATE_ROOT']) {
-            assert.throws(() => validateConfig({ team_name: 'ee', workers: [{ name: 'a', agent_type: 'claude', cwd, env: { [key]: 'e/pm' } }] }),
+            assert.throws(() => validateConfig({ team_name: 'ee', workers: [{ name: 'wa', agent_type: 'claude', cwd, env: { [key]: 'e/pm' } }] }),
                 new RegExp(`env\\.${key}.*set by my-team`), key);
         }
-        assert.doesNotThrow(() => validateConfig({ team_name: 'ee', workers: [{ name: 'a', agent_type: 'claude', cwd, env: { FOO: 'bar' } }] }));
+        assert.doesNotThrow(() => validateConfig({ team_name: 'ee', workers: [{ name: 'wa', agent_type: 'claude', cwd, env: { FOO: 'bar' } }] }));
     } finally {
         rmSync(cwd, { recursive: true, force: true });
     }

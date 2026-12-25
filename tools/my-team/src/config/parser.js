@@ -12,7 +12,7 @@ import { isAbsolute, join, resolve, dirname } from 'path';
 import { homedir } from 'os';
 
 import { getStateRootBase } from '../lib/state-root.js';
-import { validateTeamName } from '../lib/team-name.js';
+import { validateTeamName, workerNameKey } from '../lib/team-name.js';
 import { DENY_RULES } from '../lib/worker-guard.js';
 import { USER } from '../board/core/rules.js';
 
@@ -31,7 +31,8 @@ function refuseUnknown(object, known, where) {
     if (unknown.length) throw new Error(`${where} has no ${unknown.map((key) => `'${key}'`).join(', ')}. It takes: ${known.join(', ')}`);
 }
 
-export const WORKER_NAME_PATTERN = /^[a-zA-Z0-9-]+$/;
+// two or more: sanitizeName, which every api command puts a name through, refuses one
+export const WORKER_NAME_PATTERN = /^[a-zA-Z0-9-]{2,}$/;
 
 function expandTilde(p) {
     if (!p) return p;
@@ -204,13 +205,13 @@ export function validateWorker(w, idx, seen) {
 
     // AC-19: worker name pattern
     if (typeof w.name !== 'string' || !WORKER_NAME_PATTERN.test(w.name)) {
-        throw new Error(`${where}.name must match /^[a-zA-Z0-9-]+$/. Got: ${JSON.stringify(w.name)}`);
+        throw new Error(`${where}.name must match ${WORKER_NAME_PATTERN}. Got: ${JSON.stringify(w.name)}`);
     }
     if (w.name === USER) throw new Error(`${where}.name '${USER}' is kept for the user, who records answers on the board as '${USER}'`);
-    if (seen.has(w.name)) {
-        throw new Error(`Duplicate worker name: ${w.name}`);
+    if (seen.has(workerNameKey(w.name))) {
+        throw new Error(`Duplicate worker name: ${w.name} (compared ignoring case, up to 50 characters)`);
     }
-    seen.add(w.name);
+    seen.add(workerNameKey(w.name));
 
     // AC-20: cwd absolute or ~
     if (typeof w.cwd !== 'string' || !isAbsoluteOrTilde(w.cwd)) {

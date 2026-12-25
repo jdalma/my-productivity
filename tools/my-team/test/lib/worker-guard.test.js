@@ -187,7 +187,7 @@ test('hooks given to guardLaunch go into a claude worker\'s settings beside its 
 test('config: deny is an optional list of push and repo-write', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'mt-guard-cfg-'));
     try {
-        const one = (deny) => validateConfig({ team_name: 'gg', workers: [{ name: 'a', agent_type: 'claude', cwd, ...(deny === undefined ? {} : { deny }) }] }).workers[0].deny;
+        const one = (deny) => validateConfig({ team_name: 'gg', workers: [{ name: 'wa', agent_type: 'claude', cwd, ...(deny === undefined ? {} : { deny }) }] }).workers[0].deny;
         assert.deepEqual(one(undefined), []);
         assert.deepEqual(one(['push']), ['push']);
         assert.deepEqual(one(['repo-write', 'push']), ['push', 'repo-write']);

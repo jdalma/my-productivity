@@ -267,7 +267,7 @@ final class ChangesState {
     func load(workspace: String) async {
         let (read, mine) = (reads.diff, Reading(workspace: workspace, pins: pins))
         reading = mine
-        let next = await Task.detached { read(mine.workspace, mine.pins) }.value
+        let next = await onOwnThread { read(mine.workspace, mine.pins) }
         guard reading == mine else { return }
         reading = nil
         // assigning an unchanged diff would redraw every unfolded line

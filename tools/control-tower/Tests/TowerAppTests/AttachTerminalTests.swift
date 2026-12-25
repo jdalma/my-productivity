@@ -1,4 +1,5 @@
 import AppKit
+import os
 @testable import SwiftTerm
 import Testing
 @testable import TowerApp
@@ -145,6 +146,22 @@ func theTerminalDrawsInD2CodingAtTheSizeItIsGiven() {
         try await wait("the syllable, then the key \(k.code)") { program.read.count >= expected.count }
         #expect(program.read == expected)
     }
+}
+
+/// SwiftTerm forks: its program holds each descriptor of the app's that is not closed for it. A command's pipe held so
+/// ends only with the terminal, and whoever reads the command waits as long.
+@MainActor @Test func aTerminalHoldsNoPipeOfACommandBeingStarted() async throws {
+    let pipe = childPipe()
+    let program = try await RawProgram()
+    defer { program.end() }
+    try pipe.fileHandleForWriting.close()
+    let ended = OSAllocatedUnfairLock(initialState: false)
+    Thread {
+        _ = pipe.fileHandleForReading.readDataToEndOfFile()
+        ended.withLock { $0 = true }
+    }.start()
+    try await wait("the pipe ends") { ended.withLock { $0 } }
+    #expect(program.terminal.process.running)
 }
 
 /// Stands in for tmux: the client draws and stays until its terminal goes, `list-panes` prints `panes`, and any other

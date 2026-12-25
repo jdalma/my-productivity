@@ -62,7 +62,7 @@ import TowerCore
         process.arguments = arguments
         process.currentDirectoryURL = URL(fileURLWithPath: key.root)
         process.environment = languageServerEnvironment()
-        let stdin = Pipe(), stdout = Pipe()
+        let stdin = childPipe(), stdout = childPipe()
         // a write to a server that has ended fails; without this its SIGPIPE ends the app
         _ = fcntl(stdin.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         process.standardInput = stdin

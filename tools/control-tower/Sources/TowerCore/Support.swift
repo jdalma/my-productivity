@@ -166,6 +166,23 @@ public func startProgram(_ exe: String, _ args: [String], env: [String: String],
     return pid
 }
 
+/// What `work` returns, for work that blocks for as long as a child runs: it gets a thread of its own. Swift runs all
+/// the app's tasks on as many threads as the Mac has cores, and with each of them blocked no task goes on.
+public func onOwnThread<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    await withCheckedContinuation { c in Thread { c.resume(returning: work()) }.start() }
+}
+
+/// A pipe for a child's input or output, which only that child gets. SwiftTerm forks for a terminal, and its program
+/// holds each descriptor not marked close-on-exec: a command's pipe taken so ends only with the terminal, and the
+/// command's reader waits as long.
+/// ponytail: a fork between the pipe's making and its marking still takes it (macOS has no pipe2); one lock around
+/// both and the terminal's start if that shows.
+public func childPipe() -> Pipe {
+    let pipe = Pipe()
+    for end in [pipe.fileHandleForReading, pipe.fileHandleForWriting] { _ = fcntl(end.fileDescriptor, F_SETFD, FD_CLOEXEC) }
+    return pipe
+}
+
 /// Runs `argv` directly, never through a shell. A non-zero exit is a result, not a
 /// throw; the caller decides what to do with the output. Throws only when
 /// the program cannot be found or started.
@@ -188,7 +205,7 @@ func runCommand(_ argv: [String], timeout: TimeInterval, base: [String: String] 
     FileManager.default.createFile(atPath: errURL.path, contents: nil)
     defer { try? FileManager.default.removeItem(at: errURL) }
     let errFile = try FileHandle(forWritingTo: errURL)
-    let out = Pipe()
+    let out = childPipe()
     // from a file, like stderr: a pipe would need a writer beside the reader of stdout
     let inURL = FileManager.default.temporaryDirectory.appending(path: "tower-\(UUID().uuidString).in")
     defer { try? FileManager.default.removeItem(at: inURL) }

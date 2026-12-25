@@ -19,13 +19,29 @@ enum GitRead: String, CaseIterable {
 }
 
 /// `-C dir` with the argument list as argv elements, never a shell. `--no-optional-locks` keeps
-/// a status-like read from taking the index lock; `core.quotepath=off` (set through the environment,
-/// so argv has no config flag) keeps paths unescaped.
+/// a status-like read from taking the index lock.
 func git(_ cmd: GitRead, _ args: [String], in dir: String, maxOutput: Int? = nil, input: Data? = nil) throws -> CommandResult {
     try runCommand(["git", "--no-optional-locks", "-C", dir, cmd.rawValue] + args,
-                   timeout: 20, env: ["GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.quotepath", "GIT_CONFIG_VALUE_0": "off"],
-                   input: input, maxOutput: maxOutput)
+                   timeout: gitTimeLimit, env: gitEnvironment, input: input, maxOutput: maxOutput)
 }
+
+private let gitTimeLimit: TimeInterval = 20
+
+/// Settings go through the environment, so argv has no config flag. They win over the repository's own, which is
+/// another's input: a worker or a checked-in bare repository could name a program there for every refresh to run.
+private let gitEnvironment: [String: String] = {
+    let settings = [
+        ("core.quotepath", "off"),  // paths unescaped
+        ("core.fsmonitor", "false"),
+        ("safe.bareRepository", "explicit"),
+    ]
+    var env = ["GIT_OPTIONAL_LOCKS": "0", "GIT_CONFIG_COUNT": "\(settings.count)"]
+    for (i, (key, value)) in settings.enumerated() {
+        env["GIT_CONFIG_KEY_\(i)"] = key
+        env["GIT_CONFIG_VALUE_\(i)"] = value
+    }
+    return env
+}()
 
 /// The file at `path` on disk against `text`, an editor's buffer that is not saved (G4 I7, the banner's 비교): the
 /// disk's lines removed, the buffer's added. `git diff --no-index` reads the text from its standard input and writes
@@ -34,11 +50,38 @@ public func bufferDiff(path: String, text: String) -> FileDiff? {
     let url = URL(fileURLWithPath: path)
     let name = url.lastPathComponent
     // 0: the same, 1: they differ
-    guard let r = try? git(.diff, ["--no-index", "--no-color", "--", name, "-"], in: url.deletingLastPathComponent().path, input: Data(text.utf8)),
+    guard let r = try? git(.diff, ["--no-index", "--no-color", "--no-ext-diff", "--no-textconv", "--", name, "-"], in: url.deletingLastPathComponent().path, input: Data(text.utf8)),
           r.status == 0 || r.status == 1 else { return nil }
     var file = parseUnifiedDiff(r.stdout).first ?? FileDiff(path: name, added: 0, removed: 0, binary: false, lines: [])
     file.path = name
     return file
+}
+
+/// Why `r` is no answer, as the app shows it; nil for a run that succeeded.
+func gitFailure(_ cmd: GitRead, _ r: CommandResult) -> CommandError? {
+    switch r.status {
+    case 0: nil
+    // the signals `runCommand` ends a child with at its time limit; git's own exit statuses are others
+    case SIGTERM, SIGKILL: CommandError(description: "git \(cmd.rawValue) 실패: \(Int(gitTimeLimit))초 안에 끝나지 않음")
+    default:
+        CommandError(description: "git \(cmd.rawValue) 실패: "
+            + (r.stderr.split(separator: "\n").first.map { String($0.prefix(300)) } ?? "종료 코드 \(r.status)"))
+    }
+}
+
+/// Stdout of a successful run; throws why there is none.
+private func read(_ cmd: GitRead, _ args: [String], in dir: String) throws -> String {
+    let r = try git(cmd, args, in: dir)
+    if let failure = gitFailure(cmd, r) { throw failure }
+    return r.stdout
+}
+
+/// `read` for a lookup, which exits 1 when what it looks for is not there: nil then.
+private func lookUp(_ cmd: GitRead, _ args: [String], in dir: String) throws -> String? {
+    let r = try git(cmd, args, in: dir)
+    if r.status == 1 { return nil }
+    if let failure = gitFailure(cmd, r) { throw failure }
+    return r.stdout
 }
 
 /// Stdout of a successful run; nil when git is missing or exits non-zero.
@@ -56,11 +99,23 @@ public struct DiffLine: Hashable, Sendable {
     public var text: String
     /// Character offsets of `text` that differ from the paired line, computed once at parse time (WordDiff.swift).
     public var changes: [Range<Int>] = []
-    /// Syntax colors, filled after parsing by `highlighted(_:)` (Syntax.swift).
+    /// Syntax colors, filled after parsing by `highlightedLines` (Syntax.swift).
     public var syntax: [SyntaxSpan] = []
 }
 
 public struct FileDiff: Hashable, Sendable {
+    /// What happened to the file besides its lines.
+    public enum Change: Hashable, Sendable {
+        case modified, added, deleted
+        case renamed(from: String)
+    }
+
+    /// Its git mode before and after, "100644" and "100755".
+    public struct ModeChange: Hashable, Sendable {
+        public var old: String
+        public var new: String
+    }
+
     public var path: String
     public var added: Int
     public var removed: Int
@@ -70,6 +125,9 @@ public struct FileDiff: Hashable, Sendable {
     public var hiddenLines = 0
     /// The side-by-side rows of `lines`, computed with the word changes from the same pairs.
     public var split: [SplitRow] = []
+    public var change = Change.modified
+    /// nil when the mode stayed as it was.
+    public var modeChange: ModeChange?
 }
 
 public struct DiffSection: Hashable, Sendable {
@@ -78,6 +136,8 @@ public struct DiffSection: Hashable, Sendable {
     /// Untracked files read as all-added diffs, in `untracked` order. A path without one here (a symlink,
     /// an unreadable or oversized file, or one past `newFileLimit`) shows as a path only.
     public var newFiles: [FileDiff] = []
+    /// Why git could not read the section or a part of it: it then holds only what git did read. nil when git read it all.
+    public var failure: String?
     /// Counts untracked lines too, as `git diff` does after `git add -N`.
     public var added: Int { (files + newFiles).reduce(0) { $0 + $1.added } }
     public var removed: Int { files.reduce(0) { $0 + $1.removed } }
@@ -87,6 +147,8 @@ public enum BaseChoice: Hashable, Sendable {
     case resolved(ref: String, mergeBase: String)
     /// The pinned base no longer exists. Never replaced by another base.
     case pinnedMissing(String)
+    /// git failed while looking for the base: why.
+    case failed(String)
     case none
 }
 
@@ -95,13 +157,15 @@ public struct WorkspaceDiff: Hashable, Sendable {
     /// The folder the diff is limited to, relative to `toplevel` without a trailing slash; "" for the whole repo.
     public var scope: String = ""
     public var base: BaseChoice
-    /// nil unless the base resolved.
+    /// nil without a base; when git failed to look for one, a section that says so.
     public var committed: DiffSection?
     public var uncommitted: DiffSection
 }
 
 public enum WorkspaceDiffResult: Hashable, Sendable {
     case notARepo
+    /// git could not open the repository the folder is in: why.
+    case failed(String)
     case diff(WorkspaceDiff)
 }
 
@@ -132,65 +196,120 @@ private struct Workspace {
     /// literal: a folder named with `*`, `:(`, spaces or Hangul is the folder itself
     var spec: [String] { scope.isEmpty ? [] : [":(literal)\(scope)/"] }
 
-    init?(at path: String, pinnedBase: (_ toplevel: String) -> String?) {
-        guard let lines = out(.revParse, ["--show-toplevel", "--show-prefix"], in: path)?.split(separator: "\n", omittingEmptySubsequences: false),
-              let top = lines.first.map(String.init)?.nonEmpty else { return nil }
-        self.top = top
+    init(at path: String, pinnedBase: (_ toplevel: String) -> String?) throws {
+        let lines = try read(.revParse, ["--show-toplevel", "--show-prefix"], in: path).split(separator: "\n", omittingEmptySubsequences: false)
+        top = String(lines[0])
         scope = String(lines.dropFirst().first ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        base = resolveBase(top: top, pinned: pinnedBase(top))
+        do { base = try resolveBase(top: top, pinned: pinnedBase(top)) } catch {
+            base = headFailure(error, top).map { .failed("\($0)") } ?? .none
+        }
     }
 
     enum Output { case patch, lineCounts }
 
-    func text(_ output: Output) -> (committed: String?, uncommitted: String) {
-        var committed: String?
-        if case .resolved(let ref, _) = base {
-            committed = diffText(.diff, (output == .lineCounts ? ["--numstat"] : []) + ["\(ref)...HEAD"], spec, top)
+    /// The sections' raw diffs; `committed` is nil without a base.
+    func text(_ output: Output) -> (committed: Result<String, any Error>?, uncommitted: Result<String, any Error>) {
+        let counts = output == .lineCounts
+        var committed: Result<String, any Error>?
+        switch base {
+        case .resolved(let ref, _): committed = Result { try diffText(.diff, (counts ? ["--numstat"] : []) + ["\(ref)...HEAD"], spec, top) }
+        case .failed(let why): committed = .failure(CommandError(description: why))
+        case .pinnedMissing, .none: break
         }
-        return (committed, diffText(.diffIndex, [output == .lineCounts ? "--numstat" : "-p", "HEAD"], spec, top))
+        func uncommitted(from rev: String) -> Result<String, any Error> {
+            Result { try diffText(.diffIndex, [counts ? "--numstat" : "-p", rev], spec, top) }
+        }
+        let head = uncommitted(from: "HEAD")
+        guard case .failure(let error) = head else { return (committed, head) }
+        return (committed, headFailure(error, top).map { .failure($0) } ?? uncommitted(from: emptyTree))
     }
 
-    var untracked: [String] {
-        (out(.lsFiles, ["--others", "--exclude-standard", "-z", "--"] + spec, in: top) ?? "").split(separator: "\0").map(String.init)
+    func untracked() throws -> [String] {
+        try read(.lsFiles, ["--others", "--exclude-standard", "-z", "--"] + spec, in: top).split(separator: "\0").map(String.init)
+    }
+}
+
+/// The tree without files, which git knows in every SHA-1 repository.
+private let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+
+/// Why git failed with `error` on a command that reads HEAD; nil when HEAD names a branch without a commit, as after
+/// `git init`: git fails there, and nothing is wrong.
+private func headFailure(_ error: any Error, _ top: String) -> (any Error)? {
+    guard (try? git(.revParse, ["--verify", "--quiet", "HEAD"], in: top))?.status == 1 else { return error }
+    // 1 also when the branch's ref is broken; `symbolic-ref` fails only then
+    guard out(.symbolicRef, ["--quiet", "HEAD"], in: top) == nil else { return nil }
+    return CommandError(description: "HEAD가 가리키는 브랜치의 ref가 깨졌거나 읽을 수 없음")
+}
+
+/// Whether a repository is at `path` or above it by its files: git then failed to open one, it did not miss one.
+private func hasRepository(at path: String) -> Bool {
+    // a missing folder has no real path, and above a ".." left in one the walk never reaches "/"
+    var folder = URL(fileURLWithPath: realPath(path) ?? path).standardizedFileURL
+    while true {
+        let git = folder.appending(path: ".git").path
+        var isFolder: ObjCBool = false
+        // a worktree's .git is a file; a .git folder without a HEAD is no repository, and git looks above it
+        if FileManager.default.fileExists(atPath: git, isDirectory: &isFolder),
+           !isFolder.boolValue || FileManager.default.fileExists(atPath: git + "/HEAD") { return true }
+        if folder.path == "/" { return false }
+        folder.deleteLastPathComponent()
     }
 }
 
 public let defaultFileLineLimit = 2000
 
-/// The line counts of `workspaceDiff` without its diffs; nil outside a git work tree. `pins` is the picked base of
-/// each repo by toplevel. Untracked files count as the diff window counts them (`NewFileMemo`), a binary file as no lines.
+/// The line counts of `workspaceDiff` without its diffs; nil outside a git work tree, and when git could not read a
+/// part of them. `pins` is the picked base of each repo by toplevel. Untracked files count as the diff window counts
+/// them (`NewFileMemo`), a binary file as no lines.
 /// `taskBase` (T58), the start commit of the worker's task, counts the committed lines from it instead, when it is a
 /// commit there; else the base as without it. It is the board's, another worker's input: it is read after
 /// `--end-of-options` and only its full sha reaches the diff.
 public func diffTotal(at path: String, pins: [String: String] = [:], taskBase: String? = nil) -> DiffTotal? {
-    guard var w = Workspace(at: path, pinnedBase: { pins[$0] }) else { return nil }
+    guard var w = try? Workspace(at: path, pinnedBase: { pins[$0] }) else { return nil }
     if let taskBase, !taskBase.isEmpty,
        let sha = out(.revParse, ["--verify", "--quiet", "--end-of-options", "\(taskBase)^{commit}"], in: w.top)?.trimmed.nonEmpty,
-       let base = mergeBase(sha, w.top) {
+       let base = try? mergeBase(sha, w.top) {
         w.base = .resolved(ref: sha, mergeBase: base)
     }
     let text = w.text(.lineCounts)
+    guard let committed = try? text.committed?.get() ?? "", let uncommitted = try? text.uncommitted.get(),
+          let untracked = try? w.untracked() else { return nil }
     var total = DiffTotal()
-    for line in ((text.committed ?? "") + text.uncommitted).split(separator: "\n") {
+    for line in (committed + uncommitted).split(separator: "\n") {
         let counts = line.split(separator: "\t", maxSplits: 2)
         guard counts.count == 3 else { continue }
         // "-" for a binary file
         total.added += Int(counts[0]) ?? 0
         total.removed += Int(counts[1]) ?? 0
     }
-    total.added += newFileMemo.files(top: w.top, paths: w.untracked, limit: defaultFileLineLimit).reduce(0) { $0 + $1.added }
+    total.added += newFileMemo.files(top: w.top, paths: untracked, limit: defaultFileLineLimit).reduce(0) { $0 + $1.added }
     return total
 }
 
 /// `lineLimit` caps each file on its own: a large file never empties the files after it.
 public func workspaceDiff(at path: String, pinnedBase: String?, lineLimit: Int = defaultFileLineLimit) -> WorkspaceDiffResult {
-    guard let w = Workspace(at: path, pinnedBase: { _ in pinnedBase }) else { return .notARepo }
+    let w: Workspace
+    do { w = try Workspace(at: path, pinnedBase: { _ in pinnedBase }) } catch {
+        // "false": git opened the repository and the folder is no work tree of it, as one around a bare repository
+        let noWorkTree = out(.revParse, ["--is-inside-work-tree"], in: path)?.trimmed == "false"
+        return hasRepository(at: path) && !noWorkTree ? .failed("\(error)") : .notARepo
+    }
+    func section(_ slot: ParseMemo.Slot, _ text: Result<String, any Error>) -> DiffSection {
+        switch text {
+        case .success(let text): DiffSection(files: parseMemo.files(slot, text, lineLimit), untracked: [])
+        case .failure(let why): DiffSection(files: [], untracked: [], failure: "\(why)")
+        }
+    }
     let text = w.text(.patch)
-    let untracked = w.untracked
+    var uncommitted = section(.uncommitted, text.uncommitted)
+    do {
+        uncommitted.untracked = try w.untracked()
+        uncommitted.newFiles = newFileMemo.files(top: w.top, paths: uncommitted.untracked, limit: lineLimit)
+    } catch {
+        uncommitted.failure = uncommitted.failure ?? "\(error)"
+    }
     return .diff(WorkspaceDiff(toplevel: w.top, scope: w.scope, base: w.base,
-                               committed: text.committed.map { DiffSection(files: parseMemo.files(.committed, $0, lineLimit), untracked: []) },
-                               uncommitted: DiffSection(files: parseMemo.files(.uncommitted, text.uncommitted, lineLimit), untracked: untracked,
-                                                        newFiles: newFileMemo.files(top: w.top, paths: untracked, limit: lineLimit))))
+                               committed: text.committed.map { section(.committed, $0) }, uncommitted: uncommitted))
 }
 
 /// Local heads and remote-tracking branches, for the base picker. Never `origin/HEAD`.
@@ -324,39 +443,39 @@ public func fileAt(dir: String, rev: String, path: String) -> RevisionFile {
 // MARK: - Base resolution
 
 /// `spec` limits the paths; a rename across its edge is a delete inside it or an add inside it.
-private func diffText(_ cmd: GitRead, _ revs: [String], _ spec: [String], _ top: String) -> String {
-    out(cmd, ["--no-color", "--no-ext-diff", "--no-textconv", "-M", "--src-prefix=a/", "--dst-prefix=b/"] + revs + ["--"] + spec, in: top) ?? ""
+private func diffText(_ cmd: GitRead, _ revs: [String], _ spec: [String], _ top: String) throws -> String {
+    try read(cmd, ["--no-color", "--no-ext-diff", "--no-textconv", "-M", "--src-prefix=a/", "--dst-prefix=b/"] + revs + ["--"] + spec, in: top)
 }
 
-private func hasRef(_ full: String, _ top: String) -> Bool {
-    out(.revParse, ["--verify", "--quiet", "\(full)^{commit}"], in: top) != nil
+private func hasRef(_ full: String, _ top: String) throws -> Bool {
+    try lookUp(.revParse, ["--verify", "--quiet", "\(full)^{commit}"], in: top) != nil
 }
 
-private func mergeBase(_ ref: String, _ top: String) -> String? {
-    out(.mergeBase, ["HEAD", ref], in: top)?.trimmed.nonEmpty
+private func mergeBase(_ ref: String, _ top: String) throws -> String? {
+    try lookUp(.mergeBase, ["HEAD", ref], in: top)?.trimmed.nonEmpty
 }
 
 /// Pinned base first and final, exactly the ref that was picked; else origin/HEAD's branch, `main`, `master`.
-func resolveBase(top: String, pinned: String?) -> BaseChoice {
+private func resolveBase(top: String, pinned: String?) throws -> BaseChoice {
     if let pinned {
-        guard hasRef("refs/heads/\(pinned)", top) || hasRef("refs/remotes/\(pinned)", top) else { return .pinnedMissing(pinned) }
-        return mergeBase(pinned, top).map { .resolved(ref: pinned, mergeBase: $0) } ?? .none
+        guard try hasRef("refs/heads/\(pinned)", top) || hasRef("refs/remotes/\(pinned)", top) else { return .pinnedMissing(pinned) }
+        return try mergeBase(pinned, top).map { .resolved(ref: pinned, mergeBase: $0) } ?? .none
     }
-    let head = out(.symbolicRef, ["--quiet", "refs/remotes/origin/HEAD"], in: top)?.trimmed.stripPrefix("refs/remotes/origin/")
+    let head = try lookUp(.symbolicRef, ["--quiet", "refs/remotes/origin/HEAD"], in: top)?.trimmed.stripPrefix("refs/remotes/origin/")
     for name in [head, "main", "master"].compactMap({ $0 }) {
-        if let b = pickNamed(name, top) { return b }
+        if let b = try pickNamed(name, top) { return b }
     }
     return .none
 }
 
 /// A branch name `b` exists as `refs/heads/b` and/or `refs/remotes/origin/b`. With both, the ref
 /// whose merge-base with HEAD is newer wins; a tie goes to the local one.
-private func pickNamed(_ b: String, _ top: String) -> BaseChoice? {
-    let local = hasRef("refs/heads/\(b)", top) ? mergeBase(b, top) : nil
-    let remote = hasRef("refs/remotes/origin/\(b)", top) ? mergeBase("origin/\(b)", top) : nil
+private func pickNamed(_ b: String, _ top: String) throws -> BaseChoice? {
+    let local = try hasRef("refs/heads/\(b)", top) ? mergeBase(b, top) : nil
+    let remote = try hasRef("refs/remotes/origin/\(b)", top) ? mergeBase("origin/\(b)", top) : nil
     switch (local, remote) {
     case (let l?, let r?):
-        let remoteNewer = l != r && out(.mergeBase, ["--is-ancestor", l, r], in: top) != nil
+        let remoteNewer = try l != r && lookUp(.mergeBase, ["--is-ancestor", l, r], in: top) != nil
         return remoteNewer ? .resolved(ref: "origin/\(b)", mergeBase: r) : .resolved(ref: b, mergeBase: l)
     case (let l?, nil): return .resolved(ref: b, mergeBase: l)
     case (nil, let r?): return .resolved(ref: "origin/\(b)", mergeBase: r)
@@ -445,15 +564,15 @@ let newFileMemo = NewFileMemo()
 /// Binary as git decides it: a NUL in the first 8000 bytes; text that is not UTF-8 counts too.
 func newFileDiff(_ path: String, _ data: Data, _ limit: Int) -> FileDiff {
     guard !data.prefix(8000).contains(0), let text = String(data: data, encoding: .utf8) else {
-        return FileDiff(path: path, added: 0, removed: 0, binary: true, lines: [])
+        return FileDiff(path: path, added: 0, removed: 0, binary: true, lines: [], change: .added)
     }
     // "\r\n" is one Character, so a Character split would leave a CRLF file one line; the tracked parser keeps "a\r"
     var all = text.components(separatedBy: "\n")
     if all.last?.isEmpty == true { all.removeLast() }
-    guard !all.isEmpty else { return FileDiff(path: path, added: 0, removed: 0, binary: false, lines: []) }
+    guard !all.isEmpty else { return FileDiff(path: path, added: 0, removed: 0, binary: false, lines: [], change: .added) }
     let hunk = DiffLine(kind: .hunk, old: nil, new: nil, text: "@@ -0,0 +1\(all.count == 1 ? "" : ",\(all.count)") @@")
     let lines = all.enumerated().map { DiffLine(kind: .added, old: nil, new: $0.offset + 1, text: $0.element) }
-    return cap([FileDiff(path: path, added: all.count, removed: 0, binary: false, lines: [hunk] + lines)], limit)[0]
+    return cap([FileDiff(path: path, added: all.count, removed: 0, binary: false, lines: [hunk] + lines, change: .added)], limit)[0]
 }
 
 // MARK: - Parser
@@ -493,6 +612,16 @@ func parseUnifiedDiff(_ text: String) -> [FileDiff] {
                 new += 1
             default: break  // "\ No newline at end of file"
             }
+        } else if let p = line.stripPrefix("rename from ") {
+            cur?.change = .renamed(from: unquotePath(p))
+        } else if line.hasPrefix("new file mode ") {
+            cur?.change = .added
+        } else if line.hasPrefix("deleted file mode ") {
+            cur?.change = .deleted
+        } else if let mode = line.stripPrefix("old mode ") {
+            cur?.modeChange = FileDiff.ModeChange(old: mode, new: mode)
+        } else if let mode = line.stripPrefix("new mode ") {
+            cur?.modeChange?.new = mode
         } else if let p = line.stripPrefix("rename to ") {
             cur?.path = unquotePath(p)
         } else if let p = line.stripPrefix("+++ "), p != "/dev/null" {

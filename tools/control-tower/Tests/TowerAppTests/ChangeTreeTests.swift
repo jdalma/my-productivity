@@ -167,3 +167,19 @@ extension TreeLine {
     t.reset()
     #expect(t.flippedFolders.isEmpty && t.picked == nil)
 }
+
+@Test func aFilesHeaderSaysWhatHappenedToItBesideItsLines() {
+    func note(_ change: FileDiff.Change, mode: FileDiff.ModeChange? = nil) -> String? {
+        var f = file("src/new.swift")
+        f.change = change
+        f.modeChange = mode
+        return changeNote(f)
+    }
+    let executable = FileDiff.ModeChange(old: "100644", new: "100755")
+    #expect(note(.modified) == nil)
+    #expect(note(.modified, mode: executable) == "권한 644 → 755")
+    #expect(note(.added) == "새 파일")
+    #expect(note(.deleted) == "지운 파일")
+    #expect(note(.renamed(from: "src/old.swift")) == "이름 바꿈, 이전 src/old.swift")
+    #expect(note(.renamed(from: "old.swift"), mode: executable) == "이름 바꿈, 이전 old.swift · 권한 644 → 755")
+}

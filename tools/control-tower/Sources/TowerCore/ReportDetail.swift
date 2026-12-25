@@ -56,7 +56,7 @@ public func reportDetailInput(landing: TaskBoardLanding, ticketPath: String?, re
     var diff: String?, noDiff: String?
     if !document {
         if let repo = landing.repo, let base = landing.baseCommit {
-            let r = try? git(.diff, ["--no-color", "--no-ext-diff", "--end-of-options", base, landing.commit], in: repo)
+            let r = try? git(.diff, ["--no-color", "--no-ext-diff", "--no-textconv", "--end-of-options", base, landing.commit], in: repo)
             if let r, r.status == 0 { diff = r.stdout.nonEmpty } else {
                 noDiff = "\(repo)에서 git diff \(base) \(landing.commit)이 실패했다" + (r.map { ": " + $0.stderr.prefix(200) } ?? ".")
             }

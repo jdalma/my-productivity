@@ -229,6 +229,8 @@ func teamBase(_ team: String, teams: String = teamsDir,
     // the group the last run had, when the config does not name one: a team started from its manifest keeps it
     if base["group"] == nil, let group = manifest["group"] as? String, !group.isEmpty { base["group"] = group }
     base["workers"] = (manifest["workers"] as? [[String: Any]] ?? []).map { ran in
+        // null in the manifest is a field the worker does not have, as a role; my-team refuses it in a config
+        let ran = ran.filter { !($0.value is NSNull) }
         guard let config = configured[ran["name"] as? String ?? ""] else { return ran.filter { addedKeys.contains($0.key) } }
         return config.merging(ran.filter { keys.contains($0.key) }) { _, last in last }
     }

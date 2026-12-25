@@ -213,7 +213,8 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         guard let old = target, old != new else { return }
         // another group gets a view of its own (`TerminalArea` keys it by group): one view never runs two clients
         guard old.groupName == new.groupName else { return }
-        if followCommands(from: old, to: new, tmux: tmux) != [] { view.commitComposing() }
+        if new.pane == nil || new.pane != keyedPane, followCommands(from: old, to: new, tmux: tmux) != [] { view.commitComposing() }
+        keyedPane = nil
         target = new
         takeFKeys(view)
         follow()
@@ -226,6 +227,9 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         }
     }
 
+    /// The pane an F key picked, which tmux shows and the user types in before the board's screen follows.
+    private var keyedPane: String?
+
     /// F1 is the window's first worker pane (`numberedPanes`); a number past its last pane does nothing.
     func zoomPane(number n: Int) {
         guard running, let t = target else { return }
@@ -237,6 +241,7 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
             }
             guard n < panes.count else { return }
             if let refusal = await refusal(of: [zoomPaneCommand(panes[n], tmux: tmux)]) { return notShown(t, refusal) }
+            keyedPane = panes[n]
             link.picked?(panes[n])
         }
     }
@@ -246,9 +251,10 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         guard running else { return }
         running = false
         view.processDelegate = nil
-        guard view.commitComposing() else { return view.terminate() }
+        view.commitComposing()
         // what tmux has not read when its client goes is lost, and nothing says when it has
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { view.terminate() }
+        guard let end = view.committed.map({ $0 + 1 }), end > .now() else { return view.terminate() }
+        DispatchQueue.main.asyncAfter(deadline: end) { view.terminate() }
     }
 
     // MARK: LocalProcessTerminalViewDelegate
@@ -325,15 +331,17 @@ final class AttachTerminalView: LocalProcessTerminalView {
     }
 
     /// Ends the syllable being composed, as the input method does before a key it sees: the program reads it before what
-    /// comes next, and the pane it was typed in gets it before another one has the keys. Whether there was one.
-    @discardableResult
-    func commitComposing() -> Bool {
-        guard hasMarkedText(), let (marked, _) = lastMarked else { return false }
+    /// comes next, and the pane it was typed in gets it before another one has the keys.
+    func commitComposing() {
+        guard hasMarkedText(), let (marked, _) = lastMarked else { return }
         // SwiftTerm's insertText drops an attributed string, which input methods mark with
         insertText((marked as? NSAttributedString)?.string ?? marked, replacementRange: NSRange(location: NSNotFound, length: 0))
         inputContext?.discardMarkedText()
-        return true
+        committed = .now()
     }
+
+    /// When `commitComposing` last sent a syllable.
+    private(set) var committed: DispatchTime?
 
     private func outputArrived() {
         if let clientDrew, let screen = terminalInputStateSnapshot(), screen.isAlternateBuffer || screen.mouseMode != .off {

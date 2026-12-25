@@ -176,21 +176,22 @@ struct BoardView: View {
     }
 
     /// Goes to `screen` from outside the sidebar: a search could hide its row, a folded team hide it.
-    private func go(_ screen: Screen) {
+    private func go(_ screen: Screen, leavesTerminal: Bool = true) {
         query = ""
         reveal(screen.row)
-        pick(screen)
+        pick(screen, leavesTerminal: leavesTerminal)
     }
 
     /// A screen the user chose, from the sidebar or a link to it. Back and forward return to one and are not noted.
-    private func pick(_ screen: Screen) {
+    /// `leavesTerminal` false: its terminal already shows `screen`, and the user types there.
+    private func pick(_ screen: Screen, leavesTerminal: Bool = true) {
         // every live row, whatever the search hides
         let rows = tower.board.map {
             sidebarModel(board: $0, history: [], query: "", filter: .claude, historyLimit: 0, home: home).liveRows
         } ?? []
         if let event = pickEvent(from: nav.current, to: screen, liveRows: rows) { logAction(event) }
         // the terminal is left with the screen: another row does not receive what the user types next
-        if let terminal = AttachTerminalView.focused() {
+        if leavesTerminal, let terminal = AttachTerminalView.focused() {
             terminal.commitComposing()
             terminal.window?.makeFirstResponder(nil)
         }
@@ -284,7 +285,7 @@ struct BoardView: View {
                        openBoard: { openTaskBoard($0) }, openPane: { pane in
                            // F1 to F12 in a team's terminal: the worker of that pane, in the board as it is now
                            if let board = tower.board, let row = workerRow(ofPane: pane, in: board, home: home) {
-                               go(Screen(row))
+                               go(Screen(row), leavesTerminal: false)
                                typeInto(Screen(row))
                            }
                        },

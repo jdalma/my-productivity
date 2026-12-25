@@ -63,6 +63,7 @@ function gitWrites(sub, rest) {
 /** What to tell a worker whose command was refused for how it is written, not for what it does. */
 const FIX = {
     folder: '폴더를 변수, $(…), cd -, export한 GIT_DIR, set -a 없이 글자로 적어 다시 실행하라(예: git -C /절대/경로 …).',
+    cd: 'cd할 폴더가 아직 없다. cd가 실패하면 뒤의 명령이 원래 폴더에서 돌므로, `cd <폴더> && …`처럼 cd 뒤를 &&로 이어 다시 실행하라.',
     literal: '변수나 $(…) 대신 값을 글자로 적어 다시 실행하라.',
     git: 'git의 하위 명령과 옵션을 변수 없이 글자로 적고, -c alias와 모르는 옵션을 빼고 다시 실행하라.',
     close: '따옴표, 괄호, heredoc을 닫아 다시 실행하라.',
@@ -342,11 +343,15 @@ function gitCall(args, env, dir) {
     return { sub: null, targets: [] };
 }
 
-/** The repository the rules protect. git is asked for its common folder when a rule first needs it, once. */
+/** The repository the rules protect. git is asked for a folder's common folder when a rule first needs it, once a folder. */
 function repositoryAt(root) {
     if (!root) return null;
-    let common;
-    return { root, get common() { return common === undefined ? (common = gitCommonDir(root)) : common; } };
+    const asked = new Map();
+    const commonOf = (dir) => {
+        if (!asked.has(dir)) asked.set(dir, gitCommonDir(dir));
+        return asked.get(dir);
+    };
+    return { root, commonOf, get common() { return commonOf(root); } };
 }
 
 function gitCommonDir(dir) {
@@ -428,7 +433,7 @@ function touchesProtected(targets, protectedRepo) {
         const key = pathKey(t);
         if (key === root || key.startsWith(root + sep)) return 'inside';
         if (protectedRepo.common && (key === protectedRepo.common || key.startsWith(protectedRepo.common + sep))) return 'inside';
-        if (existsSync(t) && gitCommonDir(t) === protectedRepo.common) return 'inside';
+        if (existsSync(t) && protectedRepo.commonOf(t) === protectedRepo.common) return 'inside';
     }
     return null;
 }
@@ -460,6 +465,8 @@ const FILE_READERS = new Set(['cat', 'head', 'tail', 'less', 'more', 'grep', 'eg
 const SED_READS = /^(?:[\s;{}\d$,!+~pPdDqQnNgGhHxlz=]|\/(?:\\.|[^\\/])*\/I?|[sy]([^\\\n])(?:(?:(?!\1)[^\\]|\\.)*\1){2}[gpIiMm\d]*(?![gpIiMm\d]))*$/s;
 /** An awk program that writes a file or runs a command: a redirect or a pipe of print, system(), a command read by getline, gawk's libraries. */
 const AWK_WRITES = /\bprintf?\b.*[>|]|\bsystem\b|\|\s*&?\s*getline|@(load|include)/s;
+/** A program from variables alone. In single quotes `$x` is a field of awk's, but the quotes are gone here. */
+const VARIABLES_ONLY = /^(?:\$(?:\w+|[@*]|\{[^}]*\})|\s)+$/;
 
 /** Commands that only read when their options and script do: whether `args` certainly only read. */
 const SCRIPTED = {
@@ -484,7 +491,7 @@ const SCRIPTED = {
             if (args[k].length === 2) k++;
         }
         const program = args[args[k] === '--' ? k + 1 : k] ?? '';
-        return !program.includes(SUBST) && !AWK_WRITES.test(program);
+        return !program.includes(SUBST) && !VARIABLES_ONLY.test(program) && !AWK_WRITES.test(program);
     },
 };
 
@@ -593,6 +600,18 @@ export function bashDenial(command, rules, { cwd = null, repoRoot = null } = {})
     return denial(command, rules, [cwd], repositoryAt(repoRoot));
 }
 
+/** The most folders a line is judged from: each block that may have moved it can double them. */
+const MAX_FOLDERS = 16;
+
+/**
+ * `folders`, each once. Past MAX_FOLDERS the line may be anywhere: the first of them, null for a folder that cannot
+ * be told, and the protected repository, which a relative path to a gate file is refused from.
+ */
+function bounded(folders, protectedRepo) {
+    const all = [...new Set(folders)];
+    return all.length > MAX_FOLDERS ? [...new Set([...all.slice(0, MAX_FOLDERS), null, protectedRepo?.root ?? null])] : all;
+}
+
 /** bashDenial from every folder of `starts`, the ones the command may start in (null: one that cannot be told). */
 function denial(command, rules, starts, protectedRepo) {
     const { cmds, subs, heredocs, ok } = lex(command);
@@ -601,18 +620,25 @@ function denial(command, rules, starts, protectedRepo) {
     // the folders the line may be in where it is read, and all it may have been in so far
     let dirs = starts;
     const visited = new Set(starts), outer = [];
-    const moveTo = (next) => { dirs = [...new Set(next)]; for (const d of dirs) visited.add(d); };
+    const moveTo = (next) => { dirs = bounded(next, protectedRepo); for (const d of dirs) visited.add(d); };
+    // how to make a folder that cannot be told known: it depends on the cd that left it so
+    let folderFix = FIX.folder;
+    const advised = (found) => (found?.fix === FIX.folder ? { ...found, fix: folderFix } : found);
     /** What `judgeIn` refuses in one of the folders the line may be in; the refusal says so when another would pass. */
     const inEach = (judgeIn) => {
         const all = dirs.map(judgeIn), found = all.find(Boolean);
-        return !found || all.every(Boolean) ? found ?? null
-            : { ...found, reason: `${found.reason}; it depends on which of several folders the line is in here`, fix: found.fix ?? FIX.folder };
+        return advised(!found || all.every(Boolean) ? found ?? null
+            : { ...found, reason: `${found.reason}; it depends on which of several folders the line is in here`, fix: found.fix ?? FIX.folder });
     };
     const afterCd = (cmd, dir) => {
         const to = cmd.name === 'popd' ? null : cdTarget(cmd.args, dir);
         // after `;`, a newline or `||`, a cd that fails still lets the rest run where the line was:
         // only a folder there now is certain (R60b M1); after `&&` the rest runs only if the cd worked
-        return cmd.sep === '&&' || (to !== null && existsSync(to)) ? to : null;
+        const certain = cmd.sep === '&&' || (to !== null && existsSync(to));
+        if (to !== null) folderFix = certain ? FIX.folder : FIX.cd;
+        // unknown for its own words, not for where the line was
+        else if (cdTarget(cmd.args, '/') === null) folderFix = FIX.folder;
+        return certain ? to : null;
     };
     const judge = (cmd, dir) => {
         if (cmd.text !== undefined) return denial(cmd.text, rules, [dir], protectedRepo);
@@ -685,7 +711,7 @@ function denial(command, rules, starts, protectedRepo) {
     }
     // a substitution runs where the line was when it ran: any folder it was in
     for (const sub of subs) {
-        const found = denial(sub, rules, [...visited], protectedRepo);
+        const found = advised(denial(sub, rules, bounded(visited, protectedRepo), protectedRepo));
         if (found) return found;
     }
     // a heredoc body is judged as commands unless the line is `cat > file <<EOF` alone (T63g); as data, an
@@ -693,7 +719,7 @@ function denial(command, rules, starts, protectedRepo) {
     const toFile = heredocToFile(cmds);
     for (const h of heredocs) {
         if (!toFile) {
-            const found = denial(h.body, rules, [...visited], protectedRepo);
+            const found = advised(denial(h.body, rules, bounded(visited, protectedRepo), protectedRepo));
             if (found) return { ...found, reason: `a line of the heredoc body, judged as a command: ${found.reason}`, fix: [FIX.heredoc, found.fix].filter(Boolean).join(' ') };
             continue;
         }
@@ -701,7 +727,7 @@ function denial(command, rules, starts, protectedRepo) {
         const inner = substitutionsIn(h.body);
         if (!inner.ok && rules.includes('push') && /\bpush\b/.test(h.body)) return { rule: 'push', reason: 'an unclosed substitution in a heredoc body around push', fix: FIX.quote };
         for (const sub of inner.subs) {
-            const found = denial(sub, rules, [...visited], protectedRepo);
+            const found = advised(denial(sub, rules, bounded(visited, protectedRepo), protectedRepo));
             if (found) return { ...found, reason: `a substitution in a heredoc body, which the shell runs: ${found.reason}`, fix: [FIX.quote, found.fix].filter(Boolean).join(' ') };
         }
     }

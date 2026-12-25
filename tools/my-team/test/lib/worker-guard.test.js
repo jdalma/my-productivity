@@ -562,6 +562,22 @@ test('after a block that moved the folder, the line may be in either: the block 
     assert.equal(deny("python3 - <<'PY'\nd = {\n}\ngit commit -m x\nPY", r.other), null, 'a } that closes no block, as in other languages, says nothing');
 });
 
+test('blocks that each move to a folder of their own do not multiply the folders without end: past 16 the folder is unknown', (t) => {
+    const r = twoRepos(t);
+    const denied = (cmd, cwd) => bashDenial(cmd, ['push', 'repo-write'], { cwd, repoRoot: r.root });
+    // every block may have run or not, so n blocks leave 2^n folders
+    const blocks = (n) => Array.from({ length: n }, (_, i) => `if x; then cd d${i} && ls; fi; `).join('');
+    assert.equal(denied(`${blocks(4)}git commit -m x`, r.other), null, '16 folders, all outside');
+    for (const n of [5, 40]) {
+        assert.match(denied(`${blocks(n)}git commit -m x`, r.other)?.reason ?? 'passed', /cannot tell/, `${n} blocks`);
+        assert.equal(denied(`${blocks(n)}echo $(git commit -m x)`, r.other)?.rule, 'repo-write', `${n} blocks, a substitution`);
+        assert.equal(denied(`${blocks(n)}rm .git/hooks/pre-push`, r.root)?.rule, 'push', `${n} blocks: the folder it started in is still one of them`);
+        assert.equal(denied(`${blocks(n)}if x; then cd ${r.root}; fi; echo x > .git/config`, r.other)?.rule, 'push', `${n} blocks: a folder past the limit may be the protected one`);
+        for (const cmd of ['git status', `cd ${r.other} && git commit -m x`, `git -C ${r.other} commit -m x`])
+            assert.equal(denied(blocks(n) + cmd, r.other), null, `${n} blocks, ${cmd}`);
+    }
+});
+
 test('commands that only read pass; the same commands writing do not', (t) => {
     const r = twoRepos(t);
     const deny = (cmd) => bashDenial(cmd, ['push', 'repo-write'], { cwd: r.root, repoRoot: r.root })?.rule ?? null;
@@ -572,13 +588,16 @@ test('commands that only read pass; the same commands writing do not', (t) => {
     for (const cmd of ['du -sh .git', 'du -a .git/hooks',
         "sed -n '1,20p' .git/config", 'sed -n 1p .git/config', "sed -nE '/^\\[remote/,/^\\[/p' .git/config", "sed 's/write/w/g' .git/config",
         "sed -e 's/a/b/' -e '$d' .git/config", "sed -n -e 1p -- .git/config", "sed --quiet --expression='1p' .git/config", "sed 's|url = ||;s,/w,x,' .git/config",
-        "awk '{print $1}' .git/config", "awk -F= '/url|push/ {print $2}' .git/config", "awk -F '=' -v n=3 '$1 > n { print }' .git/config", 'awk NR==1 .git/config'])
+        "awk '{print $1}' .git/config", "awk -F= '/url|push/ {print $2}' .git/config", "awk -F '=' -v n=3 '$1 > n { print }' .git/config", 'awk NR==1 .git/config',
+        "awk '$1 == n' n=url .git/config", "awk '$NF { print $NF }' .git/config", 'awk -v k="$K" \'$1 == k\' .git/config'])
         assert.equal(deny(cmd), null, cmd);
     for (const cmd of ["sed -i '' 's/a/b/' .git/config", "sed -i.bak 's/a/b/' .git/config", "sed -ni 1p .git/config", "sed -I '' 1d .git/config", "sed --in-place 1d .git/config",
         "sed 1d .git/config -i", "sed -n 'w /tmp/out' .git/config", "sed 's/a/b/w /tmp/out' .git/config", "sed -n -e 1p -e '/x/w /tmp/out' .git/config", "sed -f s.sed .git/config",
         "sed '1e date' .git/config", 'sed -n "$(cat s.sed)" .git/config',
         "awk '{print > \"/tmp/out\"}' .git/config", "awk '{print \"a;\" >> \"/tmp/out\"}' .git/config", "awk '{print | \"sh\"}' .git/config", "awk 'BEGIN{system(\"date\")}' .git/config",
-        "awk 'BEGIN{\"date\" | getline d}' .git/config", 'awk -i inplace 1 .git/config', 'awk -f p.awk .git/config', 'awk "$(cat p.awk)" .git/config'])
+        "awk 'BEGIN{\"date\" | getline d}' .git/config", 'awk -i inplace 1 .git/config', 'awk -f p.awk .git/config', 'awk "$(cat p.awk)" .git/config',
+        'awk "$P" .git/config', 'awk $P .git/config', 'awk "${P}" .git/config', 'awk "${P:-1}" .git/config', 'awk "$P$Q" .git/config', 'awk "$P $Q" .git/config',
+        'awk -F= -- "$P" .git/config', 'sed "$S" .git/config'])
         assert.equal(deny(cmd), 'push', cmd);
 });
 
@@ -604,6 +623,16 @@ test('a refusal says why it refuses, and how to write the command when the rule 
         assert.match(text, /cannot tell/, cmd);
         assert.match(text, /글자로 적어 다시 실행/, cmd);
     }
+    // a cd to a folder not there yet, without && after it: written out already, what it lacks is the &&
+    const fresh = join(r.dir, 'fresh');
+    for (const cmd of [`mkdir -p ${fresh}; cd ${fresh}; git init; git commit -m x`, `mkdir ${fresh}\ncd ${fresh}\ngit commit -m x`,
+        `cd ${fresh} || exit; git commit -m x`, `cd ${fresh}; sh -c "git commit -m x"`, `cd ${fresh}; echo $(git commit -m x)`]) {
+        const text = said(cmd);
+        assert.match(text, /&&로 이어 다시 실행/, cmd);
+        assert.doesNotMatch(text, /글자로 적어/, cmd);
+    }
+    assert.equal(bashDenial(`mkdir -p ${fresh} && cd ${fresh} && git init && git commit -m x`, ['push', 'repo-write'], { cwd: r.other, repoRoot: r.root }), null, 'written as it says, it passes');
+    assert.match(said(`cd ${fresh}; cd "$X"; git commit -m x`), /글자로 적어 다시 실행/, 'the later cd is the one that cannot be told');
     // one of the folders the line may be in is the protected repository
     const either = said(`if true; then cd ${r.other}; fi; git commit -m x`, r.root);
     assert.match(either, /which of several folders.*글자로 적어 다시 실행/s);
@@ -639,6 +668,8 @@ test('the hook runs git only for a call whose verdict needs it', (t) => {
     assert.deepEqual(calls('git commit -m x'), { status: 2, git: 0 }, 'inside the protected folder: no question to ask git');
     assert.equal(calls('rm .git/hooks/pre-push .git/config').status, 2);
     assert.equal(calls('rm a b c').git, 1, 'asked once, not once a file');
+    const line = [1, 2, 3].map((i) => `if x; then cd d${i} && git -C ${r.other} commit -m x; fi`).join('; ');
+    assert.deepEqual(calls(line), { status: 0, git: 2 }, 'the two repositories, asked once each, not once a folder the line may be in');
 });
 
 test('the skill names only git commands repo-write refuses', () => {

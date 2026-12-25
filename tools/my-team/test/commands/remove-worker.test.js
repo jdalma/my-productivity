@@ -326,12 +326,12 @@ function setupWorktree(t) {
     return { ctx, repo, tree, place, remove, said: () => lines.join('\n') };
 }
 
-/** bob is off the roster, its folder is where it was, and the output gives the reason and the command to delete it by hand. */
+/** bob is off the roster, its folder is where it was, and the output gives the reason and the command that deletes it once that is settled. */
 function assertKept({ ctx, repo, tree, said }, reason) {
     assert.equal(readManifest(ctx).workers.some((w) => w.name === 'bob'), false);
     assert.equal(existsSync(tree), true);
     assert.match(said(), reason);
-    assert.ok(said().includes(`git -C '${repo}' worktree remove '${tree}'`), said());
+    assert.ok(said().includes(`Once that is settled, delete it with: git -C '${repo}' worktree remove '${tree}'`), said());
 }
 
 test('--remove-worktree deletes the folder of a merged branch with nothing unsaved; the branch stays', async (t) => {
@@ -364,6 +364,16 @@ test('--remove-worktree keeps the folder of a branch that is not merged', async 
     const w = setupWorktree(t);
     await w.remove();
     assertKept(w, /'feat' is not merged/);
+});
+
+test('a branch named main/… or master/… is not the default branch: unmerged, its folder stays', async (t) => {
+    for (const name of ['main/x', 'master/x']) {
+        const w = setupWorktree(t);
+        git(w.repo, 'branch', '-m', 'main', 'develop');
+        git(w.repo, 'branch', '-m', 'feat', name);
+        await w.remove();
+        assertKept(w, new RegExp(`'${name}' is not merged`));
+    }
 });
 
 test('--remove-worktree keeps a folder with unsaved work: a changed file, or one git does not know yet', async (t) => {

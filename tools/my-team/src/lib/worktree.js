@@ -71,7 +71,9 @@ function whyKeep(main, added, tree) {
     if (inner) return `another worktree is inside it: ${inner.worktree}`;
     // git's own check follows status.showUntrackedFiles, which can hide a new file
     if (git(tree.worktree, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'])) return 'it has uncommitted changes or files git does not track';
-    if (!git(main.worktree, ['for-each-ref', '--contains', tree.HEAD, '--format=%(refname)', ...DEFAULT_BRANCHES])) {
+    // for-each-ref takes a name as a prefix too: refs/heads/main also gives refs/heads/main/x
+    const containing = git(main.worktree, ['for-each-ref', '--contains', tree.HEAD, '--format=%(refname)', ...DEFAULT_BRANCHES]).split('\n');
+    if (!containing.some((ref) => DEFAULT_BRANCHES.includes(ref))) {
         return `'${tree.branch.replace('refs/heads/', '')}' is not merged into the default branch as this repository knows it (a squash merge, or one not fetched yet, looks the same)`;
     }
     return null;
@@ -100,5 +102,5 @@ export function removeMergedWorktree(path, inUse = null) {
         why = `git: ${err.stderr?.trim() || err.message}`;
     }
     if (!why) return `Removed its worktree ${tree.worktree}; the branch ${tree.branch.replace('refs/heads/', '')} stays.`;
-    return `Worktree kept: ${why}. To delete it yourself: git -C ${shellQuote(main.worktree)} worktree remove ${shellQuote(tree.worktree)}`;
+    return `Worktree kept: ${why}. Once that is settled, delete it with: git -C ${shellQuote(main.worktree)} worktree remove ${shellQuote(tree.worktree)}`;
 }

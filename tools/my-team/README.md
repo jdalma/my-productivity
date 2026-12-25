@@ -464,7 +464,7 @@ unless it gets `--remove-worktree`. That option deletes the folder only when
   the team works in it.
 
 If one of these is not so, or git cannot tell, the folder stays and the reason is
-printed with the command that deletes it by hand. The branch always stays; files
+printed with the command that deletes it once the reason is settled. The branch always stays; files
 git ignores (`.env`, build output) go with the folder. Each worker's AGENTS.md carries this recipe so a worker can spawn a
 peer for itself when its own task splits.
 

@@ -71,6 +71,7 @@ test('nothing is typed where the user is writing or choosing, and the result say
         'a shell command being written': [claudeShell('! \x1b[39mls'), unsent],
         'shell mode, still empty': [claudeShell('! \x1b[2m\x1b[39mTry "edit app.js to…"\x1b[0m'), unsent],
         'a Codex draft': [codex('hello draft'), unsent],
+        'a long draft, its first rows scrolled out of the box': [`⏺ Done.\n\n\x1b[38;5;244m─── \x1b[38;5;248m↑ 6 more \x1b[38;5;244m${'─'.repeat(67)}\n  \x1b[39mshows up, and I would like it to stay where it is\n  while the text below it grows.\n\x1b[38;5;244m${line}\n  \x1b[38;5;220m⏵⏵ auto mode on\x1b[39m`, unsent],
         'a permission prompt': [PERMISSION, prompt],
         'a permission prompt, cursor on No': [PERMISSION.replace('❯ 1.', '  1.').replace('  3.', '❯ 3.'), prompt],
         'a menu, cursor on the second option': [MODEL_MENU, prompt],
@@ -98,6 +99,17 @@ test('an empty input line takes the text, whatever the CLI suggests in it; so do
         assert.deepEqual(r, { sent: true }, name);
         assert.match(typed, /^new-message:pm\r/, name);
     }
+});
+
+test('a notice wider than the pane that Enter does not submit is reported as not sent', { timeout: 180_000 }, async (t) => {
+    const session = `safe-${process.pid}-deaf`;
+    const id = tmuxExec(['new-session', '-d', '-P', '-F', '#{pane_id}', '-x', '60', '-y', '30', '-s', session, "printf '❯ '; exec cat > /dev/null"], { stdio: 'pipe' }).trim();
+    t.after(() => { try { tmuxExec(['kill-session', '-t', session], { stdio: 'pipe' }); } catch { /* gone */ } });
+    while (!tmuxExec(['list-panes', '-t', id, '-F', '#{pane_current_command}'], { stdio: 'pipe' }).includes('cat')) await new Promise((r) => setTimeout(r, 50));
+    const notice = 'Team is live. Follow /Users/example/.my-team/sessions/my-team/workers/dev-tower-7/AGENTS.md for the peer protocol.';
+    const { sent, typed, refused } = await sendToWorker('', id, notice);
+    assert.deepEqual({ sent, typed }, { sent: false, typed: true });
+    assert.match(refused, /Enter did not submit/);
 });
 
 test('a scrolled-back pane keeps its place: nothing is typed until the user leaves it', { timeout: 180_000 }, async (t) => {

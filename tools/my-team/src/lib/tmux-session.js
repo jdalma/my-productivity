@@ -566,7 +566,7 @@ function paneTailContainsLiteralLine(captured, text) {
 }
 
 /**
- * What the CLI's input line holds, or null when the screen shows none.
+ * What the CLI's input line holds, as {text, scrolled}, or null when the screen shows none.
  *
  * The input line is the LAST prompt-marker line on screen (❯ / › / >, or the !
  * of shell mode, right under the input box's border and kept in the answer)
@@ -574,20 +574,26 @@ function paneTailContainsLiteralLine(captured, text) {
  * typed: up to the box's lower border (─/═), or without a box to an empty row.
  * Transcript echoes above the final prompt are ignored. The rows are found in
  * `screen` and read from `kept`, the same rows with some characters left out.
+ *
+ * `scrolled`: the box shows only a part of the text, its first rows are scrolled
+ * out. Claude Code then shows no marker and writes `↑ 5 more` into the upper
+ * border; Codex keeps the marker and ends that row with a ↑.
  */
 function inputLine(screen, kept = screen) {
     const rowsOf = (text) => text.replace(/\r/g, '').split('\n').map((l) => l.replace(/\s+$/u, ''));
     const rows = rowsOf(screen), keptRows = rowsOf(kept);
     const marker = /^\s*[›>❯]\s?/u;
     const boxed = (i) => /^\s*─{3}/u.test(rows[i - 1] ?? '');
-    const at = rows.findLastIndex((row, i) => marker.test(row) || (/^!(\s|$)/.test(row) && boxed(i)));
+    const cut = (i) => /^\s*─{3} ↑ \d+ more ─/u.test(rows[i - 1] ?? '');
+    const at = rows.findLastIndex((row, i) => marker.test(row) || (/^!(\s|$)/.test(row) && boxed(i)) || cut(i));
     if (at === -1) return null;
-    const region = [keptRows[at].replace(marker, '')];
+    const arrow = /\s↑$/u;
+    const region = [keptRows[at].replace(marker, '').replace(arrow, '')];
     for (let i = at + 1; i < rows.length; i++) {
         if (rows[i] === '' ? !boxed(at) : /^[\s─═-]+$/u.test(rows[i])) break;
         region.push(keptRows[i]);
     }
-    return normalizeTmuxCapture(region.join(' '));
+    return { text: normalizeTmuxCapture(region.join(' ')), scrolled: cut(at) || arrow.test(rows[at]) };
 }
 
 /**
@@ -598,13 +604,18 @@ function inputLine(screen, kept = screen) {
  * agent quoting it back). A whole-screen substring match then reports the
  * message as "still there" forever — so sendToWorker reports a failure on a
  * delivery that actually succeeded and keeps firing pointless Enters.
+ *
+ * Compared without whitespace: a CLI also wraps inside a word, at a `/` or `-`
+ * of a path, and the screen does not tell that from a space.
  */
 export function messageStillInInputLine(captured, message) {
     const line = inputLine(captured);
     // No prompt marker visible (e.g. a modal/transcript fills the tail);
     // fall back to the legacy whole-screen check rather than guess.
     if (line === null) return paneTailContainsLiteralLine(captured, message);
-    return line.includes(normalizeTmuxCapture(message));
+    const unspaced = (text) => text.replace(/\s/g, '');
+    const shown = unspaced(line.text), sent = unspaced(message);
+    return shown.includes(sent) || (line.scrolled && shown !== '' && sent.includes(shown));
 }
 
 /**
@@ -654,7 +665,7 @@ function blockerOf({ scrolledBack, text, bright }, ownText) {
     if (paneHasPermissionPrompt(text)) return 'a permission prompt waits for an answer';
     if (paneHasChoicePrompt(text)) return 'a question or menu waits for an answer';
     // a trigger of ours whose Enter was held back by a prompt is no draft: it is submitted with the next line
-    if (!ownText && inputLine(text, bright)?.replace(/^new-message:\S+$/, '')) return 'its input line holds unsent text';
+    if (!ownText && inputLine(text, bright)?.text.replace(/^new-message:\S+$/, '')) return 'its input line holds unsent text';
     return null;
 }
 

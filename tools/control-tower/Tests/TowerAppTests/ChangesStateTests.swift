@@ -358,3 +358,62 @@ private func twoFiles(_ a: String, _ b: String) -> Loaded {
     await s.highlight()
     #expect(coloredFiles(s) == ["a.swift", "n.swift"])
 }
+
+/// A coloring that ends late, after its diff was replaced and the new one colored.
+@MainActor @Test func aLateColoringOfReplacedLinesDoesNotTakeTheNewColors() async {
+    let (started, gate) = (OSAllocatedUnfairLock(initialState: false), AsyncStream.makeStream(of: Void.self))
+    let s = ChangesState(color: { lines, path in
+        if lines[0].text == "let old = 1" {
+            started.withLock { $0 = true }
+            for await _ in gate.stream { break }
+        }
+        return await highlightedLines(lines, path: path)
+    })
+    s.toggle(DiffFileKey(part: .uncommitted, path: "a.swift"))
+    s.accept(twoFiles("let old = 1", ""))
+    // not cancelled: the lines decide, and a cancelled task would leave the gate by itself
+    let old = Task { await s.highlight() }
+    while !started.withLock({ $0 }) { await Task.yield() }
+    s.accept(twoFiles("let new = 1", ""))
+    await s.highlight()
+    #expect(coloredFiles(s) == ["a.swift"])
+    gate.continuation.finish()
+    await old.value
+    #expect(coloredFiles(s) == ["a.swift"])
+}
+
+/// A file that became a link: git lists its path twice, removed and added.
+@MainActor @Test func bothEntriesOfOnePathAreColored() async {
+    func entry(_ kind: DiffLine.Kind, _ text: String) -> FileDiff {
+        let removed = kind == .removed
+        return FileDiff(path: "a.swift", added: removed ? 0 : 1, removed: removed ? 1 : 0, binary: false,
+                        lines: [DiffLine(kind: kind, old: removed ? 1 : nil, new: removed ? nil : 1, text: text)])
+    }
+    func both(_ added: String) -> Loaded {
+        let d = WorkspaceDiff(toplevel: "/w", base: .none, committed: nil,
+                              uncommitted: DiffSection(files: [entry(.removed, "let a = 1"), entry(.added, added)], untracked: []))
+        return Loaded(workspace: "/w", result: .diff(d), candidates: [])
+    }
+    let s = ChangesState()
+    s.toggle(DiffFileKey(part: .uncommitted, path: "a.swift"))
+    s.accept(both("let b = 2"))
+    await s.highlight()
+    #expect(coloredFiles(s) == ["a.swift", "a.swift"])
+    s.accept(both("let c = 3"))
+    #expect(coloredFiles(s) == ["a.swift"], "the entry whose lines stayed keeps its colors")
+    await s.highlight()
+    #expect(coloredFiles(s) == ["a.swift", "a.swift"])
+}
+
+/// The folder of worktrees around a bare repository has files and no changes.
+@Test func theIdeTreeListsTheFilesOfAFolderBesideItsBareRepository() throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "bare-\(UUID().uuidString)").path
+    try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: dir) }
+    #expect(try runCommand(["git", "init", "-q", "--bare", "\(dir)/.bare"], timeout: 30).status == 0)
+    try "gitdir: ./.bare\n".write(toFile: "\(dir)/.git", atomically: true, encoding: .utf8)
+    try "hi\n".write(toFile: "\(dir)/a.txt", atomically: true, encoding: .utf8)
+    let loaded = DiffReads.ide.diff(dir, [:])
+    #expect(loaded.folder?.paths == ["a.txt"])
+    #expect(loaded.result == .diff(plainFolderDiff(at: dir)))
+}

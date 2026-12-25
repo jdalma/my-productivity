@@ -146,6 +146,27 @@ private func baseRef(_ d: WorkspaceDiff) -> String? {
     #expect(workspaceDiff(at: plain + "/missing", pinnedBase: nil) == .notARepo)
 }
 
+/// A regression here does not fail: the read never ends.
+@Test func aMissingFolderWrittenWithDotsIsNoRepository() throws {
+    let plain = try fixture(repo: false)
+    for path in ["\(plain)/missing/../x", "\(plain)/missing/../../x/./..", "/missing-\(UUID().uuidString)/../../..", "/../missing/.."] {
+        #expect(workspaceDiff(at: path, pinnedBase: nil) == .notARepo, "\(path)")
+    }
+    let dir = try fixture()
+    guard case .failed = workspaceDiff(at: "\(dir)/missing/../gone", pinnedBase: nil) else {
+        return #expect(Bool(false), "a missing folder of a repository is a failure, however it is written")
+    }
+}
+
+/// The folder of worktrees around a bare repository: its `.git` names the repository, and it has no work tree.
+@Test func aFolderWhoseGitFileNamesABareRepositoryIsNoWorkTree() throws {
+    let dir = try fixture(repo: false)
+    try sh(dir, ["init", "-q", "--bare", "\(dir)/.bare"])
+    try write(dir, ".git", "gitdir: ./.bare\n")
+    try FileManager.default.createDirectory(atPath: "\(dir)/notes", withIntermediateDirectories: true)
+    for folder in [dir, "\(dir)/notes"] { #expect(workspaceDiff(at: folder, pinnedBase: nil) == .notARepo, "\(folder)") }
+}
+
 @Test func linesBeyondTheLimitAreCutAndCounted() throws {
     let dir = try fixture()
     try sh(dir, ["switch", "-q", "-c", "feature"])
@@ -694,6 +715,33 @@ private func removeObject(_ dir: String, _ rev: String) throws {
     #expect(d.base == .none && d.committed == nil)
     #expect(d.uncommitted.failure == nil && d.uncommitted.files.map(\.path) == ["s.txt"])
     #expect(diffTotal(at: dir) == DiffTotal(added: 2, removed: 0))
+}
+
+@Test func aBranchWithoutACommitBesideOthersIsNoFailure() throws {
+    let dir = try fixture()
+    try sh(dir, ["switch", "-q", "--orphan", "fresh"])
+    try write(dir, "s.txt", "1\n")
+    try sh(dir, ["add", "-A"])
+    let d = try result(dir)
+    #expect(d.base == .none && d.committed == nil)
+    #expect(d.uncommitted.failure == nil && d.uncommitted.files.map(\.path) == ["s.txt"])
+}
+
+@Test(arguments: ["garbage\n", ""]) func aBrokenBranchIsNotABranchWithoutACommit(ref: String) throws {
+    // the only branch, and one beside a branch that can be the base
+    for other in [false, true] {
+        let dir = try fixture()
+        if other { try sh(dir, ["switch", "-q", "-c", "feature"]) }
+        try write(dir, "n.txt", "new\n")
+        try write(dir, ".git/refs/heads/\(other ? "feature" : "main")", ref)
+        let d = try result(dir)
+        #expect(d.uncommitted.failure?.contains("HEAD") == true && d.uncommitted.files.isEmpty, "\(d.uncommitted)")
+        #expect(d.uncommitted.untracked == ["n.txt"])
+        #expect(diffTotal(at: dir) == nil)
+        guard other else { continue }
+        guard case .failed(let why) = d.base else { Issue.record("\(d.base)"); continue }
+        #expect(d.uncommitted.failure == why && d.committed?.failure == why)
+    }
 }
 
 @Test func aGitStoppedAtItsTimeLimitSaysSo() {

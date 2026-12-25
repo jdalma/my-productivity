@@ -201,7 +201,7 @@ private struct Workspace {
         top = String(lines[0])
         scope = String(lines.dropFirst().first ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         do { base = try resolveBase(top: top, pinned: pinnedBase(top)) } catch {
-            base = hasNoCommit(top) ? .none : .failed("\(error)")
+            base = headFailure(error, top).map { .failed("\($0)") } ?? .none
         }
     }
 
@@ -220,8 +220,8 @@ private struct Workspace {
             Result { try diffText(.diffIndex, [counts ? "--numstat" : "-p", rev], spec, top) }
         }
         let head = uncommitted(from: "HEAD")
-        if case .failure = head, hasNoCommit(top) { return (committed, uncommitted(from: emptyTree)) }
-        return (committed, head)
+        guard case .failure(let error) = head else { return (committed, head) }
+        return (committed, headFailure(error, top).map { .failure($0) } ?? uncommitted(from: emptyTree))
     }
 
     func untracked() throws -> [String] {
@@ -232,14 +232,19 @@ private struct Workspace {
 /// The tree without files, which git knows in every SHA-1 repository.
 private let emptyTree = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
-/// Whether HEAD names a branch without a commit, as after `git init`: git fails on "HEAD" there, and nothing is wrong.
-private func hasNoCommit(_ top: String) -> Bool {
-    (try? git(.revParse, ["--verify", "--quiet", "HEAD"], in: top))?.status == 1
+/// Why git failed with `error` on a command that reads HEAD; nil when HEAD names a branch without a commit, as after
+/// `git init`: git fails there, and nothing is wrong.
+private func headFailure(_ error: any Error, _ top: String) -> (any Error)? {
+    guard (try? git(.revParse, ["--verify", "--quiet", "HEAD"], in: top))?.status == 1 else { return error }
+    // 1 also when the branch's ref is broken; `symbolic-ref` fails only then
+    guard out(.symbolicRef, ["--quiet", "HEAD"], in: top) == nil else { return nil }
+    return CommandError(description: "HEAD가 가리키는 브랜치의 ref가 깨졌거나 읽을 수 없음")
 }
 
 /// Whether a repository is at `path` or above it by its files: git then failed to open one, it did not miss one.
 private func hasRepository(at path: String) -> Bool {
-    var folder = URL(fileURLWithPath: realPath(path) ?? path)
+    // a missing folder has no real path, and above a ".." left in one the walk never reaches "/"
+    var folder = URL(fileURLWithPath: realPath(path) ?? path).standardizedFileURL
     while true {
         let git = folder.appending(path: ".git").path
         var isFolder: ObjCBool = false
@@ -285,7 +290,9 @@ public func diffTotal(at path: String, pins: [String: String] = [:], taskBase: S
 public func workspaceDiff(at path: String, pinnedBase: String?, lineLimit: Int = defaultFileLineLimit) -> WorkspaceDiffResult {
     let w: Workspace
     do { w = try Workspace(at: path, pinnedBase: { _ in pinnedBase }) } catch {
-        return hasRepository(at: path) ? .failed("\(error)") : .notARepo
+        // "false": git opened the repository and the folder is no work tree of it, as one around a bare repository
+        let noWorkTree = out(.revParse, ["--is-inside-work-tree"], in: path)?.trimmed == "false"
+        return hasRepository(at: path) && !noWorkTree ? .failed("\(error)") : .notARepo
     }
     func section(_ slot: ParseMemo.Slot, _ text: Result<String, any Error>) -> DiffSection {
         switch text {

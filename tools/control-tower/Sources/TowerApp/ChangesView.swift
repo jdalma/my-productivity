@@ -70,8 +70,15 @@ struct FullTree: Equatable, Sendable {
 @MainActor @Observable
 final class ChangesState {
     private let reads: DiffReads
+    private let color: Color
 
-    init(reads: DiffReads = .git) { self.reads = reads }
+    /// Colors a file's lines; a test holds one back.
+    typealias Color = @Sendable (_ lines: [DiffLine], _ path: String) async -> [DiffLine]
+
+    init(reads: DiffReads = .git, color: @escaping Color = { await highlightedLines($0, path: $1) }) {
+        self.reads = reads
+        self.color = color
+    }
 
     var pins = storedPins()
     /// What the view shows: `fetched` with the syntax colors that are ready.
@@ -80,7 +87,8 @@ final class ChangesState {
     /// highlight task is keyed on it, so the 5 s refresh never cancels a highlight of the same diff.
     private(set) var fetched: Loaded?
     /// The lines of each file colored so far, before and after: they stand for a file as long as its lines are the same.
-    private var colored: [DiffFileKey: (plain: [DiffLine], lit: [DiffLine])] = [:]
+    /// Several for a path the diff lists more than once, as a file that became a link: removed and added.
+    private var colored: [DiffFileKey: [(plain: [DiffLine], lit: [DiffLine])]] = [:]
     /// The read under way.
     private var reading: Reading?
 
@@ -180,7 +188,7 @@ final class ChangesState {
         guard var next = fetched, case .diff(var d) = next.result else { return loaded = fetched }
         func light(_ files: inout [FileDiff], _ part: DiffPart) {
             for i in files.indices {
-                if let c = colored[DiffFileKey(part: part, path: files[i].path)], c.plain == files[i].lines { files[i].lines = c.lit }
+                if let lit = litLines(DiffFileKey(part: part, path: files[i].path), files[i].lines) { files[i].lines = lit }
             }
         }
         if var committed = d.committed {
@@ -193,16 +201,28 @@ final class ChangesState {
         loaded = next
     }
 
+    private func litLines(_ key: DiffFileKey, _ plain: [DiffLine]) -> [DiffLine]? {
+        colored[key]?.first { $0.plain == plain }?.lit
+    }
+
+    /// The files of the last diff collected.
+    private var files: [(key: DiffFileKey, file: FileDiff)] {
+        guard case .diff(let d) = fetched?.result else { return [] }
+        return (d.committed?.files ?? []).map { (DiffFileKey(part: .committed, path: $0.path), $0) }
+            + (d.uncommitted.files + d.uncommitted.newFiles).map { (DiffFileKey(part: .uncommitted, path: $0.path), $0) }
+    }
+
     /// Colors the unfolded files that have no colors yet and shows them together. Cancelled, by a new diff or a file
     /// folded or unfolded, it keeps the files it finished.
     func highlight() async {
-        guard case .diff(let d) = fetched?.result else { return }
-        let files = (d.committed?.files ?? []).map { (DiffFileKey(part: .committed, path: $0.path), $0) }
-            + (d.uncommitted.files + d.uncommitted.newFiles).map { (DiffFileKey(part: .uncommitted, path: $0.path), $0) }
         var changed = false
-        for (key, file) in files where expanded.contains(key) && colored[key]?.plain != file.lines {
+        for (key, file) in files where expanded.contains(key) && litLines(key, file.lines) == nil {
             if Task.isCancelled { break }
-            colored[key] = (file.lines, await highlightedLines(file.lines, path: file.path))
+            let lit = await color(file.lines, file.path)
+            // the diff can be another one by now: colors stay for the lines it has, and a late one takes no other's place
+            let current = files.filter { $0.key == key }.map(\.file.lines)
+            guard current.contains(file.lines) else { continue }
+            colored[key] = (colored[key] ?? []).filter { $0.plain != file.lines && current.contains($0.plain) } + [(file.lines, lit)]
             changed = true
         }
         if changed { show() }

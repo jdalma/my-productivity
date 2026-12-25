@@ -109,7 +109,6 @@ my-team config를 함께 만들어 볼게요. 아래 항목을 자유로운 형�
 - 워커가 1명뿐이면 작업판을 넣지 않는다. 그 워커의 작업을 판정할 다른 워커가 없기 때문이고, 이 이유를 사용자에게 알린다.
 - 리뷰 역할 워커가 목록에 없으면 리뷰어 워커 하나를 추가하자고 제안한다(기본 "예"). 이 워커는 읽기 전용이라 구현 워커와 cwd를 공유해도 된다. 구성은 `$STACK/CATALOG.md`의 reviewer 조합을 따른다. 받아들이면 목록에 넣고 Step 3 이후를 이 워커에도 적용한다.
 - 리뷰 역할 워커(사용자가 처음부터 넣은 워커 포함)는 config에 `"deny": ["push", "repo-write"]`를 넣는다. 읽기 전용을 지침만이 아니라 훅으로도 지킨다: Edit·Write 도구로 하는 레포 안 수정, 레포를 바꾸는 git 명령, push를 my-team이 막는다. 셸 명령이 파일을 쓰는 것(리다이렉션, 설치, 빌드)은 막지 못하므로 `## 리뷰 방식`의 사본 규칙이 함께 필요하다. claude 워커에만 적용된다. 다른 agent_type이면 넣지 않고, 그 워커의 읽기 전용은 지침뿐이라고 사용자에게 알린다.
-- 리뷰 역할 워커는 config에 `"long_lived": true`도 넣는다. 이 값이 없는 `role: worker`는 1시간 넘게 쉰 뒤 메시지를 받으면 새 대화로 깨어나 이전 판정의 맥락을 잃는다(`tools/my-team/docs/fresh-wake-design.md`). 실행 중인 팀에 리뷰 워커를 더할 때는 `add-worker --long-lived`를 쓴다.
 - 추가하지 않으면 리뷰어 없이 진행한다. 이때 orchestrator에게 Step 5의 작업판 줄을 넣는다. role을 쓰지 않는 팀은 워커 전원이 pm이라 reviewer 없는 작업을 land할 수 없다. 이런 팀은 작업마다 다른 워커를 reviewer로 지정한다.
 - 어느 경우든 작업판은 켠다.
 
@@ -216,7 +215,7 @@ Documents this worker may need. Before work a line below describes, read that do
 | | 작업판 없음 | 작업판 사용 |
 |---|---|---|
 | 커밋 줄 | `커밋은 사용자 승인 후.` | `커밋은 맡은 작업 안에서 하고, 끝나면 board-land로 리뷰를 받는다. push는 사용자 승인 후.` |
-| 협업 줄 | ``팀 동료의 도움이 필요하면 Team Roster를 참고해 `my-team api send-message`로 위임하라.`` | ``질문과 결정 요청은 Team Roster를 참고해 `my-team api send-message`로 한다. 일은 작업판으로 맡기고 받는다.`` |
+| 협업 줄 | ``팀 동료의 도움이 필요하면 Team Roster를 참고해 `my-team api send-message`로 위임하라.`` | ``동료에게 묻는 질문은 Team Roster를 참고해 `my-team api send-message`로 보내고, 사용자가 정할 일은 작업판에 올린다. 일은 작업판으로 맡기고 받는다.`` |
 
 작업판 사용법은 my-team이 워커 지침의 `## Team Board`에 넣으므로 extra_prompt에 되풀이하지 않는다.
 

@@ -17,7 +17,7 @@
 
 작업 워커를 깨운 메시지는 다음과 같다. 새 task 배정(`board:add`) 10.0M, shutdown 전 상태 수집(`team-handoff`) 5.6M, 사용자 결정 전달(`board:answer`) 4.5M, PM 직접 메시지(`notice`) 4.4M, 기타 board 알림. `changes` verdict는 3% 이하다. 그래서 장치는 특정 알림이 아니라 모든 메시지 trigger에 둔다.
 
-reviewer가 받은 리뷰 요청(`board:land`)은 9.1M(24%)이다. reviewer는 판정 일관성을 위해 장수를 유지하므로 이 설계의 대상이 아니다.
+reviewer가 받은 리뷰 요청(`board:land`)은 9.1M(24%)이다. reviewer도 `role: worker`이므로 같은 장치로 다룬다. 앞선 판정의 맥락은 board의 finding과 리뷰 보고서에서 읽는다.
 
 ### board만으로 이어받을 수 있는가 (2026-11 ~ 12 실측)
 
@@ -42,7 +42,7 @@ board에 남지 않는 맥락은 사용자가 작업 워커 pane에 직접 입�
 
 ## 비목표
 
-- reviewer, orchestrator(PM)의 context 관리
+- orchestrator(PM)의 context 관리
 - board 상태 전이, PM 규칙, mailbox 형식 변경
 - 쉬는 워커를 미리 종료하거나 cache를 keep-alive하는 장치. 쉬는 pane은 token을 쓰지 않으므로, 깨어나는 순간만 다룬다.
 
@@ -50,14 +50,14 @@ board에 남지 않는 맥락은 사용자가 작업 워커 pane에 직접 입�
 
 | 항목 | 결정 | 이유 |
 |---|---|---|
-| 대상 | `role: worker`이고 `long_lived`가 아닌 워커 | reviewer는 장수 유지. orchestrator와 role 없는 팀(peer 모드)은 제외 |
-| 장수 워커 표시 | config 워커별 `long_lived: true` (기본 false) | 판단 기준을 role이나 board 상태에 묶지 않는다 |
+| 대상 | `role: worker`이고 `long_lived`가 아닌 워커 | reviewer도 포함한다. orchestrator와 role 없는 팀(peer 모드)은 제외 |
+| 대화를 유지할 워커 표시 | config 워커별 `long_lived: true` (기본 false) | 판단 기준을 role이나 board 상태에 묶지 않는다. 기본으로 켜는 역할은 없다 |
 | 장치 위치 | `queueDirectMessage`의 trigger 단계 | board와 직접 메시지를 함께 덮는다 |
 | 쉰 시간 판단 | `~/.claude/sessions/<pid>.json`의 `status`, `statusUpdatedAt` | harness가 기록해 정확하다. 워커 `status.json`은 모델이 갱신을 빼먹는다 |
 | pane의 세션 찾기 | `tmux` 칸이 그 pane인 세션. 없으면 `tmux` 칸이 없는 세션 가운데 부모 프로세스가 `#{pane_pid}`인 것. 한 번 찾은 뒤에는 그 pid의 파일만 다시 읽는다 | Claude Code가 `tmux` 칸을 쓰지 않는 세션이 있다. 2026-12-24에 떠 있던 interactive 세션 20개 중 6개에 칸이 없었고, 칸이 있는 14개는 두 방법의 답이 같았다 |
 | background로 옮긴 대화 | 세션 파일에 `parkedJobId`가 있으면 fresh-wake하지 않는다 | pane의 `status`는 옮긴 때의 `idle`에 멈추고, 대화는 다른 프로세스에서 이어진다 |
 | 판단 불가 시 | 기존 trigger + events 기록 | 장치가 오작동해도 메시지는 처리된다 |
-| 새 context 만드는 법 | 같은 pane에 `/clear` → 재개 줄. 재개 줄은 팀 재기동이 새 conversation의 워커에게 주는 줄(`src/lib/startup-notice.js`의 `recoverNotice`)이다: AGENTS.md를 따르고, board가 있으면 `board-status`, 그다음 `mailbox-list` | 워커 이름, worktree, board 담당자, mailbox가 그대로이고 PM 개입이 없다. `/my-team-resume` 스킬은 board를 읽지 않아 쓰지 않는다 |
+| 새 context 만드는 법 | 같은 pane에 `/clear` → 재개 줄. 재개 줄은 팀 재기동이 새 conversation의 워커에게 주는 줄(`src/lib/startup-notice.js`의 `recoverNotice`)이다: AGENTS.md를 따르고, board가 있으면 `board-status`, 그다음 `mailbox-list` | 워커 이름, worktree, board 담당자, mailbox가 그대로이고 PM 개입이 없다 |
 | 동시에 깨우기 | pane별 잠금(`~/.my-team/locks/fresh-wake/<pane id>`를 `mkdir`). 잠금을 못 잡은 보낸 쪽은 아무것도 입력하지 않는다. 5분 넘은 잠금은 넘겨받는다. 이미 잡혀 있는 것 말고 다른 이유로 잠금을 못 만들면 잠금 없이 진행한다. 보낸 쪽마다 TMPDIR이 다를 수 있어 임시 디렉토리에 두지 않는다 | 두 보낸 쪽이 모두 `/clear`를 치는 것을 막는다. 잠금을 잡은 쪽의 재개 줄이 `mailbox-list`를 돌려 나중 메시지도 처리한다 |
 | `/clear` 완료 확인 | sessions 파일의 `sessionId`가 바뀌었는지 | 2026-12-16 Claude Code 2.1.348에서 `/clear` 뒤 `sessionId`가 바뀌는 것을 확인했다. 화면 파싱보다 확실하다 |
 | pane 입력 보호 | 마지막 `board-land` 이후 사람이 pane에 입력한 메시지가 transcript에 있으면 fresh-wake하지 않는다. land 기록이 없으면 conversation 전체를 본다 | board에 없는 맥락을 지우지 않는다 |
@@ -115,7 +115,6 @@ land는 assistant의 `Bash` tool_use 중 명령에 `api board-land`가 들어 �
 | events | `fresh-wake` 한 종류. `to`, `pane`, `result`(`fresh`/`failed`/`skipped`), `reason`(선택) | `src/lib/events.js`, `docs/events-format.md` |
 | 보고서 형식 | 커밋 보고서와 문서 보고서에 "이어받을 사람에게" 칸: 버린 방법, 숨은 제약, pane에서 받은 지시, 다음 단계 | `src/formats/report.md`, `src/formats/document.md` |
 | 워커 규칙 | pane에서 받은 task 관련 지시와 결정은 `board-note`로 남긴 뒤 행동한다 (한 문장) | `src/lib/worker-bootstrap.js` 작업 워커 board 안내, `docs/worker-bootstrap.md` |
-| `my-team-config` 스킬 | 리뷰 역할 워커에 `long_lived: true`를 넣는다 | `plugins/workflow/skills/my-team-config/SKILL.md` |
 
 ## 오류 처리
 

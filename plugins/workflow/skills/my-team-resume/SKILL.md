@@ -30,12 +30,25 @@ cat "$MY_TEAM_STATE_ROOT/workers/${MY_TEAM_WORKER#*/}/AGENTS.md"
 이 파일 하나에 팀 프로토콜 · 로스터 · 메시지 규칙 · 역할 브리프(`## Role
 Context`)가 모두 들어 있다. 읽은 내용을 이번 세션의 행동 규범으로 삼는다.
 
-## 3. 밀린 메일 확인
+## 3. 작업판 확인 (작업판 팀만)
+
+오버레이에 `## Team Board` 절이 있으면 메일보다 먼저 작업판을 읽는다. 맡은 작업과
+그 상태는 메일이 아니라 작업판에 있다:
+
+```bash
+my-team api board-inbox --input '{}' --json
+my-team api board-status --input '{"open":true}' --json
+```
+
+`board-inbox`의 `tasks`가 맡은 작업이고, `review_queue`가 판정할 리뷰다. 맡은
+작업을 이어가는 방법은 오버레이의 Team Board 절을 따른다.
+
+## 4. 밀린 메일 확인
 
 `/clear` 동안 도착한 메시지가 남아 있을 수 있다. 오버레이의 Message Protocol
 섹션에 적힌 `mailbox-list` 명령을 그대로 실행해 미읽음을 확인한다.
 
-## 4. handoff 존재 여부만 확인
+## 5. handoff 존재 여부만 확인
 
 이 pane의 cwd는 `/clear` 전과 동일한 프로젝트다. 직전 세션이 `/handoff`를
 남겼다면 여기에 있다:
@@ -45,13 +58,13 @@ ls -t docs/handoffs/*.md 2>/dev/null | head -3
 ```
 
 **경로만 보고한다.** 읽지 않고, `/takeover`를 실행하지도, 권유하지도 않는다.
-resume은 "나는 누구인가"(팀·역할·mailbox)만 복구한다. "무엇을 하던
-중이었나"는 `/takeover`의 몫이고, 그 호출 여부는 전적으로 사용자가 정한다.
+resume은 "나는 누구인가"(팀·역할·맡은 작업·mailbox)만 복구한다. 작업판에 없는
+"무엇을 하던 중이었나"는 `/takeover`의 몫이고, 그 호출 여부는 전적으로 사용자가 정한다.
 
-## 5. 복귀 보고
+## 6. 복귀 보고
 
-pane에 한 줄로 알린다: 팀·워커 이름, 역할 요약, 미읽음 메시지 수, 그리고
-handoff 파일이 있었다면 그 경로.
+pane에 한 줄로 알린다: 팀·워커 이름, 역할 요약, 맡은 작업과 상태(작업판 팀),
+미읽음 메시지 수, 그리고 handoff 파일이 있었다면 그 경로.
 
 사용자가 handoff 파일 경로를 이번 호출 인자로 직접 넘겼다면 그것을 쓴다.
 넘어오지 않았고 위 `ls`도 비었다면 없는 것이다 — 더 찾지 않는다.

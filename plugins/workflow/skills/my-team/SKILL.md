@@ -124,10 +124,10 @@ my-team은 기본이 **peer-to-peer 모델**이다 (task lifecycle은 작업판 
 { "team_name": "shop", "board": { "store": "sqlite" }, "workers": [ … ] }
 ```
 
-- pm: `api board-add`로 작업을 올린다(티켓 경로, 제약, base 커밋, reviewer; 제약이 없으면 "없음"). 부모 없는 작업은 `"goal":"G<n>"`(id와 함께, 그 목표 파일 `## 순서`에 id가 있어야 함)이나 `"single":true`(요청이 이 작업 하나) 중 하나를 꼭 넣는다. 없으면 board-add가 거부한다. 작업이 둘 이상인 요청은 목표 파일과 `## 순서`(`- 앞 -> 뒤`, 순서 없는 작업은 `- T1, T2`)를 먼저 쓰고 작업을 올린다. 리뷰 요청과 수정 지시는 메시지로 중계하지 않는다. pm은 되돌리기 비싼 일(DB migration, 외부 인터페이스 계약, 데이터 삭제와 backfill, 공유 정본 문서 수정)에 대한 결정과 티켓이 사용자 몫으로 적은 결정만 사용자에게 묻는다. 나머지 결정은 pm이 스스로 정하고, `answer`를 `[pm 위임]`으로 시작해 기록한다(워커가 올린 열린 결정은 `board-answer`, pm이 새로 기록하는 결정은 `board-ask`의 `answered`). 사용자가 정한 결정의 답에는 이 표시를 쓰지 않는다. 사용자에게 묻는 결정은 화면에 묻기 전에 작업판에 먼저 올린다. 그 결정이 쓰일 작업에 이어서 올리는데, 작업이 멈춰야 하면 `board-wait`, 아니면 `board-ask`(`tasks`)를 쓴다. 답은 `board-answer`로 기록하고, 묻지 않았는데 사용자가 먼저 정한 것은 `board-ask`의 `answered`로 기록한다. 사용자가 control-tower에서 직접 기록한 답(`answered_by`가 `user`)은 다시 기록하지 않는다. `board-announce`는 공지에만 쓴다. 대화 압축 뒤에는 `board-status`로 복구한다.
+- pm: `api board-add`로 작업을 올린다(티켓 경로, 제약, base 커밋, reviewer; 제약이 없으면 "없음"). 부모 없는 작업은 `"goal":"G<n>"`(id와 함께, 그 목표 파일 `## 순서`에 id가 있어야 함)이나 `"single":true`(요청이 이 작업 하나) 중 하나를 꼭 넣는다. 없으면 board-add가 거부한다. 작업이 둘 이상인 요청은 목표 파일과 `## 순서`(`- 앞 -> 뒤`, 순서 없는 작업은 `- T1, T2`)를 먼저 쓰고 작업을 올린다. 리뷰 요청과 수정 지시는 메시지로 중계하지 않는다. pm은 되돌리기 비싼 일(DB migration, 외부 인터페이스 계약, 데이터 삭제와 backfill, 공유 정본 문서 수정)에 대한 결정과 티켓이 사용자 몫으로 적은 결정만 사용자에게 묻는다. 나머지 결정은 pm이 스스로 정하고, `answer`를 `[pm 위임]`으로 시작해 기록한다(워커가 올린 열린 결정은 `board-answer`, pm이 새로 기록하는 결정은 `board-ask`의 `answered`). 사용자가 정한 결정의 답에는 이 표시를 쓰지 않는다. 승인된 브랜치를 pm이 push하고 PR을 만들지는 팀을 시작할 때 사용자에게 한 번만 묻고, 답을 `board-announce`로 알린다. 사용자에게 묻는 결정은 화면에 묻기 전에 작업판에 먼저 올린다. 그 결정이 쓰일 작업에 이어서 올리는데, 작업이 멈춰야 하면 `board-wait`, 아니면 `board-ask`(`tasks`)를 쓴다. 답은 `board-answer`로 기록하고, 묻지 않았는데 사용자가 먼저 정한 것은 `board-ask`의 `answered`로 기록한다. 사용자가 control-tower에서 직접 기록한 답(`answered_by`가 `user`)은 다시 기록하지 않는다. `board-announce`는 공지에만 쓴다. 대화 압축 뒤에는 `board-status`로 복구한다.
 - 담당: `board-take`로 시작한다. 끝나면 `board-land`(커밋, 확인 명령과 결과, 리뷰 중점, 닫는 지적)로 기록한다. `changes` 판정이 오면 pm을 기다리지 않고 `board-take`로 다시 착수한다. 사용자의 실행이나 확인을 기다리느라 작업이 멈추면 그것도 `board-wait`로 두고, 사용자가 할 일을 질문에 적는다.
 - reviewer: `board-review-queue`에서 가져와 `board-verdict`로 판정한다. 지적마다 code, 심각도, 재현 명령을 적는다.
-- 변경마다 관계된 워커에게 메일박스 알림 한 줄(kind `board`, 본문 `<ref> <action>`)이 간다. 받은 워커는 `board-inbox`를 읽는다. 질문과 결정 요청은 지금처럼 `send-message`로 한다.
+- 변경마다 관계된 워커에게 메일박스 알림 한 줄(kind `board`, 본문 `<ref> <action>`)이 간다. 받은 워커는 `board-inbox`를 읽는다. 동료에게 묻는 질문은 `my-team api send-message`로 보내고, 사용자가 정할 일은 메시지로 보내지 않고 작업판에 올린다(`board-wait`, `board-ask`).
 - 이 팀의 워커 AGENTS.md에는 `## Team Board` 절이 들어간다. `board`가 없는 팀의 AGENTS.md는 그대로다.
 - Node 22.13 이상이 필요하다. 그보다 낮으면 작업판 명령만 `board-unavailable`로 실패한다.
 - 명령표, 오류 코드, 상태 전이, 한 주기 예시는 `tools/my-team/docs/board.md`에 있다.
@@ -159,7 +159,7 @@ my-team은 기본이 **peer-to-peer 모델**이다 (task lifecycle은 작업판 
 
 ```bash
 /handoff                                   # docs/handoffs/<file>.md — 지금까지와 동일
-my-team add-worker --team <team> --name <me>-2 --cwd "$PWD" --agent-type <same> \
+my-team add-worker --team <team> --name <me>-2 --cwd "$PWD" --allow-shared-cwd --agent-type <same> \
   --description "<same one-liner>" \
   --extra-prompt "<me>의 후임. 사용자 지시: <사용자가 pane에 적은 문장 그대로>. 1) CLAUDE.md를 읽고 /takeover docs/handoffs/<file>.md 를 실행한다. 2) 문서를 읽고 궁금한 것을 전부 전임 <me>에게 send-message(kind question)로 묻는다 — 한 통에 최대한 묶되, 답을 보고 생긴 후속 질문도 계속 묻는다. 3) 더 물을 것이 없으면 <me>에게 '인계 완료'를 보내고 my-team remove-worker --team <team> --name <me> 를 실행한다."
 ```
@@ -169,6 +169,7 @@ my-team add-worker --team <team> --name <me>-2 --cwd "$PWD" --agent-type <same> 
 이후 전임은 **후임의 질문에 답하는 것 외에 아무 작업도 하지 않는다.** 남은 컨텍스트는 전부 답변에 쓴다.
 
 규칙:
+- **`--allow-shared-cwd`는 이 절차에서만 붙인다.** `add-worker`는 다른 워커가 쓰는 cwd를 거부한다. 교대는 사용자가 지시했고 전임이 편집을 멈추므로, 두 워커가 같은 파일을 고치지 않는다. `--worktree`로 바꾸지 않는다: 후임이 전임의 커밋하지 않은 변경을 보지 못한다.
 - **인계 브리프는 `--extra-prompt`, 질문은 mailbox.** Role Context는 AGENTS.md 파일로 남아 후임이 다시 `/clear` 해도 `/my-team-resume`으로 되찾는다. mailbox 메시지는 delivered 후 아카이브로 빠지므로 브리프 운반체로 쓰지 않는다.
 - **`--extra-prompt`에 handoff 본문을 복사하지 않는다.** 경로 + 위 세 단계면 충분하다. stale 판정(`head_commit`)은 `/takeover`가 문서로 한다.
 - **전임의 컨텍스트는 거의 없다.** 후임은 질문을 가능한 한 묶어 보내고, 전임은 답만 한다. 대화 횟수 제한은 없지만 전임이 도중에 끊길 수 있음을 전제한다.

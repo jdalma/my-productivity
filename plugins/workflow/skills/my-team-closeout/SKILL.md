@@ -26,7 +26,7 @@ description: my-team 워커의 작업 종결(closeout) 프로토콜 — 보고 �
 <skill-dir>/scripts/closeout-context.sh <worker>   # 수신자: 보고해 온 워커
 ```
 
-읽기 전용이다. 팀·생성자(`spawner`: Role Context의 "Spawned by X" / "Message X ONLY", 없으면 roster의 orchestrator)·수신했던 티켓 목록·`sent_pending`·status·보고서 경로·git 상태를 JSON으로 준다. `ok:false`면 my-team 워커 pane이 아니다 — 그 사실만 알리고 중단한다.
+읽기 전용이다. 팀·생성자(`spawner`: Role Context의 "Spawned by X" / "Message X ONLY", 없으면 roster의 orchestrator)·수신했던 티켓 목록·`sent_pending`·`unread`·status·보고서 경로·git 상태를 JSON으로 준다. 메일 두 값은 조사 대상 워커의 것이다(수신자가 부르면 보고해 온 워커의 것). `ok:false`면 my-team 워커 pane이 아니다 — 그 사실만 알리고 중단한다.
 
 ---
 

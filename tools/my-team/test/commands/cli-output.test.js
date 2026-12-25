@@ -61,13 +61,17 @@ test('help, and a refusal, reach a reader that takes them late, to the last byte
     });
 });
 
-test('a reader that leaves before the help is out is no error', async (t) => {
+test('a reader that leaves early changes neither the exit code nor what the other stream says', async (t) => {
     const ctx = setup(t);
-    for (const args of [['api', '--help'], ['--version']]) {
-        const child = spawn(process.execPath, [MY_TEAM, ...args], { env: ctx.env, cwd: ctx.base, stdio: ['ignore', 'pipe', 'pipe'] });
-        child.stdout.destroy();
-        const [err, [status]] = await Promise.all([text(child.stderr), once(child, 'close')]);
-        assert.deepEqual([status, err], [0, ''], args.join(' '));
+    for (const args of [['api', '--help'], ['--version'], ['shutdown', '--team', 'none']]) {
+        const whole = toFiles(ctx, args);
+        for (const left of [['stdout'], ['stderr'], ['stdout', 'stderr']]) {
+            const child = spawn(process.execPath, [MY_TEAM, ...args], { env: ctx.env, cwd: ctx.base, stdio: ['ignore', 'pipe', 'pipe'] });
+            for (const name of left) child[name].destroy();
+            const read = async (name) => (left.includes(name) ? null : text(child[name]));
+            const [out, err, [status]] = await Promise.all([read('stdout'), read('stderr'), once(child, 'close')]);
+            assert.deepEqual({ status, out: out ?? whole.out, err: err ?? whole.err }, whole, `${args.join(' ')}, ${left} closed`);
+        }
     }
 });
 

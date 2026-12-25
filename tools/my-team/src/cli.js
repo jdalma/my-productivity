@@ -146,7 +146,10 @@ async function boardRun(opts, fn, mutating, name) {
 
 /** process.exit drops what the reader of a pipe has not taken yet: end only when all of it is out. */
 async function exitAfterOutput(code) {
-    await Promise.all([process.stdout, process.stderr].map((stream) => new Promise((done) => stream.write('', done))));
+    await Promise.all([process.stdout, process.stderr].map((stream) => new Promise((done) => {
+        stream.on('error', () => {});   // a reader that has left is no error of the command
+        stream.write('', done);
+    })));
     process.exit(code);
 }
 
@@ -165,10 +168,7 @@ async function main() {
         .description('Multi-project tmux worker orchestration with per-worker cwd.')
         .version(readVersion())
         // before the subcommands, which copy it: commander would end the process itself, with its help half written
-        .exitOverride((err) => {
-            process.stdout.on('error', () => {});   // a reader that has left is no error of the command
-            throw err;
-        });
+        .exitOverride();
 
     // start
     program

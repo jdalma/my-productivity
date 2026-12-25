@@ -11,7 +11,7 @@ enum FileChange: Equatable, Sendable {
     case unchanged
 }
 
-struct ChangeTreeNode: Equatable, Sendable {
+struct ChangeTreeNode: Equatable, Identifiable, Sendable {
     enum Kind: Equatable, Sendable {
         case directory([ChangeTreeNode])
         case file(FileChange)
@@ -22,6 +22,9 @@ struct ChangeTreeNode: Equatable, Sendable {
     /// From the repo root: the file's diff path, or the directory's.
     var path: String
     var kind: Kind
+
+    /// Not the path alone: a folder that became a link is a folder and a file of one path.
+    var id: TreeLine { TreeLine(self, part: nil) }
 }
 
 /// Directories first, then files, each by name. A directory whose only child is a directory shares its line.
@@ -53,10 +56,15 @@ func changedFolders(_ diff: WorkspaceDiff) -> Set<String> {
     return folders
 }
 
+/// A path the section lists twice, removed and then added as a file that became a link, is one leaf: with the lines of
+/// both, or marked as the later one.
 private func leaves(_ section: DiffSection) -> [Leaf] {
-    section.files.map { f in
-        Leaf(path: f.path, change: f.binary ? .binary : .lines(added: f.added, removed: f.removed))
-    } + section.untracked.map { Leaf(path: $0, change: .untracked) }
+    let changes = section.files.map { ($0.path, $0.binary ? .binary : FileChange.lines(added: $0.added, removed: $0.removed)) }
+        + section.untracked.map { ($0, .untracked) }
+    return Dictionary(changes) { first, later in
+        guard case .lines(let a, let r) = first, case .lines(let added, let removed) = later else { return later }
+        return .lines(added: a + added, removed: r + removed)
+    }.map { Leaf(path: $0, change: $1) }
 }
 
 private func tree(_ leaves: [Leaf]) -> [ChangeTreeNode] {
@@ -149,6 +157,18 @@ enum DiffPart: Hashable {
 struct DiffFileKey: Hashable {
     var part: DiffPart
     var path: String
+    /// Which of the path's rows in the view, for a path its section lists more than once. Folding and tree clicks go by
+    /// the path, as its first row: 0.
+    var row = 0
+}
+
+/// The keys of the rows that show `paths`, in order: no two the same, a path listed again too.
+func rowKeys(_ paths: [String], part: DiffPart) -> [DiffFileKey] {
+    var rows: [String: Int] = [:]
+    return paths.map { path in
+        defer { rows[path, default: 0] += 1 }
+        return DiffFileKey(part: part, path: path, row: rows[path, default: 0])
+    }
 }
 
 /// A file header's directory (with its trailing `/`, '' at the root) and file name, the tree's leaf name.

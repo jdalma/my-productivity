@@ -153,7 +153,7 @@ struct DiffTreeSidebar: View {
                     section("미커밋", diff.uncommitted, .uncommitted)
                 case .all:
                     if let full = state.fullTree {
-                        ForEach(full.nodes, id: \.path) { TreeNodeRow(node: $0, part: nil, openByDefault: full.changed.contains, tree: state.tree) }
+                        ForEach(full.nodes) { TreeNodeRow(node: $0, part: nil, openByDefault: full.changed.contains, tree: state.tree) }
                         if full.truncated {
                             Text("파일이 많아 일부만 표시합니다").scaledFont(.caption1).foregroundStyle(.secondaryText)
                                 .help("git 저장소가 아닌 폴더는 파일을 \(folderFileLimit)개까지 읽습니다. node_modules, build 같은 폴더는 읽지 않습니다.")
@@ -201,7 +201,7 @@ struct DiffTreeSidebar: View {
             } else if nodes.isEmpty {
                 Text("변경 없음").scaledFont(.caption1).foregroundStyle(.secondaryText)
             }
-            ForEach(nodes, id: \.path) { TreeNodeRow(node: $0, part: part, openByDefault: { _ in true }, tree: state.tree) }
+            ForEach(nodes) { TreeNodeRow(node: $0, part: part, openByDefault: { _ in true }, tree: state.tree) }
         } header: {
             Text(title).scaledFont(.subheadline, weight: .semibold)
         }
@@ -269,7 +269,7 @@ struct TreeNodeRow: View {
             let open = Binding { tree.isOpen(line, byDefault: byDefault) } set: { tree.setOpen(line, $0, byDefault: byDefault) }
             DisclosureGroup(isExpanded: open) {
                 if open.wrappedValue {
-                    ForEach(children, id: \.path) { TreeNodeRow(node: $0, part: part, openByDefault: openByDefault, tree: tree) }
+                    ForEach(children) { TreeNodeRow(node: $0, part: part, openByDefault: openByDefault, tree: tree) }
                 }
             } label: {
                 Label(node.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)

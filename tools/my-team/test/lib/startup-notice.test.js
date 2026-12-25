@@ -7,13 +7,13 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { continuesConversation, lastHandoff, sectionChanges, sendStartupNotices, startupNotice } from '../../src/lib/startup-notice.js';
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
-import { fakeCli, waitForFakeCli } from './fake-cli.js';
+import { fakeCli, submittedText, waitForFakeCli } from './fake-cli.js';
 
 if (process.env.MY_TEAM_TEST_TMUX) {
     const own = `${process.env.MY_TEAM_TEST_TMUX}-notice`;
@@ -130,17 +130,7 @@ test('sectionChanges: by "## " section; a "###" belongs to its section; text bef
     assert.deepEqual(sectionChanges(a, a.replace('## B\nb\n', '## C\nc\n')), { added: ['C'], changed: [], removed: ['B'] });
 });
 
-/**
- * The lines a fake CLI recorded in `log`, once it recorded one. sendToWorker answers `sent` once it no longer
- * finds the text on the screen, and a text that wraps it may not find at all: a slow CLI has yet to read it then.
- */
-async function typedLines(log) {
-    for (const deadline = Date.now() + 60_000; ;) {
-        const typed = existsSync(log) ? readFileSync(log, 'utf-8') : '';
-        if (typed.includes('\n') || Date.now() > deadline) return typed.split('\n').filter(Boolean);
-        await new Promise((r) => setTimeout(r, 50));
-    }
-}
+const typedLines = async (log) => (await submittedText(log)).split('\n').filter(Boolean);
 
 test('sendStartupNotices types each notice into its pane and nothing into a pane whose notice is null', async (t) => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'mt-notice-')));

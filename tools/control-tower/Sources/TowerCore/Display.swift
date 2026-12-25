@@ -126,24 +126,29 @@ public func looseColumns(_ board: Board) -> [(agent: AgentKind, sessions: [Sessi
 }
 
 /// How the board shows a session or worker. Highest priority first: a dead worker is stopped,
-/// a permission prompt always needs the user, a worker that reported `done` stays done even on
-/// its turn (unless a busy turn began after that report), then my turn, working, idle.
+/// one whose pane has only its shell left has no process, a permission prompt always needs the user,
+/// a worker that reported `done` stays done even on its turn (unless a busy turn began after that
+/// report), then my turn, working, idle.
 public enum WorkerDisplayState: Equatable, Sendable {
     case stopped
+    /// Its pane is there, its CLI is not.
+    case noProcess
     /// A permission or trust prompt is on screen. Counted with `waitingForUser`.
     case permission(since: String?)
     case done(since: String?)
-    case waitingForUser(since: String?)
+    /// `backgroundCommand`: a command it left running in the background has not ended.
+    case waitingForUser(since: String?, backgroundCommand: Bool = false)
     case working
     case idle(since: String?)
 
     public enum Kind: String, CaseIterable, Sendable {
-        case stopped, done, waitingForUser, working, idle
+        case stopped, noProcess, done, waitingForUser, working, idle
     }
 
     public var kind: Kind {
         switch self {
         case .stopped: .stopped
+        case .noProcess: .noProcess
         case .done: .done
         case .permission, .waitingForUser: .waitingForUser
         case .working: .working
@@ -155,13 +160,14 @@ public enum WorkerDisplayState: Equatable, Sendable {
 /// A live session's state, no my-team report involved.
 public func displayState(_ s: Session) -> WorkerDisplayState {
     if s.permissionPrompt { return .permission(since: s.since) }
-    if s.myTurn { return .waitingForUser(since: s.since) }
+    if s.myTurn { return .waitingForUser(since: s.since, backgroundCommand: s.backgroundCommand) }
     if s.status == .busy { return .working }
     return .idle(since: s.since)
 }
 
 public func displayState(_ w: Worker) -> WorkerDisplayState {
     if !w.alive { return .stopped }
+    if w.noProcess { return .noProcess }
     if w.permissionPrompt { return displayState(w.session) }
     if w.stateFile?.state == "done" {
         // For a busy session `since` is when the turn started; an unparseable time keeps done.
@@ -170,6 +176,15 @@ public func displayState(_ w: Worker) -> WorkerDisplayState {
         return .done(since: w.stateFile?.updatedAt)
     }
     return displayState(w.session)
+}
+
+/// The `failed` or `blocked` a worker wrote in its status.json, with its reason; nil once a later turn began. A
+/// background command's end starts a turn without a prompt, so a busy session's `since` counts too.
+public func reportedTrouble(_ w: Worker) -> StateFile? {
+    guard let report = w.stateFile, ["failed", "blocked"].contains(report.state) else { return nil }
+    let turnStart = [w.promptedAt, w.status == .busy ? w.since : nil].compactMap(parseISO).max()
+    if let reported = parseISO(report.updatedAt), let turnStart, reported < turnStart { return nil }
+    return report
 }
 
 /// Worker count and how many are in each display state, stopped included.

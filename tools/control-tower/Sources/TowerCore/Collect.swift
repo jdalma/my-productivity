@@ -36,6 +36,9 @@ struct Proc {
     var since: String?
     var transcript: String?
     var title: String
+    var dialog: OpenDialog? = nil
+    var backgroundCommand = false
+    var promptedAt: String? = nil
 }
 
 private func tmuxOf(_ p: Pane) -> TmuxRef {
@@ -46,12 +49,36 @@ private func tmuxOf(_ p: Pane) -> TmuxRef {
 private func sessionFields(handle: String, agent: AgentKind, proc: Proc?, tmux: TmuxRef?, title: String,
                            spool: Int = 0, termProgram: String? = nil) -> Session {
     let status = proc?.status ?? .unknown
-    return Session(
+    var s = Session(
         handle: handle, agent: agent, pid: proc?.pid ?? 0, cwd: proc?.cwd ?? "", startedAt: proc?.startedAt,
-        status: status, myTurn: deriveMyTurn(status: status, spool: spool), since: proc?.since,
-        permissionPrompt: false, title: title, tmux: tmux, transcript: proc?.transcript,
+        status: status, myTurn: deriveMyTurn(status: status, spool: spool) || proc?.dialog != nil, since: proc?.since,
+        permissionPrompt: proc?.dialog == .permission, title: title, tmux: tmux, transcript: proc?.transcript,
         lastUser: "", lastAssistant: "", termProgram: termProgram
     )
+    s.dialog = proc?.dialog
+    s.backgroundCommand = proc?.backgroundCommand ?? false
+    s.promptedAt = proc?.promptedAt
+    return s
+}
+
+private let shells: Set<String> = ["sh", "bash", "zsh", "fish", "dash", "ksh", "csh", "tcsh"]
+
+/// The pane's processes are read, and each is a shell: a CLI the board has no record of, one that is starting or one
+/// it does not know, is still a process there.
+private func onlyShell(in pane: Pane, rows: [PsRow]) -> Bool {
+    guard var level = rows.first(where: { $0.pid == pane.pid }).map({ [$0] }) else { return false }
+    var pids = Set<Int>()
+    while !level.isEmpty {
+        guard level.allSatisfy(isShell) else { return false }
+        pids.formUnion(level.map(\.pid))
+        level = rows.filter { pids.contains($0.ppid) && !pids.contains($0.pid) }
+    }
+    return true
+}
+
+private func isShell(_ r: PsRow) -> Bool {
+    let command = r.args.prefix { $0 != " " }.split(separator: "/").last ?? ""
+    return shells.contains(String(command.trimmingPrefix("-")))
 }
 
 /// Pure join of raw source outputs into a Board, before enrich.
@@ -92,7 +119,7 @@ func join(teams: [TeamSeed], panes: [Pane], claude: [ClaudeRecord], codex: [Code
 
     let claudes = claude.filter { !stale($0) }
     let claudePids = Set(claudes.map(\.pid))
-    for c in claudes {
+    for c in foldParked(claudes) {
         // Claude Code records its pane in `tmux`, but not always (T111): without it, the ancestors, as for Codex;
         // a Claude started inside another Claude is that one's child, not the pane's worker
         let pane = c.tmux.map { paneById[$0.pane] } ?? paneAbove(c.pid, inside: claudePids)
@@ -101,7 +128,8 @@ func join(teams: [TeamSeed], panes: [Pane], claude: [ClaudeRecord], codex: [Code
         let tmux = recorded ?? pane.map(tmuxOf)
         let title = pane?.title.nonEmpty ?? c.name.nonEmpty ?? ""
         let proc = Proc(pid: c.pid, cwd: c.cwd, startedAt: c.startedAt, status: c.status, since: c.since,
-                        transcript: c.transcript, title: title)
+                        transcript: c.transcript, title: title, dialog: c.dialog,
+                        backgroundCommand: c.backgroundCommand, promptedAt: c.promptedAt)
         if claim(tmux, .claude, proc) { continue }
         loose.append(sessionFields(handle: handleOf(tmux, pid: c.pid), agent: .claude, proc: proc, tmux: tmux, title: title))
     }
@@ -143,6 +171,7 @@ func join(teams: [TeamSeed], panes: [Pane], claude: [ClaudeRecord], codex: [Code
                                      paneId: w.paneId, alive: w.alive, spool: w.spool, inbox: w.inbox,
                                      sentPending: w.sentPending, oldestPendingAt: w.oldestPendingAt, stateFile: w.stateFile)
                  worker.screenOrder = w.alive ? placed[w.paneId] : nil
+                 if m == nil, w.alive, let pane, onlyShell(in: pane, rows: rows) { worker.shellOnlyReads = 1 }
                  return worker
              })
         t.hasTaskBoard = team.hasTaskBoard
@@ -151,9 +180,11 @@ func join(teams: [TeamSeed], panes: [Pane], claude: [ClaudeRecord], codex: [Code
     }, loose: loose)
 }
 
-/// Fills last_* (transcript tail), permission_prompt (pane capture) and term_program (outside tmux).
+/// Fills last_* (transcript tail), permission_prompt (pane capture, unless the agent said what its dialog asks) and
+/// term_program (outside tmux).
 func enrich(_ board: Board, deps: CollectDeps) -> Board {
-    func one(_ s: Session, spool: Int, alive: Bool) -> Session {
+    /// `cli` false: the pane's screen is what a CLI that ended left there.
+    func one(_ s: Session, spool: Int, alive: Bool, cli: Bool) -> Session {
         var out = s
         if let t = s.transcript {
             let m = deps.lastMessages(t, s.agent)
@@ -164,7 +195,7 @@ func enrich(_ board: Board, deps: CollectDeps) -> Board {
         if s.tmux == nil, s.termProgram == nil, s.pid != 0 {
             out.termProgram = deps.envOf(s.pid, ["TERM_PROGRAM"])["TERM_PROGRAM"]
         }
-        guard let tmux = s.tmux else { return out }
+        guard let tmux = s.tmux, s.dialog == nil, cli else { return out }
         var p = applyPermissionPrompt(out, captured: deps.capturePane(tmux.pane))
         p.myTurn = alive && (deriveMyTurn(status: p.status, spool: spool) || p.permissionPrompt)
         return p
@@ -173,10 +204,11 @@ func enrich(_ board: Board, deps: CollectDeps) -> Board {
     for t in b.teams.indices {
         for w in b.teams[t].workers.indices {
             let worker = b.teams[t].workers[w]
-            b.teams[t].workers[w].session = one(worker.session, spool: worker.spool, alive: worker.alive)
+            b.teams[t].workers[w].session = one(worker.session, spool: worker.spool, alive: worker.alive,
+                                                  cli: worker.shellOnlyReads == 0)
         }
     }
-    b.loose = b.loose.map { one($0, spool: 0, alive: true) }
+    b.loose = b.loose.map { one($0, spool: 0, alive: true, cli: true) }
     return b
 }
 
@@ -187,6 +219,20 @@ public struct Snapshot: Sendable {
     /// Why the board's teams are not all read this time, one line per failure: tmux or my-team's state folder (the
     /// previous board kept whole), a team's manifest (that team left out), a worker's mailbox (its last counts kept).
     public var myTeamError: String?
+}
+
+/// Adds up the reads in a row that found only a shell in a worker's pane.
+private func countShellOnlyReads(_ board: Board, after previous: Board?) -> Board {
+    var b = board
+    for t in b.teams.indices {
+        let before = previous?.teams.first { $0.name == b.teams[t].name }
+        for w in b.teams[t].workers.indices where b.teams[t].workers[w].shellOnlyReads > 0 {
+            let worker = b.teams[t].workers[w]
+            let seen = before?.workers.first { $0.workerName == worker.workerName && $0.paneId == worker.paneId }?.shellOnlyReads ?? 0
+            b.teams[t].workers[w].shellOnlyReads = min(seen + 1, Worker.readsToMissTheProcess)
+        }
+    }
+    return b
 }
 
 /// One full collection pass. A read the teams rest on that fails keeps `previous` whole until a read succeeds: a
@@ -224,8 +270,8 @@ func snapshot(deps: CollectDeps, previous: Board? = nil, now: Date = Date()) -> 
     let codex = deps.loadCodexSessions(rows)
     let clients = deps.listClients()
     let teams = rawTeams.map { toTeam($0, clients: clients) }
-    let board = join(teams: teams, panes: panes, claude: deps.loadClaudeSessions(), codex: codex, rows: rows,
-                     at: isoString(now))
+    let board = countShellOnlyReads(join(teams: teams, panes: panes, claude: deps.loadClaudeSessions(), codex: codex,
+                                         rows: rows, at: isoString(now)), after: previous)
     return Snapshot(board: enrich(markTerminals(board, rows: rows, clients: clients), deps: deps),
                     myTeamError: errors.isEmpty ? nil : errors.joined(separator: "\n"))
 }

@@ -161,7 +161,7 @@ my-team은 기본이 **peer-to-peer 모델**이다 (task lifecycle은 작업판 
 /handoff                                   # docs/handoffs/<file>.md — 지금까지와 동일
 my-team add-worker --team <team> --name <me>-2 --cwd "$PWD" --agent-type <same> \
   --description "<same one-liner>" \
-  --extra-prompt "<me>의 후임. 사용자 지시: <사용자가 pane에 적은 문장 그대로>. 1) CLAUDE.md를 읽고 /takeover docs/handoffs/<file>.md 를 실행한다. 2) 문서를 읽고 궁금한 것을 전부 전임 <me>에게 send-message(kind question)로 묻는다 — 한 통에 최대한 묶되, 답을 보고 생긴 후속 질문도 계속 묻는다. 3) 더 물을 것이 없으면 <me>에게 '인계 완료'를 보내고 my-team remove-worker --team <team> --name <me> 를 실행한다."
+  --extra-prompt "<me>의 후임. 사용자 지시: <사용자가 pane에 적은 문장 그대로>. 1) CLAUDE.md를 읽고 /takeover docs/handoffs/<file>.md 를 실행한다. 2) 문서를 읽고 궁금한 것을 전부 전임 <me>에게 send-message(kind question)로 묻는다 — 한 통에 최대한 묶되, 답을 보고 생긴 후속 질문도 계속 묻는다. 3) 더 물을 것이 없으면 <me>에게 '인계 완료'를 보내고 my-team remove-worker --team <team> --name <me> 를 실행한다. 이 아래에 붙는 <me>에게 메시지를 보내는 규칙은 인계 질문에 적용하지 않는다. <me>를 제거한 뒤에는 그 규칙의 <me>를 orchestrator로 읽는다."
 ```
 
 사용자 지시가 없으면 `사용자 지시:` 줄을 생략한다. 후임은 handoff 문서와 사용자 지시가 어긋나면 사용자 지시를 우선한다.

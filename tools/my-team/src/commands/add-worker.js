@@ -189,6 +189,7 @@ async function addValidatedWorker(opts, deps, manifest, anchor, worker) {
     const { paneId } = await _addWorkerPane(
         manifest.session_name, anchor.pane_id, { name: opts.name, cwd }
     );
+    const holdsNewPane = (team, panes) => liveness({ ...team, workers: [{ name: worker.name, pane_id: paneId }] }, panes).team_alive;
 
     try {
         // ── Step 4: spawn the worker CLI (full envVars block, like start) ──
@@ -210,14 +211,19 @@ async function addValidatedWorker(opts, deps, manifest, anchor, worker) {
         const panes = await _listPanes();
         updateManifest(opts.team, opts.stateRoot, (fresh) => {
             checkRoster(fresh, panes, { name: worker.name, cwd, allowSharedCwd: opts.allowSharedCwd });
-            if (!liveness({ ...fresh, workers: [{ name: worker.name, pane_id: paneId }] }, panes).team_alive) {
+            if (!holdsNewPane(fresh, panes)) {
                 throw new Error(`Worker '${worker.name}' was not added: its new pane ${paneId} is gone from the team's session.`);
             }
             fresh.workers.push(manifestEntry(fresh, worker, paneId));
         });
     } catch (err) {
-        // Rollback: discard the orphan pane, leave the manifest untouched.
-        try { await _killPane(paneId); } catch { /* best effort */ }
+        // Rollback: discard the orphan pane, leave the manifest untouched. Not by its id alone: a new tmux server counts
+        // from %0 again, so in a team started again meanwhile the id can be another worker's.
+        try {
+            if (holdsNewPane(manifest, await _listPanes())) await _killPane(paneId);
+        } catch (e) {
+            console.warn(`[my-team] '${worker.name}' was not added, but its pane ${paneId} may still be open (${e.message}). To close it: tmux kill-pane -t ${paneId}`);
+        }
         throw err;
     }
 

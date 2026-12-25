@@ -954,6 +954,44 @@ test('a team that was shut down and started again meanwhile does not get a worke
     } finally { cleanup(ctx); }
 });
 
+test('undoing an add does not close a pane that got the same id in the team started again meanwhile', async () => {
+    for (const holder of ['dave', 'carol']) {
+        const ctx = setupTeam({ workers: ['alice'] });
+        let again = false;
+        const killed = [];
+        try {
+            await assert.rejects(() => runAddWorker(validOpts(), okDeps({
+                waitForPaneReady: async () => {
+                    again = true;
+                    const m = readManifest(ctx);
+                    m.session_name = 'my-team-t1-new:0';
+                    m.workers.push({ ...m.workers[0], name: holder, pane_id: '%9' });
+                    writeFileSync(join(ctx.stateRoot, 'manifest.json'), JSON.stringify(m), 'utf-8');
+                },
+                listPanes: async () => (again ? [pane('%1', 'alice', 'my-team-t1-new'), pane('%9', holder, 'my-team-t1-new')] : livePanes()),
+                killPane: async (id) => { killed.push(id); },
+            })));
+            assert.deepEqual(killed, [], `%9 is ${holder}'s now`);
+        } finally { cleanup(ctx); }
+    }
+});
+
+test('undoing an add while tmux does not answer closes nothing unseen, and says which pane may be open', async (t) => {
+    const ctx = setupTeam({ workers: ['alice'] });
+    const warn = t.mock.method(console, 'warn', () => {});
+    let silent = false;
+    const killed = [];
+    try {
+        await assert.rejects(() => runAddWorker(validOpts(), okDeps({
+            waitForPaneReady: async () => { silent = true; },
+            listPanes: async () => { if (silent) throw new Error('tmux: timed out'); return livePanes(); },
+            killPane: async (id) => { killed.push(id); },
+        })), /timed out/);
+        assert.deepEqual(killed, []);
+        assert.match(warn.mock.calls.map((c) => c.arguments[0]).join('\n'), /'carol'.*%9 may still be open.*tmux kill-pane -t %9/);
+    } finally { cleanup(ctx); }
+});
+
 test('a stopped team whose pane ids are another session\'s panes now is not live: nothing is split there', async () => {
     const ctx = setupTeam({ workers: ['alice', 'bob'] });
     let split = false;

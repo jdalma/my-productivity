@@ -43,6 +43,17 @@ bash -c 'shopt -s nullglob; root="$HOME/IdeaProjects/my-productivity/plugins"; [
 
 **IMPORTANT**: 스킬을 추가하거나 수정한 후 **새 세션을 열어야** 반영된다.
 
+### main에 반영한 뒤
+
+두 도구는 레포가 아니라 설치본으로 돈다. 스킬은 위 훅이 동기화하지만 도구는 다시 설치해야 바뀐다. **main에 반영하면 두 도구를 다시 설치한다.** 원래 폴더에서 main을 최신으로 받은 뒤, my-team을 먼저 설치한다(앱이 my-team 명령을 부른다).
+
+```
+sh tools/my-team/scripts/deploy.sh
+(cd tools/control-tower && scripts/bundle-app.sh)
+```
+
+설치가 끝나면 실행 중인 앱은 옛 버전이므로, 사용자에게 Control Tower를 다시 열라고 알린다.
+
 ### 다른 PC 셋업
 
 `README.md`의 "셋업 체크리스트"를 따른다.

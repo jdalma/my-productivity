@@ -44,6 +44,6 @@ process.stdin.on("data", (d) => { raw += d; }).on("end", () => {
     say("  - they are your own commits outside the board: move the baseline to the last of them,");
     say("      git config my-team.baseline <commit>   (pm or the user)");
     say("  - or skip the pre-push checks once (the identifier scan too): git push --no-verify");
-    process.exit(1);
+    process.exitCode = 1;   // not process.exit: that drops the part of a long list its reader has not taken yet
 });
 ' "$board"

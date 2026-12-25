@@ -81,10 +81,17 @@ if args.contains("--count") {
     let history = await collectHistory(board: await collect())
     try printJSON(limit.map { Array(history.prefix($0)) } ?? history)
 } else if let i = args.firstIndex(of: "--diff"), args.indices.contains(i + 1) {
-    guard case .diff(let d) = workspaceDiff(at: args[i + 1], pinnedBase: nil) else {
-        FileHandle.standardError.write(Data("not a git repository: \(args[i + 1])\n".utf8))
+    func fail(_ why: String) -> Never {
+        FileHandle.standardError.write(Data("\(why): \(args[i + 1])\n".utf8))
         exit(1)
     }
+    let d: WorkspaceDiff
+    switch workspaceDiff(at: args[i + 1], pinnedBase: nil) {
+    case .notARepo: fail("not a git repository")
+    case .failed(let why): fail(why)
+    case .diff(let read): d = read
+    }
+    if let why = d.committed?.failure ?? d.uncommitted.failure { fail(why) }
     var ref: String?, mergeBase: String?
     if case .resolved(let r, let m) = d.base { (ref, mergeBase) = (r, m) }
     let total = diffTotal(at: args[i + 1])

@@ -29,22 +29,20 @@ private func kinds(_ line: String, _ spans: [SyntaxSpan]) -> [String: SyntaxKind
     #expect(syntaxLanguage(forPath: "Makefile") == nil)
 }
 
-private func diff(_ path: String, _ text: String) -> WorkspaceDiff {
-    let lines = [DiffLine(kind: .hunk, old: nil, new: nil, text: "@@ -1 +1 @@"), DiffLine(kind: .added, old: nil, new: 1, text: text)]
-    return WorkspaceDiff(toplevel: "/r", base: .none, committed: nil,
-                         uncommitted: DiffSection(files: [FileDiff(path: path, added: 1, removed: 0, binary: false, lines: lines)], untracked: []))
+/// A hunk header and `text` as an added line.
+private func hunk(_ text: String) -> [DiffLine] {
+    [DiffLine(kind: .hunk, old: nil, new: nil, text: "@@ -1 +1 @@"), DiffLine(kind: .added, old: nil, new: 1, text: text)]
 }
 
 @Test func unknownExtensionsAndScriptFailuresStayOneColor() async {
-    let known = await highlighted(diff("a.swift", "let x = 1"))
-    #expect(known.uncommitted.files[0].lines[1].syntax.isEmpty == false)
-    #expect(known.uncommitted.files[0].lines[0].syntax.isEmpty)  // hunk headers are not code
-    let unknown = await highlighted(diff("a.txt", "let x = 1"))
-    #expect(unknown.uncommitted.files[0].lines.allSatisfy { $0.syntax.isEmpty })
+    let known = await highlightedLines(hunk("let x = 1"), path: "a.swift")
+    #expect(known[1].syntax.isEmpty == false)
+    #expect(known[0].syntax.isEmpty)  // hunk headers are not code
+    let unknown = await highlightedLines(hunk("let x = 1"), path: "a.txt")
+    #expect(unknown.allSatisfy { $0.syntax.isEmpty })
     for broken in [SyntaxHighlighter(source: "throw new Error('boom')"), SyntaxHighlighter(source: nil), SyntaxHighlighter(source: "var hljs = 1")] {
         #expect(await broken.spans(["let x = 1"], language: "swift") == nil)
-        let d = await highlighted(diff("a.swift", "let x = 1"), with: broken)
-        #expect(d.uncommitted.files[0].lines.allSatisfy { $0.syntax.isEmpty })
+        #expect(await highlightedLines(hunk("let x = 1"), path: "a.swift", with: broken).allSatisfy { $0.syntax.isEmpty })
     }
 }
 
@@ -78,10 +76,10 @@ private func diff(_ path: String, _ text: String) -> WorkspaceDiff {
 @Test func linesPastTheLimitStayOneColor() async {
     let long = "let x = " + String(repeating: "1", count: 1993)  // 2001 characters
     let edge = "let x = " + String(repeating: "1", count: 1992)  // 2000
-    #expect(await highlighted(diff("a.swift", long)).uncommitted.files[0].lines[1].syntax.isEmpty)
-    #expect(await !highlighted(diff("a.swift", edge)).uncommitted.files[0].lines[1].syntax.isEmpty)
+    #expect(await highlightedLines(hunk(long), path: "a.swift")[1].syntax.isEmpty)
+    #expect(await !highlightedLines(hunk(edge), path: "a.swift")[1].syntax.isEmpty)
     let wide = "let s = \"" + String(repeating: "한", count: 1500) + "\""  // 1510 characters, 4510 bytes
-    #expect(await !highlighted(diff("a.swift", wide)).uncommitted.files[0].lines[1].syntax.isEmpty)
+    #expect(await !highlightedLines(hunk(wide), path: "a.swift")[1].syntax.isEmpty)
 }
 
 @Test func kotlinAndJavaLinesGetKeywordStringAndComment() async throws {
@@ -101,11 +99,4 @@ private func diff(_ path: String, _ text: String) -> WorkspaceDiff {
     #expect(b["// c"] == .comment)
     #expect(kinds(template, k[1])["val"] == .keyword)  // the template's spans spell the line back
     #expect(syntaxLanguage(forPath: "build.gradle.kts") == "kotlin")
-}
-
-@Test func untrackedFilesAreHighlightedToo() async {
-    var d = diff("a.txt", "x")
-    d.uncommitted.newFiles = [newFileDiff("src/com/example/N.kt", Data("val n = 1\n".utf8), 2000)]
-    let h = await highlighted(d)
-    #expect(h.uncommitted.newFiles[0].lines[1].syntax.isEmpty == false)
 }

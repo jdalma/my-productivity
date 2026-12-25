@@ -340,7 +340,7 @@ private func mtime(_ path: String) throws -> Date {
     #expect(a.added == 3 && a.removed == 0 && !a.binary && a.hiddenLines == 0)
     #expect(a.split.count == 4)
     #expect(byPath["tail.txt"]?.lines.dropFirst().map(\.text) == ["x", "y"])
-    #expect(byPath["empty.txt"] == FileDiff(path: "empty.txt", added: 0, removed: 0, binary: false, lines: []))
+    #expect(byPath["empty.txt"] == FileDiff(path: "empty.txt", added: 0, removed: 0, binary: false, lines: [], change: .added))
     #expect(byPath["img.bin"]?.binary == true && byPath["img.bin"]?.lines == [])
     let long = try #require(byPath["long.txt"])
     #expect(long.added == 5 && long.lines.count == 4 && long.hiddenLines == 2)
@@ -621,4 +621,177 @@ private func sections(_ dir: String) throws -> DiffTotal {
     let link = FileManager.default.temporaryDirectory.appending(path: "link-\(UUID().uuidString)").path
     try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: dir)
     #expect(folderFiles(at: link).paths == ["a.txt"])
+}
+
+// MARK: - A git that fails is no empty diff
+
+private func removeObject(_ dir: String, _ rev: String) throws {
+    let sha = try sh(dir, ["rev-parse", rev])
+    try FileManager.default.removeItem(atPath: "\(dir)/.git/objects/\(sha.prefix(2))/\(sha.dropFirst(2))")
+}
+
+@Test func aSectionGitCannotReadSaysWhyAndKeepsWhatItDidRead() throws {
+    let dir = try fixture()
+    try sh(dir, ["switch", "-q", "-c", "feature"])
+    try commit(dir, "a.txt", "changed\n")
+    try write(dir, "n.txt", "new\n")
+    try removeObject(dir, "HEAD^{tree}")
+    let d = try result(dir)
+    #expect(d.committed?.failure?.contains("git diff") == true)
+    #expect(d.uncommitted.failure?.contains("bad tree object HEAD") == true, "\(d.uncommitted.failure ?? "no failure")")
+    #expect(d.uncommitted.untracked == ["n.txt"])
+    #expect(diffTotal(at: dir) == nil, "a count of what git could not read is no count")
+}
+
+@Test func aFailureInOneSectionLeavesTheOtherAsItIs() throws {
+    let dir = try fixture()
+    try sh(dir, ["switch", "-q", "-c", "feature"])
+    try commit(dir, "a.txt", "changed\n")
+    try write(dir, ".git/index", "junk")
+    let d = try result(dir)
+    #expect(d.committed?.failure == nil)
+    #expect(d.committed?.files.map(\.path) == ["a.txt"])
+    #expect(d.uncommitted.failure?.contains("index") == true)
+}
+
+@Test func aBaseGitCannotLookUpIsNotAMissingBase() throws {
+    let dir = try fixture()
+    try sh(dir, ["switch", "-q", "-c", "feature"])
+    try commit(dir, "a.txt", "one\n")
+    try commit(dir, "a.txt", "two\n")
+    try removeObject(dir, "HEAD~1")
+    try write(dir, "b.txt", "changed\n")
+    let d = try result(dir)
+    guard case .failed(let why) = d.base else { return #expect(Bool(false), "\(d.base)") }
+    #expect(why.contains("git merge-base"))
+    #expect(d.committed?.failure == why)
+    #expect(d.uncommitted.failure == nil && d.uncommitted.files.map(\.path) == ["b.txt"])
+}
+
+@Test func aRepositoryGitCannotOpenIsAFailureAndAFolderWithoutOneIsNot() throws {
+    let dir = try fixture()
+    let tree = "\(dir)-tree"
+    try sh(dir, ["worktree", "add", "-q", tree])
+    try FileManager.default.moveItem(atPath: dir, toPath: "\(dir)-moved")
+    for folder in [tree, "\(tree)/gone"] {
+        guard case .failed(let why) = workspaceDiff(at: folder, pinnedBase: nil) else { Issue.record("\(folder)"); continue }
+        #expect(why.contains("fatal: "))
+    }
+    #expect(diffTotal(at: tree) == nil)
+    // git passes over a .git folder with no repository in it
+    let plain = try fixture(repo: false)
+    try FileManager.default.createDirectory(atPath: "\(plain)/.git", withIntermediateDirectories: true)
+    #expect(workspaceDiff(at: plain, pinnedBase: nil) == .notARepo)
+}
+
+@Test func aRepositoryWithoutACommitShowsItsStagedFiles() throws {
+    let dir = try fixture(repo: false)
+    try sh(dir, ["init", "-q", "-b", "main"])
+    #expect(try result(dir).uncommitted == DiffSection(files: [], untracked: []))
+    try write(dir, "s.txt", "1\n2\n")
+    try sh(dir, ["add", "-A"])
+    let d = try result(dir)
+    #expect(d.base == .none && d.committed == nil)
+    #expect(d.uncommitted.failure == nil && d.uncommitted.files.map(\.path) == ["s.txt"])
+    #expect(diffTotal(at: dir) == DiffTotal(added: 2, removed: 0))
+}
+
+@Test func aGitStoppedAtItsTimeLimitSaysSo() {
+    func why(_ status: Int32, _ stderr: String = "") -> String? {
+        gitFailure(.diff, CommandResult(status: status, stdout: "", stderr: stderr))?.description
+    }
+    #expect(why(0) == nil)
+    #expect(why(SIGTERM)?.contains("20초") == true)
+    #expect(why(SIGKILL)?.contains("20초") == true)
+    #expect(why(128, "fatal: one\nhint: two\n") == "git diff 실패: fatal: one")
+    #expect(why(3) == "git diff 실패: 종료 코드 3")
+}
+
+// MARK: - A repository's own programs never run
+
+/// A script in `dir` that leaves a mark when it runs, and the mark's path.
+private func marker(_ dir: String, _ name: String, prints: String = "") throws -> (script: String, mark: String) {
+    let (script, mark) = ("\(dir)/.git/\(name).sh", "\(dir)/.git/\(name).ran")
+    try "#!/bin/sh\n: > '\(mark)'\n\(prints)\n".write(toFile: script, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script)
+    return (script, mark)
+}
+
+@Test func readingADiffNeverRunsTheRepositorysFileMonitor() throws {
+    let dir = try fixture()
+    let monitor = try marker(dir, "fsmonitor")
+    try sh(dir, ["config", "core.fsmonitor", monitor.script])
+    try write(dir, "b.txt", "changed\n")
+    try write(dir, "n.txt", "new\n")
+    let d = try result(dir)
+    #expect(d.uncommitted.files.map(\.path) == ["b.txt"] && d.uncommitted.untracked == ["n.txt"])
+    #expect(!FileManager.default.fileExists(atPath: monitor.mark), "the repository's file monitor ran")
+}
+
+@Test func aBareRepositoryInsideAFolderIsNotOpened() throws {
+    let dir = try fixture()
+    try sh(dir, ["init", "-q", "--bare", "\(dir)/assets"])
+    // what a checked-in bare repository can say of itself: a work tree, and with it programs of its own
+    try sh("\(dir)/assets", ["config", "core.bare", "false"])
+    try sh("\(dir)/assets", ["config", "core.worktree", "\(dir)/assets"])
+    guard case .failed(let why) = workspaceDiff(at: "\(dir)/assets", pinnedBase: nil) else {
+        return #expect(Bool(false), "the bare repository was opened")
+    }
+    #expect(why.contains("safe.bareRepository"))
+}
+
+@Test func comparingABufferRunsNoExternalDiff() throws {
+    let dir = try fixture()
+    let (external, conv) = (try marker(dir, "external"), try marker(dir, "textconv", prints: "echo same"))
+    try sh(dir, ["config", "diff.external", external.script])
+    try sh(dir, ["config", "diff.shown.textconv", conv.script])
+    try write(dir, ".gitattributes", "*.txt diff=shown\n")
+    let d = try #require(bufferDiff(path: "\(dir)/b.txt", text: "x\nY\n"))
+    #expect(d.added == 1 && d.removed == 1)
+    #expect(!FileManager.default.fileExists(atPath: external.mark), "the external diff ran")
+    #expect(!FileManager.default.fileExists(atPath: conv.mark), "the text converter ran")
+}
+
+// MARK: - What happened to a file besides its lines
+
+@Test func renamedDeletedAddedAndModeChangedFilesSayWhatHappened() throws {
+    let dir = try fixture()
+    for f in ["moved.txt", "gone.txt", "run.sh", "both.txt"] { try commit(dir, f, "\(f)\n1\n2\n3\n4\n5\n") }
+    try sh(dir, ["switch", "-q", "-c", "feature"])
+    try FileManager.default.createDirectory(atPath: "\(dir)/sub", withIntermediateDirectories: true)
+    try sh(dir, ["mv", "moved.txt", "sub/한 글.txt"])
+    try sh(dir, ["rm", "-q", "gone.txt"])
+    try sh(dir, ["mv", "both.txt", "both2.txt"])
+    for f in ["run.sh", "both2.txt"] { try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: "\(dir)/\(f)") }
+    try write(dir, "empty.txt", "")
+    try write(dir, "a.txt", "changed\n")
+    try sh(dir, ["add", "-A"])
+    try sh(dir, ["commit", "-q", "-m", "all"])
+    try write(dir, "n.txt", "new\n")
+
+    let d = try result(dir)
+    let files = Dictionary(uniqueKeysWithValues: try #require(d.committed).files.map { ($0.path, $0) })
+    let executable = FileDiff.ModeChange(old: "100644", new: "100755")
+    #expect(files["sub/한 글.txt"]?.change == .renamed(from: "moved.txt") && files["sub/한 글.txt"]?.modeChange == nil)
+    #expect(files["gone.txt"]?.change == .deleted && files["gone.txt"]?.removed == 6)
+    #expect(files["run.sh"]?.change == .modified && files["run.sh"]?.modeChange == executable)
+    #expect(files["both2.txt"]?.change == .renamed(from: "both.txt") && files["both2.txt"]?.modeChange == executable)
+    #expect(files["empty.txt"]?.change == .added)
+    #expect(files["a.txt"]?.change == .modified && files["a.txt"]?.modeChange == nil)
+    #expect(d.uncommitted.newFiles.map(\.change) == [.added])
+}
+
+/// A changed line that reads like one of git's headers is a line.
+@Test func aLineThatReadsLikeAHeaderIsNotOne() {
+    let files = parseUnifiedDiff("""
+    diff --git a/a b/a
+    index 111..222 100644
+    --- a/a
+    +++ b/a
+    @@ -1,2 +1,2 @@
+     deleted file mode 100644
+    -x
+    +rename from b
+    """)
+    #expect(files.count == 1 && files[0].change == .modified && files[0].lines.count == 4)
 }

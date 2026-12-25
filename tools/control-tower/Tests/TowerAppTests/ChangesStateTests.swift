@@ -55,36 +55,43 @@ private func loaded(_ text: String) -> Loaded {
     return Loaded(workspace: "/w", result: .diff(d), candidates: [])
 }
 
+private let shownFile = DiffFileKey(part: .uncommitted, path: "a.swift")
+
 @MainActor private func colored(_ s: ChangesState) -> Bool {
     s.diff(for: "/w")?.uncommitted.files[0].lines[1].syntax.isEmpty == false
 }
 
 @MainActor @Test func aRefreshOfTheSameDiffDoesNotDropItsHighlight() async {
     let s = ChangesState()
+    s.toggle(shownFile)
     s.accept(loaded("let a = 1"))
     #expect(!colored(s))  // one color first
-    let t = Task { await s.highlight(s.fetched) }
+    let t = Task { await s.highlight() }
     s.accept(loaded("let a = 1"))  // the 5 s refresh: same diff, nothing reassigned
     await t.value
     #expect(colored(s))
 }
 
-@MainActor @Test func aCancelledHighlightIsRedoneAndASupersededOneIsDropped() async {
+@MainActor @Test func aCancelledHighlightIsRedoneAndASupersededOneColorsNoOtherLines() async {
     let s = ChangesState()
+    s.toggle(shownFile)
     s.accept(loaded("let a = 1"))
-    let t = Task { await s.highlight(s.fetched) }
+    let t = Task { await s.highlight() }
     t.cancel()
     await t.value
     #expect(!colored(s))
-    await s.highlight(s.fetched)  // the task runs again, as .task(id:) does when the view comes back
+    await s.highlight()  // the task runs again, as .task(id:) does when the view comes back
     #expect(colored(s))
 
-    let a = s.fetched
-    let old = Task { await s.highlight(a) }
+    s.accept(loaded("// a comment"))
+    let old = Task { await s.highlight() }
+    await Task.yield()
     s.accept(loaded("let b = 2"))
     await old.value
-    #expect(s.diff(for: "/w")?.uncommitted.files[0].lines[1].text == "let b = 2")
-    #expect(!colored(s))
+    let shown = s.diff(for: "/w")?.uncommitted.files[0].lines[1]
+    let own = await highlightedLines([DiffLine(kind: .added, old: nil, new: 1, text: "let b = 2")], path: "a.swift")[0].syntax
+    #expect(shown?.text == "let b = 2")
+    #expect(shown?.syntax == [] || shown?.syntax == own, "never the colors of the lines it replaced")
 }
 
 /// Reads that count their calls: the diff is `loaded("let a = 1")`, the file list `files`.
@@ -270,4 +277,84 @@ private let docs = TreeLine(ChangeTreeNode(name: "docs", path: "docs", kind: .di
         #expect(s.fullTree?.nodes.map(\.name) == ["src"])
         #expect(s.fullTree?.truncated == truncated)
     }
+}
+
+// MARK: - Reads slower than the board's refresh, and failed ones
+
+/// The board refreshes about every 6 s and cancels the view's task: a read slower than that is not started again and
+/// still shows, a failure at git's 20 s limit above all.
+@MainActor @Test func aReadSlowerThanTheRefreshIsReadOnceAndShows() async {
+    let (count, gate) = (OSAllocatedUnfairLock(initialState: 0), DispatchSemaphore(value: 0))
+    let s = ChangesState(reads: DiffReads(diff: { w, _ in
+        count.withLock { $0 += 1 }
+        gate.wait()
+        return Loaded(workspace: w, result: .failed("git diff가 20초 안에 끝나지 않음"), candidates: [])
+    }, files: { _, _ in nil }))
+    s.select(workspace: "/w")
+    let first = Task { await s.refresh(workspace: "/w") }
+    while count.withLock({ $0 }) == 0 { await Task.yield() }
+    first.cancel()
+    let second = Task { await s.refresh(workspace: "/w") }
+    for _ in 0..<100 { await Task.yield() }
+    // one for each read a broken guard could have started
+    for _ in 0..<2 { gate.signal() }
+    await first.value
+    await second.value
+    #expect(count.withLock { $0 } == 1)
+    #expect(s.loaded?.result == .failed("git diff가 20초 안에 끝나지 않음"))
+}
+
+/// A folder left while its read was under way: its late result does not replace the new folder's.
+@MainActor @Test func aLateReadOfTheFolderLeftIsDropped() async {
+    let (started, gate) = (OSAllocatedUnfairLock(initialState: false), DispatchSemaphore(value: 0))
+    let s = ChangesState(reads: DiffReads(diff: { w, _ in
+        if w == "/old" { started.withLock { $0 = true }; gate.wait() }
+        return Loaded(workspace: w, result: .notARepo, candidates: [])
+    }, files: { _, _ in nil }))
+    let old = Task { await s.refresh(workspace: "/old") }
+    while !started.withLock({ $0 }) { await Task.yield() }
+    await s.refresh(workspace: "/new")
+    gate.signal()
+    await old.value
+    #expect(s.loaded?.workspace == "/new")
+}
+
+// MARK: - Syntax colors
+
+private func twoFiles(_ a: String, _ b: String) -> Loaded {
+    func file(_ path: String, _ text: String) -> FileDiff {
+        FileDiff(path: path, added: 1, removed: 0, binary: false, lines: [DiffLine(kind: .added, old: nil, new: 1, text: text)])
+    }
+    let d = WorkspaceDiff(toplevel: "/w", base: .none, committed: nil,
+                          uncommitted: DiffSection(files: [file("a.swift", a)], untracked: ["n.swift"], newFiles: [file("n.swift", b)]))
+    return Loaded(workspace: "/w", result: .diff(d), candidates: [])
+}
+
+/// The files the diff shows in syntax colors.
+@MainActor private func coloredFiles(_ s: ChangesState) -> [String] {
+    guard let u = s.diff(for: "/w")?.uncommitted else { return [] }
+    return (u.files + u.newFiles).filter { $0.lines.contains { !$0.syntax.isEmpty } }.map(\.path)
+}
+
+@MainActor @Test func onlyUnfoldedFilesAreColored() async {
+    let s = ChangesState()
+    s.accept(twoFiles("let a = 1", "let n = 1"))
+    await s.highlight()
+    #expect(coloredFiles(s) == [])
+    s.toggle(DiffFileKey(part: .uncommitted, path: "n.swift"))
+    await s.highlight()
+    #expect(coloredFiles(s) == ["n.swift"])
+}
+
+@MainActor @Test func aFileWhoseLinesStayedKeepsItsColorsWhenAnotherChanges() async {
+    let s = ChangesState()
+    s.setExpanded([DiffFileKey(part: .uncommitted, path: "a.swift"), DiffFileKey(part: .uncommitted, path: "n.swift")], true)
+    s.accept(twoFiles("let a = 1", "let n = 1"))
+    await s.highlight()
+    #expect(coloredFiles(s) == ["a.swift", "n.swift"])
+    s.accept(twoFiles("let a = 1", "let n = 2"))
+    #expect(coloredFiles(s) == ["a.swift"], "shown at once with the colors it had")
+    #expect(s.diff(for: "/w")?.uncommitted.newFiles[0].lines[0].text == "let n = 2")
+    await s.highlight()
+    #expect(coloredFiles(s) == ["a.swift", "n.swift"])
 }

@@ -273,7 +273,7 @@ struct IdeArea: View {
         }
         .task(id: "\(root) \(at)") {
             state.show(root: root)
-            await state.changes.load(workspace: root)
+            await state.changes.refresh(workspace: root)
         }
         .onDisappear { state.areaGone() }
         .onChange(of: worker, initial: true) { state.worker = $1 }

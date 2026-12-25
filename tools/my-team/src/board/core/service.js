@@ -270,6 +270,32 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
     async function approved(landingId) {
         return (await store.list('verdict', { landing_id: landingId, verdict: 'approve' })).length > 0;
     }
+    /**
+     * The base of a landing that gives none: of the task's own base and the last approved commit of its family's
+     * `landings` (oldest first), the one with fewer commits to `commit`; as many, the task's. Either can be the
+     * nearer: work stacked on an approved sibling starts there, work from a later main starts at the task's base.
+     */
+    async function defaultBase(task, landings, repo, commit) {
+        let last = null;
+        // a document task's landing has no commit
+        for (const l of landings) if (l.commit && await approved(l.id)) last = l.commit;
+        const candidates = [...new Set([task.base_commit, last])].filter(Boolean);
+        if (!candidates.length) fail('invalid', `${task.id} has no base: give base`);
+        const near = [], unfit = new Set();
+        for (const base of candidates) {
+            try {
+                const { ancestor, commits } = await git.range(repo, base, commit);
+                if (commits.length) near.push({ base, count: commits.length });
+                else unfit.add(ancestor ? `${base} is the landed commit itself` : `${base} is not an ancestor of ${commit}`);
+            } catch (err) {
+                // a sibling's commit may be in another repository
+                if (err.code !== 'invalid') throw err;
+                unfit.add(err.message);
+            }
+        }
+        if (!near.length) fail('invalid', `no default base for ${task.id}: ${[...unfit].join('; ')}: give base`);
+        return near.reduce((a, b) => (b.count < a.count ? b : a)).base;
+    }
     async function familyFindings(fam) {
         return store.list('finding', { task_id: fam.tasks.map((t) => t.id) });
     }
@@ -526,15 +552,12 @@ export function createBoard({ store, roster, actor, now, git, notify = async () 
             const landings = (await store.list('landing', { task_id: fam.tasks.map((t) => t.id) }))
                 .sort((x, y) => (x.created_at < y.created_at ? -1 : x.created_at > y.created_at ? 1 : 0));
             let base = doc ? '' : input.base;
-            if (base === undefined) {
-                // the last approved commit: a document task's landing has none
-                for (const l of landings) if (l.commit && await approved(l.id)) base = l.commit;
-                base ??= task.base_commit ?? fail('invalid', `${task.id} has no base: give base`);
-            }
             let range = { commits: [] }, commits = [];
             if (!doc) {
+                if (!git) fail('invalid', 'no git to check the range with');
+                if (base === undefined) base = await defaultBase(task, landings, repo, commit);
                 if (!COMMIT.test(base)) fail('invalid', 'base must be a full commit hash');
-                range = git ? await git.range(repo, base, commit) : fail('invalid', 'no git to check the range with');
+                range = await git.range(repo, base, commit);
                 if (!range.ancestor) fail('invalid', `${base} is not an ancestor of ${commit}`);
                 commits = input.commits === undefined ? range.commits : texts(input.commits, 'commits');
                 const outside = commits.filter((c) => !range.commits.includes(c));

@@ -50,7 +50,11 @@ async function setup({ roster = ROSTER } = {}, makeStore) {
     const now = () => new Date(Date.UTC(2026, 10, 11, 0, 0, tick++)).toISOString();
     const sent = [], events = [];
     const ranges = new Map();
-    const git = { range: async (repo, base, commit) => ranges.get(`${base}..${commit}`) ?? { ancestor: true, commits: [commit] } };
+    const git = { range: async (repo, base, commit) => {
+        const range = ranges.get(`${base}..${commit}`) ?? { ancestor: true, commits: [commit] };
+        if (range instanceof Error) throw range;
+        return range;
+    } };
     const as = (actor, over = {}) => createBoard({
         store: over.store ?? store, roster: () => roster, actor, now, git,
         notify: over.notify ?? (async (to, ref, action) => { sent.push({ to: [...to].sort(), ref, action }); return []; }),
@@ -583,7 +587,7 @@ test('ids: letters run a … z, aa, ab … az, ba', () => {
 
 // land's inputs
 
-both('land: base defaults to the family\'s last approved commit, then the task\'s base; commits may leave out other work', async (setup) => {
+both('land: base defaults to the family\'s last approved commit when the task has none; commits may leave out other work', async (setup) => {
     const b = await setup();
     await taskIn(b, 'done');
     await b.as('pm').add({ id: 'T1a', parent: 'T1', title: 'next', assignee: 'core', reviewer: 'rv' });
@@ -604,6 +608,68 @@ both('land: base defaults to the family\'s last approved commit, then the task\'
     for (const bad of [{ commit: 'abc' }, { focus: [] }, { closes: 'R1 M1' }, { report: '' }, { check: { cmd: 'x' } }, { repo: undefined }, { review_report: '' }]) {
         await rejects(c.as('core').land(land('T1', H('1'), { base: BASE, ...bad })), 'invalid');
     }
+});
+
+both('land: a sub task whose base comes after the family\'s approved commit lands its own commits only, a resubmit too', async (setup) => {
+    const b = await setup();
+    await taskIn(b, 'done');
+    await b.as('pm').add({ id: 'T1a', parent: 'T1', title: 'next', assignee: 'core', reviewer: 'rv', base: H('4') });
+    await b.as('core').take({ id: 'T1a' });
+    b.ranges.set(`${H('1')}..${H('5')}`, { ancestor: true, commits: [H('5'), H('4'), H('3')] });
+    b.ranges.set(`${H('4')}..${H('5')}`, { ancestor: true, commits: [H('5')] });
+    const first = await b.as('core').land(land('T1a', H('5')));
+    assert.deepEqual([first.landing.base_commit, first.landing.commits], [H('4'), [H('5')]]);
+
+    await b.as('rv').verdict(judge('T1a#1', H('5'), 'changes', { findings: [must('M1')] }));
+    await b.as('core').take({ id: 'T1a' });
+    b.ranges.set(`${H('1')}..${H('6')}`, { ancestor: true, commits: [H('6'), H('5'), H('4'), H('3')] });
+    b.ranges.set(`${H('4')}..${H('6')}`, { ancestor: true, commits: [H('6'), H('5')] });
+    const second = await b.as('core').land(land('T1a', H('6')));
+    assert.deepEqual([second.landing.base_commit, second.landing.commits], [H('4'), [H('6'), H('5')]]);
+});
+
+/** T1 approved at H('1'), and its sub task T1a in doing with base H('4'). `after` gives each base's commits to H('5'); none: no ancestor. */
+async function subTask(b, after) {
+    await taskIn(b, 'done');
+    await b.as('pm').add({ id: 'T1a', parent: 'T1', title: 'next', assignee: 'core', reviewer: 'rv', base: H('4') });
+    await b.as('core').take({ id: 'T1a' });
+    for (const base of ['1', '4']) b.ranges.set(`${H(base)}..${H('5')}`, { ancestor: Boolean(after[base]), commits: (after[base] ?? []).map(H) });
+}
+
+both('land: of the approved commit and the task\'s base, the default is the one with fewer commits to the landed one', async (setup) => {
+    const cases = [
+        ['the approved commit is nearer: the work is stacked on it', { 1: ['5'], 4: ['5', '1'] }, '1'],
+        ['as near: the task\'s', { 1: ['5'], 4: ['5'] }, '4'],
+        ['only the approved commit is an ancestor', { 1: ['5', '3'] }, '1'],
+        ['only the task\'s base is an ancestor', { 4: ['5', '3'] }, '4'],
+        ['the approved commit is the landed one: nothing would be left to review', { 1: [], 4: ['5'] }, '4'],
+    ];
+    for (const [name, after, base] of cases) {
+        const b = await setup();
+        await subTask(b, after);
+        const { landing } = await b.as('core').land(land('T1a', H('5')));
+        assert.deepEqual([landing.base_commit, landing.commits], [H(base), after[base].map(H)], name);
+    }
+});
+
+both('land: an approved commit of another repository is no default base', async (setup) => {
+    const b = await setup();
+    await subTask(b, { 4: ['5'] });
+    const absent = Object.assign(new Error(`no commit ${H('1')} in /repo`), { code: 'invalid' });
+    b.ranges.set(`${H('1')}..${H('5')}`, absent);
+    assert.equal((await b.as('core').land(land('T1a', H('5')))).landing.base_commit, H('4'));
+});
+
+both('land: with no default base that is an ancestor, it is refused and asks for base', async (setup) => {
+    const b = await setup();
+    await subTask(b, {});
+    await assert.rejects(b.as('core').land(land('T1a', H('5'))), (err) => {
+        assert.equal(err.code, 'invalid');
+        for (const said of [H('4'), H('1'), 'give base']) assert.ok(err.message.includes(said), err.message);
+        return true;
+    });
+    b.ranges.set(`${H('3')}..${H('5')}`, { ancestor: true, commits: [H('5')] });
+    assert.equal((await b.as('core').land(land('T1a', H('5'), { base: H('3') }))).landing.base_commit, H('3'));
 });
 
 // findings

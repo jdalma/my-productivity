@@ -80,7 +80,9 @@ Notes on the inputs:
 
 - `board-land` reads its repository from the acting worker's cwd, so `repo` is never an input.
 - `commits` defaults to `git rev-list base..commit`. Give a subset of that list to leave out other work.
-- `base` defaults to the family's last approved commit, then to the task's `base`.
+- `base` defaults to the task's `base` or the family's last approved commit, whichever has fewer commits to the
+  landed one; the task's when they have as many. One that is no ancestor of the landed commit, or is that commit,
+  is left out. With neither left, `board-land` is refused (`invalid`) and asks for `base`.
 - The review report path is the reviewer's to choose. A landing may suggest one with `review_report`.
 - A task with no constraints says `없음`. A missing or blank `constraints` or `ticket` leaves the task's review
   request under `incomplete` instead of in the queue.

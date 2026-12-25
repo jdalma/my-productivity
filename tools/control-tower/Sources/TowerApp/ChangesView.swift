@@ -513,20 +513,22 @@ private struct SectionBody: View {
             } else if section.files.isEmpty && section.untracked.isEmpty {
                 Text("변경 없음").foregroundStyle(.secondary)
             }
-            ForEach(section.files + section.newFiles, id: \.path) { file in
+            let files = section.files + section.newFiles
+            let read = Set(section.newFiles.map(\.path))
+            let keys = rowKeys(files.map(\.path) + section.untracked.filter { !read.contains($0) }, part: part)
+            ForEach(Array(zip(keys, files)), id: \.0) { row, file in
                 let key = DiffFileKey(part: part, path: file.path)
                 FileView(file: file, folded: !state.isExpanded(key)) { state.toggle(key) }
-                .id(key)
+                .id(row)
             }
-            let read = Set(section.newFiles.map(\.path))
-            ForEach(section.untracked.filter { !read.contains($0) }, id: \.self) { path in
+            ForEach(keys.dropFirst(files.count), id: \.self) { row in
                 HStack(spacing: 8) {
                     Image(systemName: "doc.badge.plus").foregroundStyle(.secondary)
-                    Text(path).scaledFont(.body, design: .monospaced).lineLimit(1).truncationMode(.middle)
+                    Text(row.path).scaledFont(.body, design: .monospaced).lineLimit(1).truncationMode(.middle)
                     Spacer()
                     Text("새 파일 · 추적 안 함").scaledFont(.caption1).foregroundStyle(.secondary)
                 }
-                .id(DiffFileKey(part: part, path: path))
+                .id(row)
             }
         }
         .padding(.top, 4)

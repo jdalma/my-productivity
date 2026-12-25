@@ -984,7 +984,7 @@ private struct DetailView: View {
                 ("tmux", s.tmux.map { t in
                     "\(t.session) · pane \(t.pane)" + (team.map { $0.attached ? " · attached" : " · detached" } ?? "")
                 } ?? ""),
-                (workerReportName, row.workerReport ?? ""),
+                (row.workerReport?.name ?? "", row.workerReport?.text ?? ""),
                 ("메일", row.worker.map { mailSummary([$0], at: board.at) } ?? ""),
                 ("diff 범위", diffScopeLabel(scope: nil, sharers: sharers)),
             ],
@@ -1198,15 +1198,15 @@ struct WorkerScreenBar: View {
     let state: IdeState
     let screen: String
     /// `LiveRow.workerReport`, cut to the room the buttons leave; whole in its tooltip.
-    var report: String?
+    var report: WorkerReport?
     let openDiff: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
             if let report {
-                let text = "\(workerReportName): \(report)"
+                let text = "\(report.name): \(report.text)"
                 Label(text, systemImage: "exclamationmark.triangle").scaledFont(.callout).foregroundStyle(.secondaryText)
-                    .lineLimit(1).help(text)
+                    .lineLimit(1).help(text).layoutPriority(-1)
             }
             Spacer(minLength: 0)
             TerminalEditorSwitch(state: state, screen: screen)

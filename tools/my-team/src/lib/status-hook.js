@@ -22,8 +22,8 @@ export function statusHooks(statusPath) {
     };
 }
 
-export function statusToWrite(current, state, reason, now) {
+export function statusToWrite(current, state, reason, now, turnError) {
     if (current?.state === 'done' || current?.state === 'failed') return null;
     if (current?.state === 'blocked' && current.by !== 'hook') return null;
-    return { state, ...(reason ? { reason } : {}), updated_at: now, by: 'hook' };
+    return { state, ...(reason ? { reason } : {}), ...(turnError ? { turn_error: true } : {}), updated_at: now, by: 'hook' };
 }

@@ -63,3 +63,76 @@ test('detects an unsent message wrapped across input-line rows', () => {
     const wrapped = 'wait for user input in this pane or peer messages in your mailbox';
     assert.equal(messageStillInInputLine(UNSENT_WRAPPED, wrapped), true);
 });
+
+const NOTICE = 'Team is live again in a new conversation. Follow /Users/example/.my-team/sessions/my-team/workers/dev-tower-7/AGENTS.md for the peer protocol, then pick up the last run before anything new: run board-status with "open":true; read /Users/example/.my-team/handoffs/my-team/2026-12-25-1200/workers/dev-tower-7.md (the last handoff; the board and git win over it); run mailbox-list.';
+const border = '─'.repeat(58);
+// what Claude Code 2.1.358 and Codex 0.174.0 show of NOTICE, typed and not submitted
+const NOTICE_SCREENS = {
+    'Claude Code, 80 columns: a path is cut at a slash': `⏺ Done.
+
+${'─'.repeat(80)}
+❯ Team is live again in a new conversation. Follow
+  /Users/example/.my-team/sessions/my-team/workers/dev-tower-7/AGENTS.md for
+  the peer protocol, then pick up the last run before anything new: run
+  board-status with "open":true; read /Users/example/.my-team/handoffs/my-team
+  /2026-12-25-1200/workers/dev-tower-7.md (the last handoff; the board and git
+  win over it); run mailbox-list.
+${'─'.repeat(80)}
+  ⏵⏵ auto mode on (shift+tab to cycle)
+`,
+    'Codex, 58 columns: words are cut at a hyphen': `${border}
+› Team is live again in a new conversation. Follow /
+  Users/example/.my-team/sessions/my-team/workers/dev-
+  tower-7/AGENTS.md for the peer protocol, then pick up
+  the last run before anything new: run board-status with
+  "open":true; read /Users/example/.my-team/handoffs/my-
+  team/2026-12-25-1200/workers/dev-tower-7.md (the last
+  handoff; the board and git win over it); run mailbox-
+  list.
+${border}
+`,
+    'Claude Code, 58x15: the first rows and the marker are scrolled out': `❯ an earlier message
+⏺ Done.
+
+─── ↑ 5 more ${'─'.repeat(45)}
+  s/my-team/2026-12-25-1200/workers/dev-tower-7.md (the
+  last handoff; the board and git win over it); run
+  mailbox-list.
+${border}
+  ⏵⏵ auto mode on (shift+tab to cycle)
+`,
+    'Codex, 60x12: the first rows are scrolled out': `${'─'.repeat(60)}
+› AGENTS.md for the peer protocol, then pick up the last   ↑
+  run before anything new: run board-status with
+  "open":true; read /Users/example/.my-team/handoffs/my-
+  team/2026-12-25-1200/workers/dev-tower-7.md (the last
+  handoff; the board and git win over it); run mailbox-
+  list.
+${'─'.repeat(60)}
+`,
+    'Codex, 66x12: the arrow follows a row that fills the box': `${'─'.repeat(66)}
+› Users/example/.my-team/sessions/my-team/workers/dev-tower-7/AGENTS.md↑
+  for the peer protocol, then pick up the last run before anything
+  new: run board-status with "open":true; read /Users/example/.my-
+  team/handoffs/my-team/2026-12-25-1200/workers/dev-tower-7.md (the
+  last handoff; the board and git win over it); run mailbox-list.
+${'─'.repeat(66)}
+`,
+};
+
+test('detects an unsent notice wrapped inside a word, or with its first rows scrolled out of the input box', () => {
+    const missed = Object.entries(NOTICE_SCREENS).filter(([, screen]) => !messageStillInInputLine(screen, NOTICE)).map(([name]) => name);
+    assert.deepEqual(missed, []);
+});
+
+test('does not take what the user is writing for the notice', () => {
+    const echo = `❯ ${NOTICE.slice(0, 50)}\n  ${NOTICE.slice(50)}\n⏺ Done.\n\n`;
+    const drafts = {
+        'words that are also in the notice': `${echo}${border}\n❯ run mailbox-list.\n${border}\n`,
+        'a long draft in Claude Code': `${echo}─── ↑ 6 more ${'─'.repeat(45)}\n  login page again: the button jumps when the error\n  shows up, and I would like it to stay where it is\n  while the text below it grows.\n${border}\n`,
+        'a long draft in Codex': `${echo}${border}\n› when the error shows up, and I would like it to stay   ↑\n  where it is while the text below it grows.\n${border}\n`,
+        'nothing': `${echo}${border}\n❯ \n${border}\n`,
+    };
+    const taken = Object.entries(drafts).filter(([, screen]) => messageStillInInputLine(screen, NOTICE)).map(([name]) => name);
+    assert.deepEqual(taken, []);
+});

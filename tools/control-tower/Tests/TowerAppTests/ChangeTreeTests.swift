@@ -62,6 +62,27 @@ private func outline(_ nodes: [ChangeTreeNode], _ depth: Int = 0) -> [String] {
     #expect(u[0].kind == .file(.lines(added: 0, removed: 4)))
 }
 
+/// A file that became a link: git lists its path twice, removed and added.
+@Test func aPathListedTwiceIsOneLineWithTheCountsOfBoth() {
+    let section = DiffSection(files: [file("a.txt", 0, 3), file("a.txt", 1, 0)], untracked: [])
+    let line = ChangeTreeNode(name: "a.txt", path: "a.txt", kind: .file(.lines(added: 1, removed: 3)))
+    #expect(changeTree(section) == [line])
+    #expect(folderTree(files: ["a.txt"], diff: diff(uncommitted: section.files)) == [line])
+}
+
+/// `git rm --cached`: removed among the files, and there again untracked.
+@Test func aFileNoLongerTrackedIsOneLineMarkedAsNew() {
+    let section = DiffSection(files: [file("a.txt", 0, 3)], untracked: ["a.txt"])
+    #expect(changeTree(section) == [ChangeTreeNode(name: "a.txt", path: "a.txt", kind: .file(.untracked))])
+}
+
+/// The list draws one line for each id.
+@Test func aFolderThatBecameALinkIsAFolderAndAFileWithIdsOfTheirOwn() {
+    let nodes = changeTree(DiffSection(files: [file("d/x.txt", 0, 1), file("d")], untracked: []))
+    #expect(outline(nodes) == ["d/", "  x.txt", "d"])
+    #expect(Set(nodes.map(\.id)).count == 2)
+}
+
 @Test func aFileHeaderSplitsItsNameFromItsDirectory() {
     #expect(splitPath("tools/control-tower/Sources/TowerApp/Sidebar.swift") == ("tools/control-tower/Sources/TowerApp/", "Sidebar.swift"))
     #expect(splitPath("README.md") == ("", "README.md"))

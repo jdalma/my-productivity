@@ -254,6 +254,7 @@ async function main() {
         .description('Remove one worker from a running team mid-session (inverse of add-worker)')
         .requiredOption('--team <name>', 'team name')
         .requiredOption('--name <name>', 'worker name')
+        .option('--remove-worktree', "also delete the worker's git worktree, if its branch is merged and it has no uncommitted or untracked files (files git ignores go with it; the branch stays). Otherwise it is kept, and the reason is printed")
         .option('--state-root <path>', 'override state root')
         .action(async (opts) => {
             await runRemoveWorker(opts);

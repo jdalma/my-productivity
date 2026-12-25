@@ -1,10 +1,13 @@
 /**
- * A worker's own git worktree, made for it by add-worker.
+ * A worker's own git worktree: made for it by add-worker, deleted after it by remove-worker when that is asked for.
  */
 
 import { execFileSync } from 'child_process';
+import { realpathSync } from 'fs';
 import { appendFile, mkdir, readFile } from 'fs/promises';
 import { basename, dirname, join, resolve } from 'path';
+
+import { shellQuote } from './worker-guard.js';
 
 function git(cwd, args) {
     return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -50,4 +53,52 @@ export async function createWorktree(repoCwd, name, branch) {
         throw err;
     }
     return { path, repo: basename(root.replace(/\/\.worktrees\/[^/]+$/, '')), remove };
+}
+
+/** The repository's default branch, on the remote as last fetched and here. */
+const DEFAULT_BRANCHES = ['remotes/origin/HEAD', 'remotes/origin/main', 'remotes/origin/master', 'heads/main', 'heads/master'].map((ref) => `refs/${ref}`);
+
+/** The worktrees of the repository `cwd` is in, the main checkout first: {worktree, HEAD, branch?} each. */
+function listWorktrees(cwd) {
+    return git(cwd, ['worktree', 'list', '--porcelain']).split('\n\n')
+        .map((entry) => Object.fromEntries(entry.split('\n').map((line) => line.split(/ (.*)/s))));
+}
+
+function whyKeep(main, added, tree) {
+    if (!tree.branch) return 'it is not on a branch, so its commits may be nowhere else';
+    // my-team keeps .worktrees/ out of git status, so neither the check below nor git's own sees what is in there
+    const inner = added.find((w) => w.worktree.startsWith(`${tree.worktree}/`));
+    if (inner) return `another worktree is inside it: ${inner.worktree}`;
+    // git's own check follows status.showUntrackedFiles, which can hide a new file
+    if (git(tree.worktree, ['status', '--porcelain', '--untracked-files=normal', '--ignore-submodules=none'])) return 'it has uncommitted changes or files git does not track';
+    if (!git(main.worktree, ['for-each-ref', '--contains', tree.HEAD, '--format=%(refname)', ...DEFAULT_BRANCHES])) {
+        return `'${tree.branch.replace('refs/heads/', '')}' is not merged into the default branch as this repository knows it (a squash merge, or one not fetched yet, looks the same)`;
+    }
+    return null;
+}
+
+/**
+ * Deletes the worktree at `path` if its branch is merged and it has nothing uncommitted; when either is not so or cannot
+ * be told, or `inUse` gives a reason of the caller's, it stays. The branch always stays; files git ignores go with the
+ * folder. Returns the line that says what happened, and why.
+ */
+export function removeMergedWorktree(path, inUse = null) {
+    let main;
+    let added = [];
+    let tree;
+    try {
+        const real = realpathSync(path);
+        [main, ...added] = listWorktrees(real);
+        tree = added.find((w) => w.worktree === real);
+    } catch { /* no folder, or no repository */ }
+    if (!tree) return `Folder kept: ${path} is not a worktree added to a git repository.`;
+    let why = inUse;
+    try {
+        why ??= whyKeep(main, added, tree);
+        if (!why) git(main.worktree, ['worktree', 'remove', tree.worktree]);
+    } catch (err) {
+        why = `git: ${err.stderr?.trim() || err.message}`;
+    }
+    if (!why) return `Removed its worktree ${tree.worktree}; the branch ${tree.branch.replace('refs/heads/', '')} stays.`;
+    return `Worktree kept: ${why}. To delete it yourself: git -C ${shellQuote(main.worktree)} worktree remove ${shellQuote(tree.worktree)}`;
 }

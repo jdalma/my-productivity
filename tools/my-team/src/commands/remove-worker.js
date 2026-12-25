@@ -7,18 +7,23 @@
  * point — once it lands, peers can no longer address the worker and the pane is
  * just a leftover process to kill.
  *
- * State (mailbox/archive/AGENTS.md, and any --worktree dir) is deliberately
- * left on disk: state_root outlives the run (`start --continue` reuses it, a new
- * `start` moves it to `.bak`), and worktree cleanup is the user's job (same rule
- * add-worker documents).
+ * State (mailbox/archive/AGENTS.md) is deliberately left on disk: state_root
+ * outlives the run (`start --continue` reuses it, a new `start` moves it to
+ * `.bak`). So is a --worktree dir, unless --remove-worktree asks for it to go and
+ * nothing in it can be lost (lib/worktree.js).
  */
 
-import { loadManifest, manifestPathForTeam, resolveTeamManifest } from './_manifest.js';
-import { atomicWriteJson } from '../lib/fs-utils.js';
-import { applyTeamLayout, sendToWorker } from '../lib/tmux-session.js';
+import { realpathSync } from 'fs';
+import { sep } from 'path';
+
+import { resolveTeamManifest, updateManifest } from './_manifest.js';
+import { applyTeamLayout, isTmuxPaneNotFoundError, sendToWorker } from '../lib/tmux-session.js';
 import { readMailboxFile } from '../lib/tmux-comm.js';
 import { tmuxExecAsync } from '../lib/tmux-utils.js';
 import { listPanes, liveness } from '../lib/team-liveness.js';
+import { removeMergedWorktree } from '../lib/worktree.js';
+
+const realpath = (path) => { try { return realpathSync(path); } catch { return path; } };
 
 export async function runRemoveWorker(opts, deps = {}) {
     const {
@@ -35,28 +40,37 @@ export async function runRemoveWorker(opts, deps = {}) {
     const { teamName } = resolveTeamManifest(opts.team, opts.stateRoot);
     opts.team = teamName;
 
-    // Reload at the commit point (same reason as add-worker Step 6): don't
-    // clobber a concurrent add, and abort if the team was shut down meanwhile.
-    const fresh = loadManifest(opts.team, opts.stateRoot);
-    const idx = fresh.workers.findIndex((w) => w.name === opts.name);
-    if (idx === -1) {
-        throw new Error(`Worker '${opts.name}' is not in team '${opts.team}'.`);
+    // Who is live, asked before the roster changes: with no answer, a worker taken off the roster would keep a pane
+    // nothing points to any more. A stopped team answers too (no panes), and its roster can be fixed.
+    let panes;
+    try {
+        panes = await _listPanes();
+    } catch (err) {
+        throw new Error(`Worker '${opts.name}' was not removed: tmux did not say which panes are open (${err.stderr?.trim() || err.message}). Nothing has changed; run remove-worker again.`);
     }
-    // Who is live, before the roster changes. A stopped team keeps its manifest, and after a tmux
-    // restart its pane ids may be another team's panes: only a live worker's pane is killed or typed to.
-    // When tmux cannot tell, nobody counts as live: nothing is killed or typed to.
-    const { alive } = liveness(fresh, await _listPanes().catch(() => []));
-    const [removed] = fresh.workers.splice(idx, 1);
 
     // Commit: from here the worker is off the roster and send-message rejects it.
-    atomicWriteJson(manifestPathForTeam(opts.team, opts.stateRoot), fresh);
+    let removed;
+    const fresh = updateManifest(opts.team, opts.stateRoot, (manifest) => {
+        const idx = manifest.workers.findIndex((w) => w.name === opts.name);
+        if (idx === -1) throw new Error(`Worker '${opts.name}' is not in team '${opts.team}'.`);
+        [removed] = manifest.workers.splice(idx, 1);
+    });
+    // A stopped team keeps its manifest, and after a tmux restart its pane ids may be another team's
+    // panes: only a live worker's pane is killed or typed to.
+    const { alive } = liveness({ ...fresh, workers: [...fresh.workers, removed] }, panes);
 
     // Kill the pane. Never the leader — a worker's pane_id can equal
     // leader_pane in split-pane mode only for the host, which is not a worker,
     // but guard anyway so we never take out the user's own pane.
     const killable = alive[removed.name] && removed.pane_id && removed.pane_id !== fresh.leader_pane;
+    let notClosed = null;
     if (killable) {
-        try { await _killPane(removed.pane_id); } catch { /* already gone */ }
+        try {
+            await _killPane(removed.pane_id);
+        } catch (err) {
+            if (!isTmuxPaneNotFoundError(err)) notClosed = err.stderr?.trim() || err.message;
+        }
         try { await applyTeamLayout(fresh.session_name); } catch { /* cosmetic */ }
     }
 
@@ -102,8 +116,20 @@ export async function runRemoveWorker(opts, deps = {}) {
         if (!sent.sent) console.warn(`[my-team] '${w.name}' was not told that '${opts.name}' left (pane ${w.pane_id}): ${sent.refused}`);
     }
 
-    const paneNote = killable ? `pane ${removed.pane_id} killed`
-        : alive[removed.name] ? `pane ${removed.pane_id} kept (leader)` : 'no live pane';
+    const kept = alive[removed.name] && !killable;
+    const paneNote = notClosed ? `pane ${removed.pane_id} NOT closed`
+        : killable ? `pane ${removed.pane_id} killed`
+            : kept ? `pane ${removed.pane_id} kept (leader)` : 'no live pane';
     console.log(`[my-team] Removed worker '${opts.name}' from team '${opts.team}' (${paneNote}). State kept under ${fresh.state_root}.`);
+    if (opts.removeWorktree) {
+        const tree = realpath(removed.cwd);
+        const sharing = fresh.workers.filter((w) => `${realpath(w.cwd)}${sep}`.startsWith(`${tree}${sep}`));
+        const inUse = notClosed || kept ? `the worker's pane is still open`
+            : sharing.length ? `${sharing.map((w) => `'${w.name}'`).join(', ')} works in it` : null;
+        console.log(`[my-team] ${removeMergedWorktree(removed.cwd, inUse)}`);
+    }
+    if (notClosed) {
+        throw new Error(`'${opts.name}' is off the roster, but its pane ${removed.pane_id} is still open (${notClosed}). Close it with: tmux kill-pane -t ${removed.pane_id}`);
+    }
     return { name: opts.name, pane_id: removed.pane_id };
 }

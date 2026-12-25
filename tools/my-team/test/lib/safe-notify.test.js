@@ -16,7 +16,7 @@ import { sendToWorker, waitForPaneReady } from '../../src/lib/tmux-session.js';
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
 import { fakeCli, waitForFakeCli } from './fake-cli.js';
 
-// a server of this file's own: on the run's, create-team-session-mode.test.js closes every session it did not find at its start
+// a server of this file's own: no other test file can close its panes or type into them
 if (process.env.MY_TEAM_TEST_TMUX) {
     const own = `${process.env.MY_TEAM_TEST_TMUX}-safe`;
     process.env.MY_TEAM_TEST_TMUX = own;

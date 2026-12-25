@@ -316,6 +316,42 @@ func theSyllableBeingComposedGoesToTheScreenItWasTypedIn(next: AttachTarget?) as
     if next == nil { try await wait("the client ends") { !a.view.process.running } }
 }
 
+/// A press or a pick ends the syllable, and the terminal goes after it. A busy tmux is slow to read.
+@MainActor @Test func theClientStaysForASecondAfterTheSyllableIsSent() async throws {
+    let tmux = try FakeTmux()
+    defer { try? FileManager.default.removeItem(atPath: tmux.dir) }
+    let a = Attached(wholeTeam, tmux: tmux)
+    defer { a.session.stop(a.view) }
+    try await wait("attached") { tmux.log.contains("attached") && a.view.terminalInputStateSnapshot()?.isAlternateBuffer == true }
+    a.view.composeHello()
+    let sent = ContinuousClock.now
+    a.view.commitComposing()
+    a.session.stop(a.view)
+    try await wait("the client ends") { !a.view.process.running }
+    #expect(.now - sent >= .seconds(1))
+}
+
+/// The board's screen follows the pane an F key picked, which tmux shows and the user types in by then.
+@MainActor @Test func aSyllableBegunInThePaneAnFKeyPickedIsNotCutOff() async throws {
+    let tmux = try FakeTmux()
+    defer { try? FileManager.default.removeItem(atPath: tmux.dir) }
+    try tmux.panes("%0", "%1")
+    var first = workerPane
+    first.pane = "%0"
+    let a = Attached(first, tmux: tmux)
+    defer { a.session.stop(a.view) }
+    try await wait("attached") { a.view.terminalInputStateSnapshot()?.isAlternateBuffer == true }
+    var picked: String?
+    a.link.picked = { picked = $0 }
+    #expect(a.f(2))
+    try await wait("F2 picks its pane") { picked == "%1" }
+    a.view.composeHello()
+    a.session.update(in: a.view, workerPane)
+    #expect(a.view.hasMarkedText())
+    a.session.update(in: a.view, first)
+    #expect(!a.view.hasMarkedText(), "another pane")
+}
+
 private func window(_ id: String, zoom: Bool?) -> AttachTarget {
     AttachTarget(session: "team", window: id, pane: nil, othersAttached: false, zoom: zoom)
 }

@@ -190,7 +190,10 @@ struct BoardView: View {
         } ?? []
         if let event = pickEvent(from: nav.current, to: screen, liveRows: rows) { logAction(event) }
         // the terminal is left with the screen: another row does not receive what the user types next
-        if let window = NSApp.keyWindow, window.firstResponder is AttachTerminalView { window.makeFirstResponder(nil) }
+        if let terminal = AttachTerminalView.focused() {
+            terminal.commitComposing()
+            terminal.window?.makeFirstResponder(nil)
+        }
         if screen == nav.current { repicks += 1 }
         tower.screenPicks += 1
         // a request for the keyboard is for the visit that made it: a terminal made again on a later visit to that

@@ -213,6 +213,7 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         guard let old = target, old != new else { return }
         // another group gets a view of its own (`TerminalArea` keys it by group): one view never runs two clients
         guard old.groupName == new.groupName else { return }
+        if followCommands(from: old, to: new, tmux: tmux) != [] { view.commitComposing() }
         target = new
         takeFKeys(view)
         follow()
@@ -245,7 +246,9 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         guard running else { return }
         running = false
         view.processDelegate = nil
-        view.terminate()
+        guard view.commitComposing() else { return view.terminate() }
+        // what tmux has not read when its client goes is lost, and nothing says when it has
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { view.terminate() }
     }
 
     // MARK: LocalProcessTerminalViewDelegate
@@ -321,12 +324,15 @@ final class AttachTerminalView: LocalProcessTerminalView {
         super.unmarkText()
     }
 
-    /// Ends the syllable being composed, as the input method does before a key it sees: the program reads it first.
-    private func commitComposing() {
-        guard hasMarkedText(), let (marked, _) = lastMarked else { return }
+    /// Ends the syllable being composed, as the input method does before a key it sees: the program reads it before what
+    /// comes next, and the pane it was typed in gets it before another one has the keys. Whether there was one.
+    @discardableResult
+    func commitComposing() -> Bool {
+        guard hasMarkedText(), let (marked, _) = lastMarked else { return false }
         // SwiftTerm's insertText drops an attributed string, which input methods mark with
         insertText((marked as? NSAttributedString)?.string ?? marked, replacementRange: NSRange(location: NSNotFound, length: 0))
         inputContext?.discardMarkedText()
+        return true
     }
 
     private func outputArrived() {
@@ -371,6 +377,7 @@ final class AttachTerminalView: LocalProcessTerminalView {
             // a hop later: SwiftUI is in an update here, which the change of first responder would reach into
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.covered else { return }
+                self.commitComposing()
                 // before AppKit gives a hidden view's keyboard to the next view
                 if self.window?.firstResponder === self { self.window?.makeFirstResponder(nil) }
                 self.isHidden = true
@@ -423,8 +430,14 @@ final class AttachTerminalView: LocalProcessTerminalView {
                 MainActor.assumeIsolated { self?.followKeyboard() }
             }
         }
-        keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let window = event.window, code = event.keyCode, key = event.charactersIgnoringModifiers, number = paneNumber(of: event)
+        // a press may pick another pane or another screen
+        keys = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
+            let window = event.window
+            guard event.type == .keyDown else {
+                MainActor.assumeIsolated { if let self, window === self.window { self.commitComposing() } }
+                return event
+            }
+            let code = event.keyCode, key = event.charactersIgnoringModifiers, number = paneNumber(of: event)
             let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
             let taken = MainActor.assumeIsolated {
                 self?.takesKey(in: window, pane: number, mods: mods, code: code, key: key) ?? false
@@ -437,6 +450,7 @@ final class AttachTerminalView: LocalProcessTerminalView {
     func takesKey(in window: NSWindow?, pane: Int?, mods: NSEvent.ModifierFlags, code: UInt16, key: String?) -> Bool {
         guard let window, window === self.window else { return false }
         if let pane, let zoomPane, terminalTakesPaneKeys(focus: KeyFocus(responder: window.firstResponder)) {
+            commitComposing()
             zoomPane(pane)
             return true
         }

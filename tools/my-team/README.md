@@ -93,6 +93,10 @@ my-team start --continue --config ./my-team.json
 > removed because the user observes every pane directly. Configs that still
 > carry `workers[].task` are rejected with an explicit error — move the
 > subject/description into `extra_prompt`.
+>
+> **A name `start` does not know is an error**, in the team config and in a
+> worker: a misspelled `deny` would otherwise boot a worker without its rules.
+> The error lists the names it takes. `--dry-run` prints each worker's `deny`.
 
 ## Worker roles (orchestrator / worker)
 
@@ -458,7 +462,7 @@ peer for itself when its own task splits.
 
 ```
 ~/.my-team/sessions/<team>/
-├── manifest.json
+├── manifest.json             # the run: tmux session, and each worker's pane, brief, `deny`, `env` and launch args
 ├── events.jsonl              # team timeline: messages, refusals and board changes (docs/events-format.md)
 ├── board.db                  # the team board, when the config has `board` (docs/board.md)
 ├── workers/<name>/
@@ -470,9 +474,12 @@ peer for itself when its own task splits.
 └── archive/<name>.jsonl      # processed messages, append-only
 ```
 
-The state dir is keyed **only** by `team_name` (`~/.my-team/sessions/<team>`,
-unless you set `state_root` explicitly). Two runs with the same `team_name`
-therefore share this directory.
+The state dir is keyed **only** by `team_name` (`~/.my-team/sessions/<team>`).
+Two runs with the same `team_name` therefore share this directory. To keep teams
+elsewhere, set `MY_TEAM_STATE_ROOT_BASE` to the folder that holds them: `start`,
+every other command and Control Tower look there. A `state_root` in the config
+must be under that folder; `start` refuses one outside it, which no other
+command would find.
 
 ### State across runs
 
@@ -482,12 +489,15 @@ the next `start` does with it is the caller's choice:
 - `my-team start --config <file>` is a **new team**. An existing `state_root` is
   renamed to `<state_root>.<timestamp>.bak` (every earlier backup is kept; the unfinished board state is printed to stderr first) and the
   run begins empty. If the rename fails (e.g. across filesystems, or a path too
-  shallow to move safely), `start` stops with the state untouched.
+  shallow to move safely), `start` stops with the state untouched. The tmux panes
+  are made first, so a tmux that fails leaves the state where it is too.
 - `my-team start --continue --config <file>` **continues** the team: mailbox,
   archive, incoming-spool, `work/`, events and docs are used as they are, so mail
   not yet delivered reaches the workers of the new run. The manifest and each
-  worker's `AGENTS.md` are written afresh. With no previous `state_root`, it
-  starts a new team and says so.
+  worker's `AGENTS.md` are written afresh. With no previous run in `state_root`,
+  it starts a new team, says so, and names the newest `.bak` that holds one. A
+  worker the last run had and the config does not name (one added mid-run) is not
+  started: one line names each, with its unread mail.
 - The startup notice under `--continue` depends on the worker. A claude worker
   that resumes its conversation (`--resume` or `--continue` in its launch args)
   gets nothing when its `AGENTS.md` is unchanged, one line when mail waits, and
@@ -504,7 +514,9 @@ the next `start` does with it is the caller's choice:
   until you delete it manually. Backups accumulate, one per restart; delete old ones yourself.
 - This handles *sequential* reuse (shut down, then start again). Running two
   teams from one config **concurrently** is still unsupported — they would
-  share one `state_root`; give each a distinct `team_name` for that.
+  share one `state_root`; give each a distinct `team_name` for that. Of two
+  starts of one team at the same moment, the second is refused
+  (`<team>.start.lock` next to the state dir names the process that holds it).
 
 ## Attribution
 

@@ -786,6 +786,16 @@ test('does not inherit or persist the caller\'s --resume <sid> (a peer must not 
 
 // ── deny rules (T59): a hook installed by --settings, not inherited, not in the manifest ──
 
+test('the manifest keeps the new worker\'s deny rules and brief, so a restart from it can give them back', async () => {
+    const ctx = setupTeam();
+    try {
+        await runAddWorker(validOpts({ deny: 'push,repo-write', extraPrompt: 'Review only.\nNever edit.', longLived: true }), okDeps());
+        const added = readManifest(ctx).workers.find((w) => w.name === 'carol');
+        assert.deepEqual([added.deny, added.extra_prompt, added.env, added.long_lived], [['push', 'repo-write'], 'Review only.\nNever edit.', {}, true]);
+        assert.equal(added.description, 'Review only.', 'no --description: peers see the first line of its brief, as for a worker start launches');
+    } finally { cleanup(ctx); }
+});
+
 test('--deny installs the guard hook for this worker only: --settings at launch, not in the manifest (T59 e)', async () => {
     const ctx = setupTeam({ workers: ['alice'] });
     let spawned = null;

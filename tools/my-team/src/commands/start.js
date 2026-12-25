@@ -6,29 +6,31 @@
  * Flow:
  *  1. Resolve config (file or inline)
  *  2. Validate all workers (cwd exists, CLI on PATH, name pattern)
- *  3. Reject if team with same name already running (AC-28)
- *  4. Set MY_TEAM_STATE_ROOT so state-paths uses our absolute root
+ *  3. Set MY_TEAM_STATE_ROOT so state-paths uses our absolute root
+ *  4. Lock out another start of the team, and reject if it is already running (AC-28)
  *  5. Create tmux topology with per-worker cwd
- *  6. For each worker: ensure state dir, write AGENTS.md overlay
- *  7. Spawn worker CLI in each pane, wait for ready
- *  8. Send a short startup notice into each pane
- *  9. Persist manifest for status/shutdown to find
+ *  6. Ready the state root, and persist the manifest for status/shutdown to find
+ *  7. For each worker: ensure state dir, write AGENTS.md overlay, spawn its CLI
+ *  8. Wait for ready, then send a short startup notice into each pane
  */
 
 import { execFileSync } from 'child_process';
 import { mkdir, readFile, rm, rename } from 'fs/promises';
-import { existsSync } from 'fs';
+import { existsSync, readdirSync } from 'fs';
 import { homedir } from 'os';
-import { join, normalize, sep } from 'path';
+import { basename, dirname, join, normalize, sep } from 'path';
 
 import { loadConfig, autoDiscoverConfig, missingKnowledge, parseInlineWorkerSpec, validateConfig } from '../config/parser.js';
+import { getStateRootBase } from '../lib/state-root.js';
 import {
-    createTeamSession, sendToWorker, spawnWorkerInPane, waitForPaneReady,
+    createTeamSession, killTeamSession, sendToWorker, spawnWorkerInPane, waitForPaneReady,
     isUnixLikeOnWindows, sanitizeName,
 } from '../lib/tmux-session.js';
 import { tmuxExecAsync } from '../lib/tmux-utils.js';
 import { atomicWriteJson } from '../lib/fs-utils.js';
+import { tryPidLock } from '../lib/pid-lock.js';
 import { AGENT_CLI, manifestEntry, overlayPathOf, prepareWorker, rosterEntry } from '../lib/worker-launch.js';
+import { shellQuote } from '../lib/worker-guard.js';
 import { listPanes, runningByManifest } from '../lib/team-liveness.js';
 import { lastHandoff, sendStartupNotices, startupNotice } from '../lib/startup-notice.js';
 import { mailAndState } from './status.js';
@@ -112,17 +114,31 @@ export async function unfinishedBoardSummary(stateRoot) {
     }
 }
 
+/** The newest backup of `stateRoot` that holds a run (its manifest), or null. A plain `<stateRoot>.bak`, which has no time, counts as the oldest. */
+function newestBackup(stateRoot) {
+    const dir = dirname(stateRoot), name = basename(stateRoot);
+    if (!existsSync(dir)) return null;
+    const stamp = (n) => n.slice(name.length + 1, -'.bak'.length);
+    const newest = readdirSync(dir)
+        .filter((n) => n.startsWith(`${name}.`) && n.endsWith('.bak') && existsSync(join(dir, n, 'manifest.json')))
+        .sort((a, b) => (stamp(a) < stamp(b) ? 1 : -1))[0];
+    return newest ? join(dir, newest) : null;
+}
+
 /**
  * Readies `stateRoot` for a run. A new team (`keep` false) never inherits a
  * previous run's mail, work files or events: an existing state_root moves to
  * <state_root>.<timestamp>.bak first, and the start stops if it cannot. `keep` (--continue)
- * uses it as it is, or starts a new team when there is none.
+ * uses it as it is, or starts a new team when it holds no run, and says where the newest backup is.
  */
 export async function prepareStateRoot(stateRoot, { keep }) {
     if (keep) {
-        if (!existsSync(stateRoot)) {
-            console.log(`[my-team] --continue: no previous state at ${stateRoot}; starting a new team.`);
-        } else if (existsSync(join(stateRoot, 'board.db'))) {
+        if (!existsSync(join(stateRoot, 'manifest.json'))) {
+            const backup = newestBackup(stateRoot);
+            console.log(`[my-team] --continue: no previous state at ${stateRoot}; starting a new team.`
+                + (backup ? ` The newest backup is ${backup}. To continue from it, shut this team down, put that folder in place of ${stateRoot}, and start again.` : ''));
+        }
+        if (existsSync(join(stateRoot, 'board.db'))) {
             // the team is down here (runStart's running guard): the one time its board may move to this schema (T50)
             await migrateBoardFile(join(stateRoot, 'board.db')).catch((err) => {
                 console.warn(`[my-team] --continue: the board was not migrated (${err.message}); its board commands may fail.`);
@@ -208,10 +224,94 @@ export function validateAgentCLIs(config) {
     }
 }
 
+/**
+ * Refuses a team that runs already. The session name finds a detached team; the manifest finds one in split-pane or
+ * window mode, which lives in the user's own session. What follows the name in a session's is a start time with no
+ * hyphen, so `shop` is not taken for the running `shop-payment`.
+ */
+async function refuseRunning(config, panes) {
+    const live = await panes();
+    const ownSession = new RegExp(`^my-team-${sanitizeName(config.team_name)}-[^-]+$`);
+    if (live.some((p) => ownSession.test(p.session)) || await runningByManifest(config.state_root, () => live)) {
+        throw new Error(
+            `Team '${config.team_name}' is already running. Use 'my-team shutdown --team ${config.team_name}' first.`
+        );
+    }
+}
+
+/**
+ * Makes the team's panes, readies its state_root and writes its manifest, in that order: a tmux that fails leaves
+ * the previous state in place, and from the manifest on `my-team shutdown` can close what a start that stops leaves.
+ * Whatever stops it before that closes the panes again; a Ctrl-C (or the app's timeout) waits here to be handled so.
+ * Returns {session, manifest, previous}, previous being the last run's manifest under --continue, else null.
+ */
+async function makeTeam(config, { keep, createTeamSession: create, killTeamSession: kill, prepareStateRoot: prepare }) {
+    let interrupted = null;
+    const hold = (signal) => { interrupted ??= signal; };
+    const stopIfInterrupted = () => {
+        if (interrupted) throw new Error(`the start of '${config.team_name}' was interrupted (${interrupted}); its panes are closed`);
+    };
+    const signals = ['SIGINT', 'SIGTERM', 'SIGHUP'];
+    for (const s of signals) process.on(s, hold);
+    let session = null;
+    try {
+        session = await create(config.team_name, config.workers.map((w) => ({ name: w.name, cwd: w.cwd })), {
+            newWindow: config.new_window,
+            detached: config.detached,
+        });
+        if (session.workerPanes.length !== config.workers.length) {
+            throw new Error(`tmux returned ${session.workerPanes.length} pane(s) for ${config.workers.length} workers`);
+        }
+        stopIfInterrupted();
+        const manifestPath = join(config.state_root, 'manifest.json');
+        const previous = keep ? await readFile(manifestPath, 'utf-8').then(JSON.parse).catch(() => null) : null;
+        await prepare(config.state_root, { keep });
+        const manifest = {
+            team_name: config.team_name,
+            state_root: config.state_root,
+            session_name: session.sessionName,
+            session_mode: session.sessionMode,
+            leader_pane: session.leaderPaneId,
+            started_at: new Date().toISOString(),
+            ...(config.group ? { group: config.group } : {}),
+            ...(config.board ? { board: config.board } : {}),
+            ...(config.knowledge ? { knowledge: config.knowledge } : {}),
+            // always written: a manifest without it is of a start that did not record it, and `api guide` cannot tell that team's kind
+            solo: Boolean(config.solo),
+            workers: config.workers.map((w, i) => manifestEntry(config, w, session.workerPanes[i].paneId)),
+        };
+        atomicWriteJson(manifestPath, manifest);
+        stopIfInterrupted();
+        console.log(`[my-team] Manifest: ${manifestPath}`);
+        return { session, manifest, previous };
+    } catch (err) {
+        if (session) {
+            await kill(session.sessionName, session.workerPanes.map((p) => p.paneId), session.leaderPaneId, { sessionMode: session.sessionMode });
+        }
+        throw err;
+    } finally {
+        for (const s of signals) process.off(s, hold);
+    }
+}
+
+/** One line about the workers the last run had and this config does not: the user may have meant them to come back. */
+async function warnLeftOut(config, previous) {
+    const named = new Set(config.workers.map((w) => w.name));
+    const leftOut = (previous?.workers ?? []).filter((w) => !named.has(w.name));
+    if (!leftOut.length) return;
+    const list = await Promise.all(leftOut.map(async ({ name }) => {
+        const { spool, unread } = await mailAndState(config.team_name, name);
+        return `${name} (${spool + unread} unread)`;
+    }));
+    console.warn(`[my-team] --continue: the last run also had ${list.join(', ')}. The config does not name them, so they are not started; my-team add-worker brings one back.`);
+}
+
 export async function runStart(opts, deps = {}) {
     const {
         listPanes: panes = listPanes,
         createTeamSession: _createTeamSession = createTeamSession,
+        killTeamSession: _killTeamSession = killTeamSession,
+        prepareStateRoot: _prepareStateRoot = prepareStateRoot,
         spawnWorkerInPane: _spawnWorkerInPane = spawnWorkerInPane,
         waitForPaneReady: _waitForPaneReady = waitForPaneReady,
         sendToWorker: _sendToWorker = sendToWorker,
@@ -222,20 +322,11 @@ export async function runStart(opts, deps = {}) {
     // AC-29: agent CLI existence
     validateAgentCLIs(config);
 
-    // AC-28: refuse if already running. The session name finds a detached team; the manifest
-    // finds one in split-pane or window mode, which lives in the user's own session.
-    const live = await panes();
-    const ownSession = `my-team-${sanitizeName(config.team_name)}-`;
-    if (live.some((p) => p.session.startsWith(ownSession)) || await runningByManifest(config.state_root, () => live)) {
-        throw new Error(
-            `Team '${config.team_name}' is already running. Use 'my-team shutdown --team ${config.team_name}' first.`
-        );
-    }
-
     // State root setup: env var so OMC-borrowed modules find our root
     process.env.MY_TEAM_STATE_ROOT = config.state_root;
 
     if (opts.dryRun) {
+        await refuseRunning(config, panes);
         console.log('# my-team start --dry-run');
         console.log(JSON.stringify({
             team_name: config.team_name,
@@ -245,6 +336,7 @@ export async function runStart(opts, deps = {}) {
             new_window: config.new_window,
             workers: config.workers.map((w) => ({
                 name: w.name, cwd: w.cwd, agent_type: w.agent_type, role: w.role, long_lived: w.long_lived, launch_args: w.launch_args,
+                deny: w.deny,
                 has_extra_prompt: Boolean(w.extra_prompt && w.extra_prompt.trim()),
             })),
         }, null, 2));
@@ -255,51 +347,40 @@ export async function runStart(opts, deps = {}) {
         console.warn(`[my-team] knowledge document ${path} is not there; workers will be told of it anyway (T68)`);
     }
 
-    await prepareStateRoot(config.state_root, { keep: Boolean(opts.continue) });
+    // Two starts at once (a terminal and Control Tower) would both find nothing running. Once the manifest is
+    // written the check itself finds the team, so the lock is held no longer than that.
+    const lockPath = join(getStateRootBase(), `${config.team_name}.start.lock`);
+    const lock = tryPidLock(lockPath);
+    if (!lock.release) {
+        // Control Tower reads "is already running" as a team that is up, not as a failed start
+        throw new Error(`Team '${config.team_name}' is already running: another start of it (pid ${lock.heldBy}) is not done yet. If there is none, delete ${lockPath}.`);
+    }
+    let team;
+    try {
+        await refuseRunning(config, panes);
+        console.log(`[my-team] Creating tmux topology for team '${config.team_name}' with ${config.workers.length} worker(s)...`);
+        team = await makeTeam(config, {
+            keep: Boolean(opts.continue),
+            createTeamSession: _createTeamSession, killTeamSession: _killTeamSession, prepareStateRoot: _prepareStateRoot,
+        });
+    } finally {
+        lock.release();
+    }
+    const { session, manifest, previous } = team;
     // when the last run started: a handoff made since then is that run's, and a worker in a new conversation reads it
-    const lastStart = opts.continue
-        ? await readFile(join(config.state_root, 'manifest.json'), 'utf-8').then((t) => JSON.parse(t).started_at).catch(() => null)
-        : null;
-
-    // Build worker specs (name + cwd) for createTeamSession
-    const workerSpecs = config.workers.map((w) => ({ name: w.name, cwd: w.cwd }));
-
-    console.log(`[my-team] Creating tmux topology for team '${config.team_name}' with ${workerSpecs.length} worker(s)...`);
-
-    const session = await _createTeamSession(config.team_name, workerSpecs, {
-        newWindow: config.new_window,
-        detached: config.detached,
-    });
+    const lastStart = previous?.started_at ?? null;
     console.log(`[my-team] Session: ${session.sessionName} (mode: ${session.sessionMode})`);
     console.log(`[my-team] Host pane (monitor): ${session.leaderPaneId}`);
+    await warnLeftOut(config, previous);
 
     // For each worker: state dir, task file, AGENTS.md overlay, initial inbox, spawn CLI
     const overlays = new Map();   // per worker: its AGENTS.md before this start and now (T66)
-    const manifest = {
-        team_name: config.team_name,
-        state_root: config.state_root,
-        session_name: session.sessionName,
-        session_mode: session.sessionMode,
-        leader_pane: session.leaderPaneId,
-        started_at: new Date().toISOString(),
-        ...(config.group ? { group: config.group } : {}),
-        ...(config.board ? { board: config.board } : {}),
-        ...(config.knowledge ? { knowledge: config.knowledge } : {}),
-        // always written: a manifest without it is of a start that did not record it, and `api guide` cannot tell that team's kind
-        solo: Boolean(config.solo),
-        workers: [],
-    };
-
     // The names here are the same strings used as to_worker in send-message and as
     // pane titles, so workers can call each other by what they see on screen.
     const teamRoster = config.workers.map(rosterEntry);
 
-    for (let i = 0; i < config.workers.length; i++) {
-        const w = config.workers[i];
-        const pane = session.workerPanes[i];
-        if (!pane) {
-            throw new Error(`tmux did not return a pane for worker '${w.name}'`);
-        }
+    for (const [i, w] of config.workers.entries()) {
+        const { paneId } = session.workerPanes[i];
 
         const overlayPath = overlayPathOf(config, w.name);
         // under --continue, the one the worker read last time: its startup notice depends on what changed (T66)
@@ -318,15 +399,13 @@ export async function runStart(opts, deps = {}) {
             );
         }
 
-        const launched = await _spawnWorkerInPane(session.sessionName, pane.paneId, launch);
+        const launched = await _spawnWorkerInPane(session.sessionName, paneId, launch);
         const argsHint = launchArgs.length > 0 ? ` args=[${launchArgs.join(' ')}]` : '';
         if (launched === false) {
-            console.warn(`[my-team] worker '${w.name}' pane ${pane.paneId} created but CLI NOT launched (see warning above)`);
+            console.warn(`[my-team] worker '${w.name}' pane ${paneId} created but CLI NOT launched (see warning above)`);
         } else {
-            console.log(`[my-team] Spawned worker '${w.name}' in pane ${pane.paneId} (cwd: ${w.cwd}, cli: ${agentBin}${argsHint})`);
+            console.log(`[my-team] Spawned worker '${w.name}' in pane ${paneId} (cwd: ${w.cwd}, cli: ${agentBin}${argsHint})`);
         }
-
-        manifest.workers.push(manifestEntry(config, w, pane.paneId));
     }
 
     // Wait for all panes ready (best effort), then send startup triggers
@@ -375,23 +454,17 @@ export async function runStart(opts, deps = {}) {
     // `my-team start` from there). Auto-running monitor would lock their
     // keyboard input, so we only print a tip.
     if (session.sessionMode === 'detached-session') {
+        // the pane's shell may not have the MY_TEAM_STATE_ROOT_BASE this start ran with
+        const monitor = `my-team monitor ${config.team_name} --state-root ${shellQuote(config.state_root)}`;
         try {
-            await tmuxExecAsync([
-                'send-keys', '-t', session.leaderPaneId,
-                `my-team monitor ${config.team_name}`, 'Enter',
-            ]);
-            console.log(`[my-team] Auto-started 'my-team monitor ${config.team_name}' in host pane`);
+            await tmuxExecAsync(['send-keys', '-t', session.leaderPaneId, monitor, 'Enter']);
+            console.log(`[my-team] Auto-started '${monitor}' in host pane`);
         } catch (err) {
             console.warn(`[my-team] Could not auto-start monitor: ${err.message}`);
         }
     } else {
         console.log(`[my-team] Tip: run 'my-team monitor ${config.team_name}' in the host pane to watch worker traffic`);
     }
-
-    // Persist manifest for status/shutdown
-    const manifestPath = join(config.state_root, 'manifest.json');
-    atomicWriteJson(manifestPath, manifest);
-    console.log(`[my-team] Manifest: ${manifestPath}`);
 
     return { dryRun: false, manifest };
 }

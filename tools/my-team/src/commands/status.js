@@ -93,7 +93,8 @@ async function teamStatus(manifest, panes) {
     process.env.MY_TEAM_STATE_ROOT = manifest.state_root;
     const { team_alive, alive } = liveness(manifest, panes);
     const shellPanes = new Set(panes.filter((p) => isShell(p.command)).map((p) => p.paneId));
-    const workers = await Promise.all(manifest.workers.map(async (w) => ({
+    // env can hold a secret, and the brief is long: neither is what a status is read for
+    const workers = await Promise.all(manifest.workers.map(async ({ env: _env, extra_prompt: _brief, ...w }) => ({
         ...w,
         alive: alive[w.name],
         cli_running: alive[w.name] && !shellPanes.has(w.pane_id),

@@ -65,6 +65,19 @@ test('detached together with new_window: detached wins, no window is added to th
     });
 });
 
+test('a team whose panes cannot all be made leaves none of them: no session, no window, no split', async () => {
+    await fromCallerPane(async ({ caller, cwd }) => {
+        const panes = () => tmuxExec(['list-panes', '-s', '-t', caller, '-F', '#{pane_id}'], { stdio: 'pipe' }).trim().split('\n');
+        const callerPanes = panes();
+        const workers = [{ name: 'a', cwd }, { name: 'b' }];  // b has no folder: its pane fails after a's was made
+        for (const options of [{}, { newWindow: true }, { detached: true }]) {
+            await assert.rejects(createTeamSession('mode-fails', workers, options), /'b' missing cwd/);
+            assert.deepEqual(panes(), callerPanes, JSON.stringify(options));
+            assert.deepEqual(sessions().filter((s) => s.startsWith('my-team-mode-fails-')), []);
+        }
+    });
+});
+
 test('a split-pane team started from a pane a grouped session shows (control-tower\'s ct-<session>) records the caller session, not the grouped one', async () => {
     await fromCallerPane(async ({ caller, cwd }) => {
         tmuxExec(['new-session', '-d', '-t', caller, '-s', `ct-${caller}`], { stdio: 'pipe' });

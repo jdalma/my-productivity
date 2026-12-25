@@ -64,6 +64,9 @@ export function manifestEntry(team, worker, paneId) {
         role: worker.role ?? null,
         long_lived: worker.long_lived === true,
         description: rosterEntry(worker).role.split('\n')[0].trim(),
+        extra_prompt: worker.extra_prompt,
+        env: worker.env,
+        deny: worker.deny,
         launch_args: stripSessionArgs(worker.launch_args, worker.agent_type),
         overlay_path: overlayPathOf(team, worker.name),
     };

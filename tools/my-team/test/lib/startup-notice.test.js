@@ -130,6 +130,18 @@ test('sectionChanges: by "## " section; a "###" belongs to its section; text bef
     assert.deepEqual(sectionChanges(a, a.replace('## B\nb\n', '## C\nc\n')), { added: ['C'], changed: [], removed: ['B'] });
 });
 
+/**
+ * The lines a fake CLI recorded in `log`, once it recorded one. sendToWorker answers `sent` once it no longer
+ * finds the text on the screen, and a text that wraps it may not find at all: a slow CLI has yet to read it then.
+ */
+async function typedLines(log) {
+    for (const deadline = Date.now() + 60_000; ;) {
+        const typed = existsSync(log) ? readFileSync(log, 'utf-8') : '';
+        if (typed.includes('\n') || Date.now() > deadline) return typed.split('\n').filter(Boolean);
+        await new Promise((r) => setTimeout(r, 50));
+    }
+}
+
 test('sendStartupNotices types each notice into its pane and nothing into a pane whose notice is null', async (t) => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'mt-notice-')));
     t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -139,12 +151,10 @@ test('sendStartupNotices types each notice into its pane and nothing into a pane
     const a = tmuxExec(['display-message', '-p', '-t', session, '#{pane_id}'], { stdio: 'pipe' }).trim();
     const b = tmuxExec(['split-window', '-d', '-P', '-F', '#{pane_id}', '-t', session, fakeCli(join(dir, 'b'))], { stdio: 'pipe' }).trim();
     waitForFakeCli([a, b]);
-    const lines = (f) => (existsSync(join(dir, f)) ? readFileSync(join(dir, f), 'utf-8').split('\n').filter(Boolean) : []);
-
     const undelivered = await sendStartupNotices(session, [{ name: 'a', pane_id: a, notice: 'hello a' }, { name: 'b', pane_id: b, notice: null }]);
     assert.deepEqual(undelivered, []);
-    assert.deepEqual(lines('a'), ['hello a']);
-    assert.deepEqual(lines('b'), [], 'nothing typed where there is nothing to say');
+    assert.deepEqual(await typedLines(join(dir, 'a')), ['hello a']);
+    assert.equal(existsSync(join(dir, 'b')), false, 'nothing typed where there is nothing to say');
 });
 
 test('sendStartupNotices types into every pane at once: a slow pane holds up no other, and the undelivered keep the team order', { timeout: 10_000 }, async () => {
@@ -179,5 +189,5 @@ test('(T66a, R2 L2) many changed sections still make one line within the send li
     const pane = tmuxExec(['display-message', '-p', '-t', session, '#{pane_id}'], { stdio: 'pipe' }).trim();
     waitForFakeCli([pane]);
     assert.deepEqual(await sendStartupNotices(session, [{ name: 'core', pane_id: pane, notice: line }]), []);
-    assert.deepEqual(readFileSync(log, 'utf-8').split('\n').filter(Boolean), [line]);
+    assert.deepEqual(await typedLines(log), [line]);
 });

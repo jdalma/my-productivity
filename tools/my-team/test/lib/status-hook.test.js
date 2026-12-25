@@ -35,8 +35,9 @@ test('a prompt writes working, the end of the turn idle, a permission prompt blo
 test('a turn ended by an API error is blocked with the error text; one ended by Esc is idle', () => withFile((file) => {
     fire(file, 'UserPromptSubmit');
     fire(file, 'StopFailure', { error: 'rate_limit', last_assistant_message: 'API Error: Rate limit reached' });
-    assert.deepEqual([read(file).state, read(file).reason], ['blocked', 'API Error: Rate limit reached']);
+    assert.deepEqual([read(file).state, read(file).reason, read(file).turn_error], ['blocked', 'API Error: Rate limit reached', true]);
     fire(file, 'UserPromptSubmit');
+    assert.deepEqual([read(file).state, read(file).turn_error], ['working', undefined], 'the next turn clears it');
     fire(file, 'StopFailure', { error: 'server_error' });
     assert.equal(read(file).reason, 'server_error');
     fire(file, 'Interrupt', { source: 'user', reason: 'stop' });

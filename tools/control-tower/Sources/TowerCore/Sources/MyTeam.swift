@@ -64,6 +64,7 @@ struct RawWorker {
     var reason: String?
     var stateUpdatedAt: String? = nil
     var stateByHook = false
+    var stateTurnError = false
     var stateWrittenAt: String? = nil
     var spool: Int
     var unread: Int
@@ -167,6 +168,7 @@ func teamStatus(_ m: Manifest, panes: [Pane]) -> RawTeam {
                 r.reason = s["reason"] as? String
                 r.stateUpdatedAt = s["updated_at"] as? String
                 r.stateByHook = s["by"] as? String == "hook"
+                r.stateTurnError = r.stateByHook && s["turn_error"] as? Bool == true
                 if parseISO(r.stateUpdatedAt) == nil {
                     let written = (try? FileManager.default.attributesOfItem(atPath: status))?[.modificationDate] as? Date
                     r.stateWrittenAt = written.map(isoString)
@@ -229,6 +231,7 @@ func toTeam(_ t: RawTeam, clients: [TmuxClient]) -> TeamSeed {
             var stateFile = w.state.nonEmpty != nil || w.reason.nonEmpty != nil
                 ? StateFile(state: w.state, reason: w.reason, updatedAt: w.stateUpdatedAt) : nil
             stateFile?.byHook = w.stateByHook
+            stateFile?.turnError = w.stateTurnError
             stateFile?.writtenAt = w.stateWrittenAt
             return WorkerSeed(
                 handle: "pane:\(sessionName):\(w.paneId)",

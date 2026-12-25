@@ -1178,13 +1178,17 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     #expect(teamLine(g, .myTurn).statuses.isEmpty, "not my turn")
 }
 
-@Test func whatAWorkerWroteIsOneLine() throws {
+@Test func whatStoppedAWorkerIsOneLine() throws {
     func text(_ state: StateFile) throws -> String? {
         try #require(model(Board(at: at, teams: [team("t", [worker("a", state: state)])], loose: [])).liveRows.first).workerReport
+            .map { "\($0.name): \($0.text)" }
     }
-    #expect(try text(StateFile(state: "blocked", reason: "no VPN,\n  ask the user", updatedAt: at)) == "막힘 · no VPN, ask the user")
-    #expect(try text(StateFile(state: "failed", reason: nil, updatedAt: at)) == "실패")
+    #expect(try text(StateFile(state: "blocked", reason: "no VPN,\n  ask the user", updatedAt: at)) == "워커가 적은 상태: 막힘 · no VPN, ask the user")
+    #expect(try text(StateFile(state: "failed", reason: nil, updatedAt: at)) == "워커가 적은 상태: 실패")
     #expect(try text(StateFile(state: "idle", reason: "waiting for mail", updatedAt: at)) == nil)
+    var error = StateFile(state: "blocked", reason: "API Error: 529\n{}", updatedAt: at)
+    (error.byHook, error.turnError) = (true, true)
+    #expect(try text(error) == "멈춘 이유: 차례가 오류로 끝남 · API Error: 529 {}")
 }
 
 @Test func theConversationAMovedSessionLeftIsNotListedAsPast() {

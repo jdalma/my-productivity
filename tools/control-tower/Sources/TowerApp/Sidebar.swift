@@ -75,7 +75,11 @@ enum StatusIcon: Equatable, CaseIterable {
     }
 }
 
-let workerReportName = "워커가 적은 상태"
+/// Why a worker stopped, on one line, and the name it goes under.
+struct WorkerReport: Equatable {
+    var name: String
+    var text: String
+}
 
 struct LiveRow: Equatable {
     var id: RowID
@@ -103,11 +107,12 @@ struct LiveRow: Equatable {
         }
     }
 
-    /// What the worker wrote of itself when it failed or is blocked, on one line.
-    var workerReport: String? {
+    /// What the worker wrote of itself when it failed or is blocked, or the error its turn ended on.
+    var workerReport: WorkerReport? {
         guard let report = worker.flatMap(reportedTrouble) else { return nil }
-        let reason = report.reason?.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        return [report.state == "failed" ? "실패" : "막힘", reason?.nonEmptyText].compactMap { $0 }.joined(separator: " · ")
+        let reason = report.reason?.split(whereSeparator: \.isWhitespace).joined(separator: " ").nonEmptyText
+        let what = report.turnError ? "차례가 오류로 끝남" : report.state == "failed" ? "실패" : "막힘"
+        return WorkerReport(name: report.turnError ? "멈춘 이유" : "워커가 적은 상태", text: [what, reason].compactMap { $0 }.joined(separator: " · "))
     }
 
     /// The folder shown after the title; nil when it would repeat the title.

@@ -478,7 +478,7 @@ peer for itself when its own task splits.
 ├── workers/<name>/
 │   ├── AGENTS.md             # per-worker system prompt overlay
 │   ├── guard-settings.json   # claude workers: hooks passed with --settings (deny rules; AGENTS.md again after a compaction; status.json writes)
-│   └── status.json           # {state, reason}: claude workers' hooks write working/idle/blocked, the worker done/failed; shown by `status`
+│   └── status.json           # {state, reason}: claude workers' hooks write working/idle/blocked (turn_error: the turn ended on an API error), the worker done/failed; shown by `status`
 ├── mailbox/<name>.json       # peer mailbox (read by recipient)
 ├── incoming-spool/<name>/    # one file per inbound message (sender writes)
 └── archive/<name>.jsonl      # processed messages, append-only

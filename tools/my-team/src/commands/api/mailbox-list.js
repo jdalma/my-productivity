@@ -23,7 +23,6 @@
  */
 
 import { loadManifest, rosterOf } from '../_manifest.js';
-import { setStateRoot } from '../../lib/state-root.js';
 import { TeamPaths } from '../../lib/state-paths.js';
 import { absorbIncomingSpool, readMailboxFile } from '../../lib/tmux-comm.js';
 import { requireTeamAndWorker, resolveTeamPath } from '../../lib/handler-guards.js';
@@ -38,7 +37,6 @@ export async function runApiMailboxList(input, deps = {}) {
 
     const manifest = loadManifest(teamName);
     process.env.MY_TEAM_STATE_ROOT = manifest.state_root;
-    setStateRoot(manifest.state_root);
 
     const parentDir = manifest.state_root.replace(/\/[^/]+$/, '');
 

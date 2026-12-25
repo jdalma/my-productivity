@@ -170,6 +170,32 @@ private func session(_ id: String, team: String?, worker: String, at: String, ag
     #expect(base["note"] as? String == "kept")
 }
 
+@Test func aWorkerAddedMidRunKeepsItsRulesAndBriefAndAConfiguredOneFollowsItsConfig() throws {
+    let root = NSTemporaryDirectory() + "launch-\(UUID().uuidString)"
+    let teams = "\(root)/teams", state = "\(root)/sessions"
+    try FileManager.default.createDirectory(atPath: "\(state)/t", withIntermediateDirectories: true)
+    try FileManager.default.createDirectory(atPath: teams, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: root) }
+    try Data(#"""
+        {"team_name":"t","workers":[{"name":"pm","agent_type":"claude","cwd":"/w","extra_prompt":"new brief"}]}
+        """#.utf8).write(to: URL(fileURLWithPath: "\(teams)/t.json"))
+    try Data(#"""
+        {"team_name":"t","workers":[
+          {"name":"pm","cwd":"/w","agent_type":"claude","pane_id":"%1","extra_prompt":"old brief","deny":["push"],"long_lived":true,"env":{"A":"1"}},
+          {"name":"reviewer","cwd":"/w","agent_type":"claude","pane_id":"%2","extra_prompt":"read only","deny":["push","repo-write"],
+           "long_lived":true,"env":{"B":"2"},"overlay_path":"/s/AGENTS.md"}]}
+        """#.utf8).write(to: URL(fileURLWithPath: "\(state)/t/manifest.json"))
+    let base = try #require(teamBase("t", teams: teams, stateBase: state))
+    let workers = try #require(base["workers"] as? [[String: Any]])
+    #expect(workers[0]["extra_prompt"] as? String == "new brief")
+    #expect(workers[0]["deny"] == nil && workers[0]["long_lived"] == nil && workers[0]["env"] == nil)
+    #expect(workers[1]["extra_prompt"] as? String == "read only")
+    #expect(workers[1]["deny"] as? [String] == ["push", "repo-write"])
+    #expect(workers[1]["long_lived"] as? Bool == true)
+    #expect(workers[1]["env"] as? [String: String] == ["B": "2"])
+    #expect(workers[1]["pane_id"] == nil && workers[1]["overlay_path"] == nil)
+}
+
 @Test func aShellCommandLineQuotesEveryArgument() {
     #expect(shellCommandLine(["/bin/sh", "-c", "echo \"$1\" it's", "sh", #"{"a":"b c"}"#])
         == #"'/bin/sh' '-c' 'echo "$1" it'\''s' 'sh' '{"a":"b c"}'"#)

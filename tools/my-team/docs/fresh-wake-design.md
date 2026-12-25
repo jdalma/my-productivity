@@ -17,7 +17,7 @@
 
 작업 워커를 깨운 메시지는 다음과 같다. 새 task 배정(`board:add`) 10.0M, shutdown 전 상태 수집(`team-handoff`) 5.6M, 사용자 결정 전달(`board:answer`) 4.5M, PM 직접 메시지(`notice`) 4.4M, 기타 board 알림. `changes` verdict는 3% 이하다. 그래서 장치는 특정 알림이 아니라 모든 메시지 trigger에 둔다.
 
-reviewer가 받은 리뷰 요청(`board:land`)은 9.1M(24%)이다. reviewer는 판정 일관성을 위해 장수를 유지하므로 이 설계의 대상이 아니다.
+reviewer가 받은 리뷰 요청(`board:land`)은 9.1M(24%)이다. reviewer도 `role: worker`이므로 같은 장치로 다룬다. 앞선 판정의 맥락은 board의 finding과 리뷰 보고서에서 읽는다.
 
 ### board만으로 이어받을 수 있는가 (2026-11 ~ 12 실측)
 
@@ -33,7 +33,7 @@ reviewer가 받은 리뷰 요청(`board:land`)은 9.1M(24%)이다. reviewer는 �
 
 마지막 행의 차이는 기준 비율(changes 21.6%)에서 17건 중 6건 이상이 나올 확률이 14%라 우연과 구분되지 않는다. 그 `changes` 6건의 지적 31개 가운데, 맥락 손실 때문으로 볼 지적은 확인되지 않았다. 애매한 것은 1건이다.
 
-board에 남지 않는 맥락은 사용자가 작업 워커 pane에 직접 입력한 지시와 결정이다. 최근 7일 작업 워커 세션 73개 중 21개(29%)에서 136건이 있었다. 이 경로는 규칙(pane 지시를 board에 기록)과 제외 조건(마지막 land 이후 pane 입력이 있으면 fresh-wake하지 않음)으로 다룬다. 제외 조건 때문에 대상 wake 중 약 19%가 절감에서 빠진다.
+board에 남지 않는 맥락은 사용자가 작업 워커 pane에 직접 입력한 지시와 결정이다. 최근 7일 작업 워커 세션 73개 중 21개(29%)에서 136건이 있었다. 이 경로는 규칙(pane 지시를 board에 기록)과 제외 조건(마지막 land나 판정 이후 pane 입력이 있으면 fresh-wake하지 않음)으로 다룬다. 제외 조건 때문에 대상 wake 중 약 19%가 절감에서 빠진다.
 
 ## 목표
 
@@ -42,7 +42,7 @@ board에 남지 않는 맥락은 사용자가 작업 워커 pane에 직접 입�
 
 ## 비목표
 
-- reviewer, orchestrator(PM)의 context 관리
+- orchestrator(PM)의 context 관리
 - board 상태 전이, PM 규칙, mailbox 형식 변경
 - 쉬는 워커를 미리 종료하거나 cache를 keep-alive하는 장치. 쉬는 pane은 token을 쓰지 않으므로, 깨어나는 순간만 다룬다.
 
@@ -50,17 +50,17 @@ board에 남지 않는 맥락은 사용자가 작업 워커 pane에 직접 입�
 
 | 항목 | 결정 | 이유 |
 |---|---|---|
-| 대상 | `role: worker`이고 `long_lived`가 아닌 워커 | reviewer는 장수 유지. orchestrator와 role 없는 팀(peer 모드)은 제외 |
-| 장수 워커 표시 | config 워커별 `long_lived: true` (기본 false) | 판단 기준을 role이나 board 상태에 묶지 않는다 |
+| 대상 | `role: worker`이고 `long_lived`가 아닌 워커 | reviewer도 포함한다. orchestrator와 role 없는 팀(peer 모드)은 제외 |
+| 대화를 유지할 워커 표시 | config 워커별 `long_lived: true` (기본 false) | 판단 기준을 role이나 board 상태에 묶지 않는다. 기본으로 켜는 역할은 없다 |
 | 장치 위치 | `queueDirectMessage`의 trigger 단계 | board와 직접 메시지를 함께 덮는다 |
 | 쉰 시간 판단 | `~/.claude/sessions/<pid>.json`의 `status`, `statusUpdatedAt` | harness가 기록해 정확하다. 워커 `status.json`은 모델이 갱신을 빼먹는다 |
 | pane의 세션 찾기 | `tmux` 칸이 그 pane인 세션. 없으면 `tmux` 칸이 없는 세션 가운데 부모 프로세스가 `#{pane_pid}`인 것. 한 번 찾은 뒤에는 그 pid의 파일만 다시 읽는다 | Claude Code가 `tmux` 칸을 쓰지 않는 세션이 있다. 2026-12-24에 떠 있던 interactive 세션 20개 중 6개에 칸이 없었고, 칸이 있는 14개는 두 방법의 답이 같았다 |
 | background로 옮긴 대화 | 세션 파일에 `parkedJobId`가 있으면 fresh-wake하지 않는다 | pane의 `status`는 옮긴 때의 `idle`에 멈추고, 대화는 다른 프로세스에서 이어진다 |
 | 판단 불가 시 | 기존 trigger + events 기록 | 장치가 오작동해도 메시지는 처리된다 |
-| 새 context 만드는 법 | 같은 pane에 `/clear` → 재개 줄. 재개 줄은 팀 재기동이 새 conversation의 워커에게 주는 줄(`src/lib/startup-notice.js`의 `recoverNotice`)이다: AGENTS.md를 따르고, board가 있으면 `board-status`, 그다음 `mailbox-list` | 워커 이름, worktree, board 담당자, mailbox가 그대로이고 PM 개입이 없다. `/my-team-resume` 스킬은 board를 읽지 않아 쓰지 않는다 |
+| 새 context 만드는 법 | 같은 pane에 `/clear` → 재개 줄. 재개 줄은 팀 재기동이 새 conversation의 워커에게 주는 줄(`src/lib/startup-notice.js`의 `recoverNotice`)이다: AGENTS.md를 따르고, board가 있으면 `board-status`, 그다음 `mailbox-list` | 워커 이름, worktree, board 담당자, mailbox가 그대로이고 PM 개입이 없다 |
 | 동시에 깨우기 | pane별 잠금(`~/.my-team/locks/fresh-wake/<pane id>`를 `mkdir`). 잠금을 못 잡은 보낸 쪽은 아무것도 입력하지 않는다. 5분 넘은 잠금은 넘겨받는다. 이미 잡혀 있는 것 말고 다른 이유로 잠금을 못 만들면 잠금 없이 진행한다. 보낸 쪽마다 TMPDIR이 다를 수 있어 임시 디렉토리에 두지 않는다 | 두 보낸 쪽이 모두 `/clear`를 치는 것을 막는다. 잠금을 잡은 쪽의 재개 줄이 `mailbox-list`를 돌려 나중 메시지도 처리한다 |
 | `/clear` 완료 확인 | sessions 파일의 `sessionId`가 바뀌었는지 | 2026-12-16 Claude Code 2.1.348에서 `/clear` 뒤 `sessionId`가 바뀌는 것을 확인했다. 화면 파싱보다 확실하다 |
-| pane 입력 보호 | 마지막 `board-land` 이후 사람이 pane에 입력한 메시지가 transcript에 있으면 fresh-wake하지 않는다. land 기록이 없으면 conversation 전체를 본다 | board에 없는 맥락을 지우지 않는다 |
+| pane 입력 보호 | 마지막 `board-land`나 `board-verdict` 이후 사람이 pane에 입력한 메시지가 transcript에 있으면 fresh-wake하지 않는다. 둘 다 없으면 conversation 전체를 본다 | board에 없는 맥락을 지우지 않는다. reviewer는 land하지 않으므로 판정을 기준으로 삼는다 |
 | pane 입력 기록 규칙 | 작업 워커는 pane에서 받은 task 관련 지시와 결정을 `board-note`(id: task)로 남긴 뒤 행동한다 | 제외 조건이 놓치는 경우와, 다음 land 뒤의 이어받기를 board로 모은다 |
 | 기준 시간 | 1시간 상수 | cache 최대 TTL이 고정값이다 |
 
@@ -75,7 +75,7 @@ queueDirectMessage
      세션 조회(pane id) 실패 또는 형식 불일치 → 기존 trigger + fresh-wake(skipped)
      대화를 background로 옮김(`parkedJobId`) → 기존 trigger + fresh-wake(skipped)
      busy, 또는 idle 1시간 미만 → 기존 trigger
-     transcript에 마지막 board-land 이후 pane 입력 있음 (또는 transcript 못 읽음) → 기존 trigger + fresh-wake(skipped)
+     transcript에 마지막 board-land나 board-verdict 이후 pane 입력 있음 (또는 transcript 못 읽음) → 기존 trigger + fresh-wake(skipped)
      그 외 → fresh-wake
         pane 잠금을 못 잡음 → 아무것도 입력하지 않음 + fresh-wake(skipped)
         입력 직전 세션 재조회: busy가 됐거나 background로 옮겼으면 기존 trigger
@@ -102,7 +102,7 @@ transcript는 sessions 파일의 `cwd`와 `sessionId`로 찾는다: `~/.claude/p
 
 `isCompactSummary`인 줄(대화 압축 요약)도 사람의 입력이 아니다. 요약 앞의 대화는 같은 파일에 남아 있어 따로 센다.
 
-land는 assistant의 `Bash` tool_use 중 명령에 `api board-land`가 들어 있는 줄로 판정한다. `board-land`라는 말만 나오는 grep, 문서 읽기는 land가 아니다. 거절된 land 호출도 land로 센다.
+land와 판정은 assistant의 `Bash` tool_use 중 명령에 `api board-land`나 `api board-verdict`가 들어 있는 줄로 찾는다. `board-land`나 `board-verdict`라는 말만 나오는 grep, 문서 읽기는 세지 않는다. 거절된 호출도 센다.
 
 ## 구성 요소
 
@@ -115,7 +115,6 @@ land는 assistant의 `Bash` tool_use 중 명령에 `api board-land`가 들어 �
 | events | `fresh-wake` 한 종류. `to`, `pane`, `result`(`fresh`/`failed`/`skipped`), `reason`(선택) | `src/lib/events.js`, `docs/events-format.md` |
 | 보고서 형식 | 커밋 보고서와 문서 보고서에 "이어받을 사람에게" 칸: 버린 방법, 숨은 제약, pane에서 받은 지시, 다음 단계 | `src/formats/report.md`, `src/formats/document.md` |
 | 워커 규칙 | pane에서 받은 task 관련 지시와 결정은 `board-note`로 남긴 뒤 행동한다 (한 문장) | `src/lib/worker-bootstrap.js` 작업 워커 board 안내, `docs/worker-bootstrap.md` |
-| `my-team-config` 스킬 | 리뷰 역할 워커에 `long_lived: true`를 넣는다 | `plugins/workflow/skills/my-team-config/SKILL.md` |
 
 ## 오류 처리
 
@@ -132,7 +131,7 @@ land는 assistant의 `Bash` tool_use 중 명령에 `api board-land`가 들어 �
 `npm test`에 추가한다. 실패하는 테스트를 먼저 쓴다.
 
 - 세션 조회: fixture 디렉토리로 pane 매칭, 다른 pane 무시, 없음, 깨진 JSON, 필드 누락 → `null`. `tmux` 칸이 없는 세션은 실제 tmux pane의 자식 프로세스로 찾기
-- pane 입력 판정: fixture transcript로 land 뒤 입력 있음, land 뒤 trigger만 있음, 압축 요약, `remove-worker` 안내문, land 없이 입력 있음, 첫 줄 bootstrap만 있음, 파일 없음
+- pane 입력 판정: fixture transcript로 land나 판정 뒤 입력 있음, land나 판정 뒤 trigger만 있음, 압축 요약, `remove-worker` 안내문, land 없이 입력 있음, 첫 줄 bootstrap만 있음, 파일 없음
 - 분기 판단 표: orchestrator, role 없음, `long_lived`, 세션 `null`, background로 옮김, busy, idle 59분, idle 61분, pane 입력 있음
 - fresh-wake 실행: 입력 함수, 세션 조회, 잠금을 주입해 `/clear` → `sessionId` 변경 → 재개 줄 순서, `/clear` 뒤 모든 경로가 재개 줄을 입력하는지, 재개 줄 입력 실패, 잠금을 못 잡은 경우, 직전 busy
 - 잠금: 같은 pane 두 번째 요청 거절, 다른 pane 허용, 해제, 1분 넘은 잠금 넘겨받기

@@ -198,10 +198,22 @@ async function groupSessionOf(sessionAndWindow, paneId) {
  * `(teamName, workers, options)` where `workers: [{name, cwd}]`. Each worker
  * pane is launched at its own `cwd`, lifting OMC's single-cwd constraint.
  *
- * Returns { sessionName, leaderPaneId, workerPanes: [{name, paneId}], sessionMode }.
+ * Returns { sessionName, leaderPaneId, workerPanes: [{name, paneId}], sessionMode }. When it fails, the session,
+ * window or panes it had made by then are closed again: nothing names them yet, so no command could.
  */
 export async function createTeamSession(teamName, workers, options = {}) {
     validateTeamName(teamName);
+    const made = { sessionName: '', sessionMode: 'split-pane', workerPanes: [] };
+    try {
+        return await makePanes(teamName, workers, options, made);
+    } catch (err) {
+        await killTeamSession(made.sessionName, made.workerPanes.map((p) => p.paneId), null, made);
+        throw err;
+    }
+}
+
+/** createTeamSession's work; `made` holds what it has made so far, in the terms killTeamSession takes. */
+async function makePanes(teamName, workers, options, made) {
     const multiplexerContext = detectTeamMultiplexerContext();
     // detached (T5): a session of its own even when called from inside tmux; it wins over newWindow
     const inTmux = multiplexerContext === 'tmux' && !options.detached;
@@ -217,6 +229,7 @@ export async function createTeamSession(teamName, workers, options = {}) {
     if (!inTmux) {
         const leaderCwd = options.leaderCwd || workers[0]?.cwd || process.env.HOME || '/';
         const detachedSessionName = `${TMUX_SESSION_PREFIX}-${sanitizeName(teamName)}-${Date.now().toString(36)}`;
+        Object.assign(made, { sessionName: detachedSessionName, sessionMode: 'detached-session' });
         const detachedResult = await tmuxExecAsync([
             'new-session', '-d', '-P', '-F', '#S:0 #{pane_id}',
             '-s', detachedSessionName,
@@ -273,11 +286,12 @@ export async function createTeamSession(teamName, workers, options = {}) {
         sessionAndWindow = newWindowMatch[1];
         leaderPaneId = newWindowMatch[2];
         sessionMode = 'dedicated-window';
+        Object.assign(made, { sessionName: sessionAndWindow, sessionMode });
     }
 
     const teamTarget = sessionAndWindow;
     const resolvedSessionName = teamTarget.split(':')[0];
-    const workerPanes = [];
+    const { workerPanes } = made;
 
     if (!workers || workers.length === 0) {
         return { sessionName: teamTarget, leaderPaneId, workerPanes, sessionMode };

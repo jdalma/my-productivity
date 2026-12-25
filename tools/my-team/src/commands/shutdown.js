@@ -4,7 +4,6 @@
  */
 
 import { resolveTeamManifest } from './_manifest.js';
-import { setStateRoot } from '../lib/state-root.js';
 import { killTeamSession, killWorkerPanes } from '../lib/tmux-session.js';
 import { listPanes, liveness } from '../lib/team-liveness.js';
 
@@ -20,7 +19,6 @@ export async function runShutdown(opts, deps = {}) {
     const { manifest, teamName } = resolveTeamManifest(opts.team, opts.stateRoot);
     opts.team = teamName;
     process.env.MY_TEAM_STATE_ROOT = manifest.state_root;
-    setStateRoot(manifest.state_root);
 
     const workerPaneIds = manifest.workers.map((w) => w.pane_id);
     const leaderPaneId = manifest.leader_pane;

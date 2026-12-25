@@ -157,6 +157,8 @@ export function decisionsOf(log, tasks, rows) {
 }
 
 const listed = ({ seq: _, ...d }) => d;
+/** An answer as board-inbox tells it: the whole brief stays in board-status, or the answers would fill the output. */
+const told = ({ id, tasks, question, chosen, answer, answered_by }) => ({ id, tasks, question, chosen, answer, answered_by });
 
 /** R64 §1: what a review request row must answer from the board alone. */
 const REQUIRED_TASK_FIELDS = ['ticket_path', 'constraints'];
@@ -228,8 +230,9 @@ function retire(rows) {
 /**
  * A worker's own: its unfinished tasks not waiting on its reviewer (ready, doing, changes, held, waiting), its review
  * requests, notes to it and announcements after `since` ({board, note, announcement, decision}), the open decisions (all of
- * them for pm, its own for a worker) and the answers to its questions after `since` (T146). `cursor` is the
- * `since` for the next call; a cursor of another board (a new team's, R69 R2) starts from the beginning.
+ * them for pm, its own for a worker) and the answers to its questions after `since` (T146), without those it recorded
+ * itself. `cursor` is the `since` for the next call, first so that an output cut short still shows it; a cursor of
+ * another board (a new team's, R69 R2) starts from the beginning.
  * Nothing is marked read on the board.
  */
 export async function inbox(store, roster, worker, cursor = {}, { now, pane = {} } = {}) {
@@ -245,8 +248,18 @@ export async function inbox(store, roster, worker, cursor = {}, { now, pane = {}
     const decisions = decisionsOf(log, all, await store.list('decision', {}));
     // a cursor of this board from before T146 has no `decision`: the answers to waits it saw were told already (R3 L2)
     const legacy = since.board !== undefined && since.decision === undefined;
-    const answered = decisions.filter((d) => d.state === 'answered' && d.asked_by === worker && d.seq > (since.decision ?? 0) && !(legacy && d.task_id));
+    const answered = decisions.filter((d) => d.state === 'answered' && d.asked_by === worker && d.answered_by !== worker && d.seq > (since.decision ?? 0) && !(legacy && d.task_id));
     return {
+        cursor: {
+            board, note: last(notes, since.note), announcement: last(announcements, since.announcement),
+            decision: answered.reduce((m, d) => Math.max(m, d.seq), since.decision ?? 0),
+        },
+        ...(pmsOf(roster).includes(worker) ? {
+            stale_doing: staleDoing(all.sort(byPriority), log, decisions, now),
+            assignee_gone: assigneeGone(all, roster, pane),
+            reviewer_gone: reviewerGone(all, roster, pane),
+            stale_counts: staleCounts(await store.list('finding', {}), await approvedLandings(store), decisions, now),
+        } : {}),
         tasks,
         review_queue: queue,
         ...(hint ? { review_hint: hint } : {}),
@@ -256,16 +269,7 @@ export async function inbox(store, roster, worker, cursor = {}, { now, pane = {}
         // the decisions waiting for the user (pm's to record), and the answers to this worker's questions (T146)
         decisions: {
             open: decisions.filter((d) => d.state === 'open' && (pmsOf(roster).includes(worker) || d.asked_by === worker)).map(listed),
-            answered: answered.map(listed),
-        },
-        ...(pmsOf(roster).includes(worker) ? {
-            stale_doing: staleDoing(all.sort(byPriority), log, decisions, now),
-            assignee_gone: assigneeGone(all, roster, pane),
-            stale_counts: staleCounts(await store.list('finding', {}), await approvedLandings(store), decisions, now),
-        } : {}),
-        cursor: {
-            board, note: last(notes, since.note), announcement: last(announcements, since.announcement),
-            decision: answered.reduce((m, d) => Math.max(m, d.seq), since.decision ?? 0),
+            answered: answered.map(told),
         },
     };
 }
@@ -357,15 +361,22 @@ export function staleCounts(findings, approved, decisions, now = Date.now()) {
 
 /**
  * Where `name`'s pane stands: `pane[name]` (paneStates: `alive`, `gone`, `unknown`) for a roster worker, `removed` for a
- * name the roster no longer has, null for no assignee.
+ * name the roster no longer has, null for no name.
  */
-const assigneePane = (name, roster, pane) => !name ? null : roster.some((w) => w.name === name) ? pane[name] ?? 'unknown' : 'removed';
+const paneOf = (name, roster, pane) => !name ? null : roster.some((w) => w.name === name) ? pane[name] ?? 'unknown' : 'removed';
 
 /** The ready, doing and changes tasks whose assignee's pane is gone or who left the roster: nobody works them. */
 export function assigneeGone(tasks, roster, pane) {
     return tasks.filter((t) => IN_HAND.includes(t.state))
-        .map((t) => ({ task_id: t.id, assignee: t.assignee, state: t.state, assignee_pane: assigneePane(t.assignee, roster, pane) }))
+        .map((t) => ({ task_id: t.id, assignee: t.assignee, state: t.state, assignee_pane: paneOf(t.assignee, roster, pane) }))
         .filter((t) => ['gone', 'removed'].includes(t.assignee_pane));
+}
+
+/** The tasks in review whose reviewer's pane is gone or who left the roster: nobody judges them, pm not either. */
+export function reviewerGone(tasks, roster, pane) {
+    return tasks.filter((t) => t.state === 'review')
+        .map((t) => ({ task_id: t.id, reviewer: t.reviewer, reviewer_pane: paneOf(t.reviewer, roster, pane) }))
+        .filter((t) => ['gone', 'removed'].includes(t.reviewer_pane));
 }
 
 /**
@@ -383,7 +394,8 @@ async function withReasons(store, findings) {
 
 /**
  * The whole board (the app's view, D1·D2), or with `task` that task's family in full. `pane` is paneStates' map: on the whole
- * board each worker carries its `pane` and each task its `assignee_pane`, and `assignee_gone` lists the work nobody holds.
+ * board each worker carries its `pane` and each task its `assignee_pane`, `assignee_gone` lists the work nobody holds and
+ * `reviewer_gone` the reviews nobody gives.
  */
 export async function status(store, roster, { task, open = false, now, pane = {} } = {}) {
     const approved = await approvedLandings(store);
@@ -431,7 +443,7 @@ export async function status(store, roster, { task, open = false, now, pane = {}
     const summaries = progressSummaries(log);
     const hist = histories(log);
     const tasks = (await store.list('task', {})).sort(byPriority)
-        .map((t) => ({ ...withSummary(t, summaries, hist), assignee_pane: assigneePane(t.assignee, roster, pane) }));
+        .map((t) => ({ ...withSummary(t, summaries, hist), assignee_pane: paneOf(t.assignee, roster, pane) }));
     const live = tasks.filter((t) => !TERMINAL.includes(t.state));
     const findings = await store.list('finding', {});
     const decisions = decisionsOf(log, tasks, await store.list('decision', {}));
@@ -459,6 +471,7 @@ export async function status(store, roster, { task, open = false, now, pane = {}
         ...(repeated.length ? { repeated_failures: repeated } : {}),
         stale_doing: staleDoing(tasks, log, decisions, now),
         assignee_gone: assigneeGone(tasks, roster, pane),
+        reviewer_gone: reviewerGone(tasks, roster, pane),
         stale_counts: staleCounts(findings, approved, decisions, now),
     };
 }

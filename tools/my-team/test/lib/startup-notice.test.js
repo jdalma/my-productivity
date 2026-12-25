@@ -7,7 +7,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -18,6 +18,8 @@ import { fakeCli, waitForFakeCli } from './fake-cli.js';
 if (process.env.MY_TEAM_TEST_TMUX) {
     const own = `${process.env.MY_TEAM_TEST_TMUX}-notice`;
     process.env.MY_TEAM_TEST_TMUX = own;
+    // open to the end: a server whose last session closes exits, and a session made at that moment fails
+    tmuxExec(['new-session', '-d', '-s', 'keep', 'exec cat'], { stdio: 'pipe' });
     test.after(() => {
         try { tmuxExec(['kill-server'], { stdio: 'pipe' }); } catch { /* none */ }
         rmSync(`/tmp/tmux-${process.getuid()}/${own}`, { force: true });
@@ -96,6 +98,19 @@ test('lastHandoff: the worker file of the newest bundle made since the last run 
     assert.equal(lastHandoff('team', 'pm', '2026-11-22T00:00:00Z', base), join(now, 'team.md'), 'no file of its own: team.md');
     assert.equal(lastHandoff('team', 'core', null, base), null, 'no last run');
     assert.equal(lastHandoff('other', 'core', '2026-11-22T00:00:00Z', base), null, 'no bundle for the team');
+
+    // the my-team-handoff skill writes under HOME, whatever MY_TEAM_STATE_ROOT_BASE is
+    const saved = { HOME: process.env.HOME, base: process.env.MY_TEAM_STATE_ROOT_BASE };
+    t.after(() => {
+        process.env.HOME = saved.HOME;
+        if (saved.base === undefined) delete process.env.MY_TEAM_STATE_ROOT_BASE; else process.env.MY_TEAM_STATE_ROOT_BASE = saved.base;
+    });
+    process.env.HOME = join(base, 'home');
+    process.env.MY_TEAM_STATE_ROOT_BASE = join(base, 'elsewhere', 'sessions');
+    const written = join(base, 'home', '.my-team', 'handoffs');
+    mkdirSync(written, { recursive: true });
+    renameSync(join(base, 'team'), join(written, 'team'));
+    assert.equal(lastHandoff('team', 'core', '2026-11-22T00:00:00Z'), join(written, 'team', '2026-11-22-210000', 'workers', 'core.md'));
 });
 
 test('which launches carry a claude conversation over', () => {

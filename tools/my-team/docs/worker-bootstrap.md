@@ -21,25 +21,29 @@ my-team start --config my-team.json
 [1] config 검증 (workers[].task 필드 발견 시 hard-reject)
         │
         ▼
-[2] tmux 세션 + 워커당 pane 생성 (per-worker cwd)
+[2] 같은 팀의 다른 start를 막는 잠금 → tmux 세션 + 워커당 pane 생성 (per-worker cwd)
         │
         ▼
-[3] 워커마다:
+[3] 상태 폴더 준비(새 팀이면 이전 상태를 .bak으로 옮김) → manifest.json 저장 → 잠금 해제
+    (여기까지 실패하거나 Ctrl-C를 받으면 만든 세션과 pane을 닫는다)
+        │
+        ▼
+[4] 워커마다:
       a. 상태 디렉터리 ensure
       b. AGENTS.md 오버레이 생성 → workers/<name>/AGENTS.md
       c. 워커 CLI를 그 pane에서 spawn (--dangerously-* flags 포함)
       d. pane title을 워커 이름으로 박음 (@worker_name + select-pane -T)
         │
         ▼
-[4] 모든 pane이 ready (CLI prompt 등장) 대기
+[5] 모든 pane이 ready (CLI prompt 등장) 대기
         │
         ▼
-[5] 각 pane에 시작 안내 한 줄 전송:
+[6] 각 pane에 시작 안내 한 줄 전송:
     "Team is live. Follow <AGENTS.md path> for the peer protocol;
      wait for user input in this pane or peer messages in your mailbox."
         │
         ▼
-[6] manifest.json persist + detached 모드면 host pane에 monitor 자동 실행
+[7] detached 모드면 host pane에 monitor 자동 실행
 ```
 
 부팅 후 워커는 **idle 상태**로 대기한다. 사용자가 그 pane에 입력하거나 peer가 `api send-message`로 메시지를 보낼 때까지 자발적으로 일하지 않는다.
@@ -91,7 +95,7 @@ add-worker Spawn protocol이 메시지 대신 작업판을 가리키는 문장�
   `--allow-shared-cwd`는 사용자가 정할 일이다. 스폰 규약(`--extra-prompt`에 반드시 넣을 문구, orchestrator에게 1통 보고, ticket 구성)이 따른다.
   작업판 팀에서는 일을 메시지 대신 pm이 작업판 task로 올려 그 peer에게 배정한다.
 - **Retiring a peer you spawned**: 일이 끝나고 머지된 peer는 `remove-worker`로 내보낸다. 작업 중인 peer나 자기 자신은 제거하지 않는다.
-- **Succession**: 사용자가 교대를 지시하면 `my-team` 스킬의 Worker succession 절차를 따른다.
+- **Succession**: 사용자가 교대를 지시하면 `my-team` 스킬의 Worker succession 절차를 따른다. 후임은 전임의 cwd에서 뜨므로 `add-worker`에 `--allow-shared-cwd`를 준다.
 - **Closeout**: 사용자가 마무리를 지시하면 `my-team-closeout` 스킬로 증거 기반 최종 보고를 보낸다. 작업판 팀은 `board-land`와 verdict를 먼저 거친다.
 
 `tmux send-keys` 금지와 `my-team msg` 금지는 실제 사고 대응이다. 워커 LLM이 두 우회 경로를 모두 쓴 사례가 있었다.

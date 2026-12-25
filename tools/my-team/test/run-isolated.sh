@@ -8,7 +8,7 @@
 # TMUX_TMPDIR are cleared so that -L resolves to /tmp/tmux-<uid>/<name>.
 unset TMUX TMUX_PANE TMUX_TMPDIR
 # a run from a worker's pane: tests send as their own fixture workers, not as the worker (T58)
-unset MY_TEAM_WORKER OMC_TEAM_WORKER MY_TEAM_STATE_ROOT
+unset MY_TEAM_WORKER OMC_TEAM_WORKER MY_TEAM_STATE_ROOT MY_TEAM_STATE_ROOT_BASE
 sock="my-team-test-$$"
 export MY_TEAM_TEST_TMUX="$sock"
 trap 'tmux -L "$sock" kill-server 2>/dev/null; rm -f "/tmp/tmux-$(id -u)/$sock"' EXIT

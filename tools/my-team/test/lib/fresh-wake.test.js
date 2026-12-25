@@ -101,7 +101,9 @@ test('readTranscript reads the file under the cwd folder, else under any folder,
 
 const line = (o) => JSON.stringify(o);
 const user = (content, extra = {}) => line({ type: 'user', message: { role: 'user', content }, ...extra });
-const land = line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: "my-team api board-land --input '{}'" } }] } });
+const bash = (command) => line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command } }] } });
+const land = bash("my-team api board-land --input '{}'");
+const verdict = bash("my-team api board-verdict --input '{}'");
 const tool = line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }] } });
 const result = user([{ type: 'tool_result', content: 'ok' }]);
 const BOOT = user('Team is live. Follow /x/AGENTS.md for the peer protocol');
@@ -111,8 +113,14 @@ test('paneInputSinceLand: a person typing after the last board-land counts, typi
     assert.equal(paneInputSinceLand([BOOT, land, user('finding 2건 처리해')].join('\n')), true);
 });
 
-test('paneInputSinceLand: a tool call that only names board-land is not a land', () => {
-    const grep = line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Bash', input: { command: 'grep -rn board-land src' } }] } });
+test('paneInputSinceLand: a reviewer never lands, so its last board-verdict counts the same way', () => {
+    assert.equal(paneInputSinceLand([BOOT, user('이 landing부터 봐줘'), tool, result, verdict].join('\n')), false);
+    assert.equal(paneInputSinceLand([BOOT, verdict, user('다음 판정은 보류해')].join('\n')), true);
+    assert.equal(paneInputSinceLand([BOOT, user('이 landing부터 봐줘'), verdict, user('new-message:pm'), result].join('\n')), false);
+});
+
+test('paneInputSinceLand: a tool call that only names board-land or board-verdict is neither', () => {
+    const grep = bash('grep -rn "board-land\\|board-verdict" src');
     const read = line({ type: 'assistant', message: { content: [{ type: 'tool_use', name: 'Read', input: { file_path: '/x/docs/board-land.md' } }] } });
     assert.equal(paneInputSinceLand([BOOT, user('T13 먼저, T12는 보류'), grep, result, read, result].join('\n')), true);
 });

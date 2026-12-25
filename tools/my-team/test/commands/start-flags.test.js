@@ -15,7 +15,7 @@ function configFile(extra) {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'my-team-start-flags-')));
     const path = join(dir, 'team.json');
     writeFileSync(path, JSON.stringify({
-        team_name: 'flags', state_root: join(dir, 'state'),
+        team_name: 'flags',
         workers: [{ name: 'a', agent_type: 'claude', cwd: dir }], ...extra,
     }));
     return { dir, path };

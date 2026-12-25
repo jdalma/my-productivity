@@ -24,7 +24,6 @@
 import { readFileSync, existsSync } from 'fs';
 import { dirname } from 'path';
 import { loadManifest } from '../_manifest.js';
-import { setStateRoot } from '../../lib/state-root.js';
 import { TeamPaths } from '../../lib/state-paths.js';
 import { appendFileWithMode, ensureDirWithMode } from '../../lib/fs-utils.js';
 import { updateMailbox } from '../../lib/tmux-comm.js';
@@ -59,7 +58,6 @@ export function runApiMailboxMarkDelivered(input, deps = {}) {
 
     const manifest = loadManifest(teamName);
     process.env.MY_TEAM_STATE_ROOT = manifest.state_root;
-    setStateRoot(manifest.state_root);
 
     const parentDir = manifest.state_root.replace(/\/[^/]+$/, '');
     const mailboxFile = resolveTeamPath(teamName, worker, parentDir, TeamPaths.mailbox);

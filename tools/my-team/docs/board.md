@@ -30,6 +30,11 @@ with `board-unavailable` before any file is made.
   changed to the copy's own folder and its `session_name` to one no tmux session has. `state_root` is an
   absolute path, so a copied manifest still names the running team's board; and a copy that names the
   running team's session reads as running too.
+- To go back to the older my-team after a migration (what was written since the migration is lost):
+  1. Shut the team down, so no process has the board open.
+  2. Delete `board.db-wal` and `board.db-shm`. They belong to the migrated file.
+  3. Move the copy onto the board: `mv board.db.v<n>.bak board.db`. Do not copy it: a copy left in its place keeps the
+     next migration from saving a new one, and the work done after going back would be in no copy.
 - The board needs Node 22.13 or later (23.4 on the 23 line) for `node:sqlite`. On an older Node, only the
   board commands fail (`board-unavailable`), and the rest of my-team runs as before.
 - Workers of a board team find a `## Team Board` section in their AGENTS.md. It tells them which commands
@@ -41,6 +46,13 @@ Every command is `my-team api board-<name> --input '<json>' [--json]`, and every
 
 **Who acts.** The acting worker is the one `MY_TEAM_WORKER` names, in its own team only. From the user's
 shell (no `MY_TEAM_WORKER`), a write command names its worker in `by` and a read command in `worker`.
+
+**Input names.** A command refuses a field name it does not take (`invalid`), and the message lists the names it
+takes: a misspelt `findings` or `id` would otherwise be dropped without a word, and a verdict cannot be given twice.
+The names inside a field with a fixed shape are checked too: `check` and `rerun` (with `counts` and `excused`), each
+of `findings` and `options`, `recommendation`, `answered` and `since`. The names are one table,
+`INPUT_FIELDS` in `src/commands/api/input-fields.js`: a new field of a command goes there first. `goal-order`, `review-copy` and
+the `doc-*` commands follow the same rule.
 
 | Command | Who | Input (required **bold**) | Output |
 |---|---|---|---|
@@ -55,20 +67,22 @@ shell (no `MY_TEAM_WORKER`), a write command names its worker in `by` and a read
 | `board-note` | anyone | **`body`**; `id` (task), `to` (workers to tell) | `note` |
 | `board-announce` | pm | **`body`** | `announcement` |
 | `board-wait` | pm or the task's assignee | **`id`**, **`question`**, **`context`**, **`options`** (two or more, each **`label`**, **`pros`**, **`cons`**; `detail`), **`recommendation`** `{option (a label or null), reason}`, **`impact`**; `refs` | `task` |
-| `board-answer` | pm; the user, with `by` `user` from a process that is no worker's (below) | **`id`** (a waiting task, or a decision `D#…`), **`chosen`** (an option's `label`, or `기타`; on a decision also `철회`; spaces around it ignored), **`answer`** | `task` and `decision` for a task; `decision` for a `D#…` |
+| `board-answer` | pm; the user, with `by` `user` from a process that is no worker's (below) | **`id`** (a decision `D#…`, a waiting task `T5`, or its question `T5:2`: below), **`chosen`** (an option's `label`, or `기타`; on a decision also `철회`; spaces around it ignored), **`answer`** | `task` and `decision` for a task; `decision` for a `D#…` |
 | `board-ask` | anyone; with `answered`, pm | **`question`**, **`context`**, **`options`** (two or more, or one with `answered`; each **`label`**, **`pros`**, **`cons`**; `detail`), **`recommendation`**, **`impact`**; `refs`, `tasks` (the tasks it serves), `answered` `{chosen, answer}` | `decision` |
-| `board-decision-edit` | pm or the worker who asked | **`id`** (an open decision `D#…`, or a waiting task), and one or more of `question`, `context`, `options`, `recommendation`, `impact`, `refs`; `tasks` (a `D#…` only) | `decision` for a `D#…`, `task` for a waiting task; `changed` (the fields that changed) |
+| `board-decision-edit` | pm or the worker who asked | **`id`** (an open decision `D#…`, a waiting task `T5`, or its question `T5:2`), and one or more of `question`, `context`, `options`, `recommendation`, `impact`, `refs`; `tasks` (a `D#…` only) | `decision` for a `D#…`, `task` for a waiting task; `changed` (the fields that changed) |
 | `board-progress` | the task's assignee, in `doing` or `changes` | **`id`**, **`item`** (the ticket's numbered item, 1 up; 0 for work outside them), **`note`**, **`done`** (true or false) | `progress` |
-| `board-inbox` | anyone, for themselves | `since` (the last `cursor`) | `tasks`, `review_queue`, `review_hint` (with 2 or more requests), `incomplete`, `notes`, `announcements`, `decisions` `{open, answered}`, `stale_doing`, `assignee_gone` and `stale_counts` (pm only: below), `cursor` |
+| `board-inbox` | anyone, for themselves | `since` (the last `cursor`) | `cursor` (first, so an output cut short still shows it), `stale_doing`, `assignee_gone`, `reviewer_gone` and `stale_counts` (pm only: below), `tasks`, `review_queue`, `review_hint` (with 2 or more requests), `incomplete`, `notes`, `announcements`, `decisions` `{open, answered}` |
 | `board-review-queue` | anyone, for themselves | | `queue`, `incomplete`, `hint` (with 2 or more requests) |
-| `board-status` | anyone | `task` (one family in full, with its `answers` and the task's `progress`); `open` (`true`: only tasks not done or cancelled and decisions not answered, what a worker in a new conversation of a continued team reads) | `store`, `tasks` (each with `progress_summary`, `history` and `assignee_pane`), `workers` (`name`, `role`, `pane`, `assigned`, `in_hand`, `reviewing`), `open_findings`, `recent`, `announcements`, `hidden_announcements` (below), `decisions`, `repeated_failures` (when there are any: below), `stale_doing`, `assignee_gone`, `stale_counts` (below) |
+| `board-status` | anyone | `task` (one family in full, with its `answers` and the task's `progress`); `open` (`true` or `false`, anything else is `invalid`; `true`: only tasks not done or cancelled and decisions not answered, what a worker in a new conversation of a continued team reads) | `store`, `tasks` (each with `progress_summary`, `history` and `assignee_pane`), `workers` (`name`, `role`, `pane`, `assigned`, `in_hand`, `reviewing`), `open_findings`, `recent`, `announcements`, `hidden_announcements` (below), `decisions`, `repeated_failures` (when there are any: below), `stale_doing`, `assignee_gone`, `reviewer_gone`, `stale_counts` (below) |
 | `board-pushable` | anyone | **`commit`**, **`upstream`** (the remote's commit) or **`remote`** (its name, for a new branch); `repo` (default: the current folder), `baseline` | `ok`, `repo`, `covered`, `uncovered` (`commit`, `short`, `subject`) |
 
 Notes on the inputs:
 
 - `board-land` reads its repository from the acting worker's cwd, so `repo` is never an input.
 - `commits` defaults to `git rev-list base..commit`. Give a subset of that list to leave out other work.
-- `base` defaults to the family's last approved commit, then to the task's `base`.
+- `base` defaults to the task's `base` or the family's last approved commit, whichever has fewer commits to the
+  landed one; the task's when they have as many. One that is no ancestor of the landed commit, or is that commit,
+  is left out. With neither left, `board-land` is refused (`invalid`) and asks for `base`.
 - The review report path is the reviewer's to choose. A landing may suggest one with `review_report`.
 - A task with no constraints says `없음`. A missing or blank `constraints` or `ticket` leaves the task's review
   request under `incomplete` instead of in the queue.
@@ -89,7 +103,7 @@ Notes on the inputs:
   extension (`a.test.js` covers `test/a.test.js: case`; `deploy` does not cover `deploy installs the commit`).
   The verdict is recorded either way.
 - `board-status` without `task`, pm's `board-inbox` and `my-team status` give `stale_doing`, `[{task_id, assignee, state, last_at, open_decisions}]`: the doing and changes tasks whose last record (a take, a progress report, a landing, a changes verdict, or an answer that put the task back in doing or changes) is over 24 hours old. `state` is `doing` or `changes`. `open_decisions` are the ids of the open decisions tied to the task (`[]` when none): a task with one waits for an answer, one without idles. A waiting task is never in it. `my-team status` prints each as a line under `Doing or changes with no record for over 24h`, leaves the field out for a team without a board, and gives `board_error` (the line `Board not read: …`) in its place for a board file it cannot read. The 24 hours are `STALE_DOING_MS` in `core/queries.js`.
-- Whether the assignee is there to work a task: `board-status` without `task` gives each worker's `pane` and each task's `assignee_pane`. `pane` is `alive` (the team's session holds the worker's pane, by the rule of `lib/team-liveness.js`), `gone` (the team runs and that pane is not there), or `unknown` (tmux cannot be asked or gives no answer within 1 second, or no worker pane of the team is alive: no tmux server, a copy of the state root under another session name). `assignee_pane` is the assignee's `pane`, `removed` for an assignee the roster no longer has, and `null` for a task with no assignee. `board-status` without `task` and pm's `board-inbox` give `assignee_gone`, `[{task_id, assignee, state, assignee_pane}]`: the ready, doing and changes tasks whose `assignee_pane` is `gone` or `removed`. The board only shows them: it changes no assignee and no state. The value is read from tmux on each call; board.db does not keep it.
+- Whether the assignee is there to work a task: `board-status` without `task` gives each worker's `pane` and each task's `assignee_pane`. `pane` is `alive` (the team's session holds the worker's pane, by the rule of `lib/team-liveness.js`), `gone` (the team runs and that pane is not there), or `unknown` (tmux cannot be asked or gives no answer within 1 second, or no worker pane of the team is alive: no tmux server, a copy of the state root under another session name). `assignee_pane` is the assignee's `pane`, `removed` for an assignee the roster no longer has, and `null` for a task with no assignee. `board-status` without `task` and pm's `board-inbox` give `assignee_gone`, `[{task_id, assignee, state, assignee_pane}]`: the ready, doing and changes tasks whose `assignee_pane` is `gone` or `removed`. `reviewer_gone`, `[{task_id, reviewer, reviewer_pane}]`, is the same for the tasks in `review`: those whose `reviewer`'s pane is `gone` or `removed`. Nobody judges such a task, pm not either, until `board-assign` gives it another reviewer. The board only shows them: it changes no assignee, no reviewer and no state. The value is read from tmux on each call; board.db does not keep it.
 - The same three give `stale_counts`, `{old_open_findings, old_open_decisions, backlog_findings}`: how many open findings (as `open_findings` lists them) were raised over 7 days ago, how many open decisions were asked over 8 hours ago, and how many findings are backlog. `my-team status` prints them on one `Board:` line, and no line when all three are 0. The bounds are `OLD_FINDING_MS` and `OLD_DECISION_MS` in `core/queries.js`.
 - `my-team status` alone gives `waiting_counts`, `{open_decisions, waiting_tasks}`: how many decisions are open and how many tasks are waiting, of any age. The decision of a waiting task is an open decision, so that task is in both. It prints them on one `Waiting on the user:` line, and no line when both are 0.
 - `board-status` without `task` gives `repeated_failures`, `[{name, count, landings}]`, most often first: each
@@ -121,6 +135,9 @@ Its `waiting` field holds a decision brief, written so the user can decide from 
 - pm records the user's answer with `board-answer`. The task goes back to `resume_state`, and its family's
   `answers` (`board-status` with `task`) gains `{task_id, question, chosen, answer, answered_by, answered_at,
   brief}`, oldest first. `brief` is the `waiting` object as it was when answered.
+- `id` is the task (`T5`), or its question as the decision list names it (`T5:2`, the task's second wait).
+  With the number, an answer to a question that is no longer the open one is refused (`invalid-transition`) and
+  not recorded on the task's next question. control-tower sends the number.
 - A waiting task cannot be taken, landed or judged: a review request waits with it and is judged once answered.
   A note and a cancel still go.
 - `board-inbox` lists the worker's waiting tasks with its others.
@@ -149,7 +166,7 @@ with `user` as the notice's sender. Only `board-answer` takes `by` `user`, and o
 **Editing an open decision.** Talk about a decision changes its question, its options or what is recommended.
 `board-decision-edit` changes the decision in place, so its one entry says what is asked now:
 
-- `id` is a decision `D#…`, or the task whose wait it is.
+- `id` is a decision `D#…`, or the task whose wait it is, by the task's id or its question's (`T5:2`).
 - Only the fields given change: `question`, `context`, `options`, `recommendation`, `impact`, `refs`, and for a
   `D#…` the `tasks` it serves. A field is given whole (`options` is every option). The brief the edit leaves is
   checked as `board-ask` checks one, so options that no longer hold the recommendation kept are refused.
@@ -182,7 +199,9 @@ with `user` as the notice's sender. Only `board-answer` takes `by` `user`, and o
   A wait answered before its brief was kept (before T117) has `context`, `recommendation` and `impact` null and
   no `options`.
 - `board-inbox` gives `decisions.open` (all of them for pm, the worker's own for the others) and
-  `decisions.answered`, the answers to the worker's questions after `since.decision`.
+  `decisions.answered`, the answers to the worker's questions after `since.decision` that someone else recorded:
+  pm does not get back the answers it recorded itself. Each is `{id, tasks, question, chosen, answer,
+  answered_by}`; the rest of the brief is in the list of `board-status`, and for a wait in its task's `answers`.
 
 **Progress.** The assignee says where a task is with `board-progress`: which of the ticket's numbered items
 (the What list, in order; 0 for work outside it), a sentence or two on what was done and what is left, and
@@ -331,7 +350,7 @@ also printed on stdout as `{"ok": false, "code", "message"}`.
 | `board-unavailable` | the team has no board, or this Node has no `node:sqlite` |
 | `busy` | the board file stayed locked for 5 seconds |
 | `migration-refused` | a write would migrate the board of a running team: run it on a copy of the team's state, or restart the team with `start --continue` |
-| `schema-too-new` | a newer my-team wrote this board: install a newer my-team, or put back the copy its migration left (`board.db.v<n>.bak`) |
+| `schema-too-new` | a newer my-team wrote this board: install a newer my-team, or go back by moving the copy its migration left, `board.db.v<n>.bak`, onto the board (the steps: Turning it on) |
 | `invalid-row`, `invalid-query`, `store` | a bug in my-team; report it |
 | `error` | any other failure (a Node error, an unreadable manifest); the message says what |
 
@@ -351,6 +370,7 @@ team uses it with a team name of its own.
 | `closeout` | `slug` (`<worker>-DONE` or `<worker>-RESUME`) | `closeouts/<date>-<slug>.md` |
 | `notes` | `slug` (optional) | `notes/<slug>.md`, or the folder `notes/` |
 
+- `task` is any id `board-add` takes (`T12`, `api-parser`).
 - `<k>` is one more than the largest number a file of that task has in the folder, so a second call before the
   file is written returns the same path. `<date>` is today, local.
 - What a report attaches (screenshots, measurements) goes in `reports/<task>-assets/`.
@@ -526,7 +546,8 @@ git config my-team.baseline <commit>     # its ancestors count as reviewed: work
   the repository: in its config, in the user's or the system's. It also refuses direct edits of those
   config files, of the repository's hooks folder and of its git folder itself, by a tool, a shell redirect
   or a command such as `rm`, `mv` or `chmod`. With
-  `repo-write`, it refuses every write to the repository's config.
+  `repo-write`, it refuses every `git config` write to the repository's config. Other git commands that write
+  that config, such as `git remote set-url` and `git branch --set-upstream-to`, pass.
 
 ## One cycle
 

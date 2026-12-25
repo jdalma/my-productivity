@@ -209,9 +209,9 @@ let newTeamPrompt = """
     """
 
 /// The config a stopped team starts from. Its workers are the ones its last run had (the manifest keeps workers
-/// added or removed mid-run), each with the brief and settings its `~/teams` config gives it; with no manifest,
-/// the config alone. The manifest lacks the briefs: a worker added mid-run comes back without one, and picks up its
-/// work from the board and the last handoff.
+/// added or removed mid-run); with no manifest, the config alone. The brief and settings (`extra_prompt`, `deny`,
+/// `long_lived`, `env`) of a worker the `~/teams` config names are the config's, even one it leaves out: the user may
+/// have changed them since the run. Those of a worker added mid-run are the manifest's, its only record.
 func teamBase(_ team: String, teams: String = teamsDir,
               stateBase: String = stateRootBase()) -> [String: Any]? {
     func read(_ path: String) -> [String: Any]? {
@@ -223,13 +223,14 @@ func teamBase(_ team: String, teams: String = teamsDir,
         (w["name"] as? String).map { ($0, w) }
     }, uniquingKeysWith: { a, _ in a })
     let keys: Set = ["name", "role", "agent_type", "cwd", "description", "launch_args"]
+    let addedKeys = keys.union(["extra_prompt", "deny", "long_lived", "env"])
     var base = config ?? [:]
     base["team_name"] = team
     // the group the last run had, when the config does not name one: a team started from its manifest keeps it
     if base["group"] == nil, let group = manifest["group"] as? String, !group.isEmpty { base["group"] = group }
     base["workers"] = (manifest["workers"] as? [[String: Any]] ?? []).map { ran in
-        let name = ran["name"] as? String ?? ""
-        return (configured[name] ?? [:]).merging(ran.filter { keys.contains($0.key) }) { _, last in last }
+        guard let config = configured[ran["name"] as? String ?? ""] else { return ran.filter { addedKeys.contains($0.key) } }
+        return config.merging(ran.filter { keys.contains($0.key) }) { _, last in last }
     }
     return base
 }

@@ -29,7 +29,7 @@ function setup() {
         session_mode: 'detached-session', started_at: '2026-01-01T00:00:00Z',
         workers: [
             { name: 'pm', pane_id: '%1', cwd: '/tmp/a', agent_type: 'claude' },
-            { name: 'dev', pane_id: '%2', cwd: '/tmp/b', agent_type: 'claude' },
+            { name: 'dev', pane_id: '%2', cwd: '/tmp/b', agent_type: 'claude', deny: ['push'], extra_prompt: 'a long brief', env: { TOKEN: 'secret' } },
         ],
     }));
     writeFileSync(join(stateRoot, 'workers/dev/status.json'), JSON.stringify({
@@ -70,6 +70,7 @@ test('status --json reports self-reported state and stuck mail per worker', asyn
         assert.equal(pm.oldest_pending_at, '2026-01-01T02:00:00Z');
         assert.equal(pm.spool, 0);
 
+        assert.deepEqual([dev.deny, 'env' in dev, 'extra_prompt' in dev], [['push'], false, false], 'the env of a worker can hold a secret');
         assert.equal(dev.state, 'blocked');
         assert.equal(dev.reason, 'aws sso login needed');
         assert.equal(dev.spool, 1, 'a spool file the worker never absorbed');

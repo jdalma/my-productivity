@@ -234,9 +234,10 @@ reply_to 해석 순서:
 | 두 송신자가 동시에 같은 수신자에게 send-message | spool 파일명이 `message_id`로 unique → 충돌 불가 |
 | send-message 도중 sender 크래시 | step 1(sent_pending)을 먼저 → 송신자가 자기 발송을 안다. step 3 전이면 수신자는 모름 (re-send 필요) |
 | mailbox-list 도중 수신자 크래시 또는 mailbox write 실패 | mailbox.json write가 끝난 뒤에 spool을 unlink → 중간에 멈추면 spool이 남고 다음 mailbox-list가 다시 흡수 (inbox가 `message_id` 키라 멱등). write와 unlink 사이 크래시면 같은 메시지가 한 번 더 보일 수 있다 (유실 대신 중복) |
-| 한 워커의 병렬 tool call (mailbox-list, mark-delivered, 답을 기다리는 kind의 송신)이 같은 mailbox.json을 동시에 갱신 | 세 경로 모두 `tmux-comm.js`의 `<mailbox>.lock`(O_EXCL 생성, `pid:random` 토큰 기록)을 잡고 read-modify-write. holder pid가 죽었을 때만 회수하고, 살아 있으면 최대 10초 기다린 뒤 lock 경로와 pid를 담아 throw (느린 holder의 lock을 뺏지 않음). 회수·해제 모두 unlink 직전에 다시 읽은 내용이 기대한 토큰일 때만 지운다 |
+| 한 워커의 병렬 tool call (mailbox-list, mark-delivered, 답을 기다리는 kind의 송신)이 같은 mailbox.json을 동시에 갱신 | 세 경로 모두 `<mailbox>.lock`(`pid-lock.js`, `pid:random` 토큰 기록)을 잡고 read-modify-write. holder pid가 죽었을 때만 회수하고, 살아 있으면 최대 10초 기다린 뒤 lock 경로와 pid를 담아 throw (느린 holder의 lock을 뺏지 않음). 회수·해제 모두 unlink 직전에 다시 읽은 내용이 기대한 토큰일 때만 지운다 |
 | 같은 message_id 중복 흡수 | mailbox.inbox는 객체 키이므로 동일 id면 덮어쓰기 (멱등) |
 | schema 변경 | schema_version mismatch는 throw — 운영자가 강제 셔다운 |
+| 같은 팀을 동시에 두 번 `start` | `<base>/<team>.start.lock`(`pid-lock.js`)을 manifest를 쓸 때까지 잡는다. 늦은 쪽은 상태 폴더를 건드리기 전에 거부된다. manifest가 있으면 실행 중 검사가 팀을 찾으므로 잠금은 거기서 푼다 |
 | add-worker 도중 팀 shutdown | 페인 생성 후 manifest append 직전 manifest를 **reload** — 사라졌으면("team shut down mid-operation") 새 페인 kill + abort. 락은 없음(레포의 직렬-인간 모델) |
 
 ## 7.5 mid-session 워커 추가 (`add-worker`)
@@ -255,6 +256,7 @@ reply_to 해석 순서:
 - **권한 플래그(`--launch-arg`).** start의 `launch_args`와 동등하게, add-worker도 `--launch-arg`(반복)로 권한 우회 플래그(예: `--dangerously-skip-permissions`)를 워커 CLI에 forward한다. **이 플래그가 없으면 추가된 워커는 supervised 모드**로 떠서 첫 권한 프롬프트에서 멈춘다 — 사용자가 해당 pane에서 응답해야 진행된다. 자율 워커를 원하면 `--launch-arg`로 우회 플래그를 넘긴다. (start과 달리 `--env`는 의도적으로 제외 — 최소 표면. `--description`은 로스터용, `--extra-prompt`는 Role Context 브리핑용으로 받는다.)
 - **`--worktree <branch>` (한 레포 병렬 작업).** `--cwd`의 git 레포에서 `git worktree add <root>/.worktrees/<name> [-b] <branch>`를 실행하고 그 경로를 워커 cwd로 쓴다. `.worktrees/`는 `.git/info/exclude`에 추가해 메인 체크아웃의 `git status`를 더럽히지 않는다. 페인 split 이후 실패 시 방금 만든 워크트리도 `git worktree remove --force`로 되돌린다. 병합 후 워크트리 제거는 사용자 몫이며 `shutdown`은 pane만 죽인다. 워커가 직접 이 명령을 호출할 수 있도록 AGENTS.md에 레시피가 들어가며(허용된 유일한 비-api 서브커맨드), `--launch-arg` 없이 호출하면 호출한 워커(`MY_TEAM_WORKER`)의 `launch_args`(manifest에 저장)를 상속한다. 팀 내부 worker→worker 발신은 코드상 열려 있다(role 가드는 cross-team에만 적용). 다만 role 팀의 프롬프트는 충돌 협의를 orchestrator 경유로 규정하므로, 워커끼리의 직접 발신은 orchestrator가 명시 위임한 경우에 한정된다.
 - **cwd 정규화.** `--cwd ~/foo` 같은 tilde 경로는 `validateWorker`가 절대경로로 확장한 값이 tmux split-window와 manifest에 저장된다(start과 동일 표현). literal `~`가 새는 일은 없다.
+- **워커 항목은 한 함수가 만든다.** `start`와 `add-worker` 모두 `worker-launch.js`의 `prepareWorker`(AGENTS.md, guard, 실행 명령)와 `manifestEntry`를 쓴다. manifest에는 `extra_prompt`, `env`, `deny`, `long_lived`도 남는다. 실행 중에 더한 워커는 팀 config에 없으므로, control-tower가 팀을 다시 띄울 때 이 값으로 되살린다. `status --json`은 `env`와 `extra_prompt`를 내보내지 않는다.
 - **동적 로스터.** `start`와 `add-worker`가 워커의 `description`(없으면 `extra_prompt` 첫 줄)을 manifest에 저장한다. `api mailbox-list`는 응답마다 manifest 기준 `roster`(name/agent_type/role/description)를 동봉하므로, 부팅 후 합류한 워커도 기존 워커의 다음 self-poll에 로스터로 도달한다. AGENTS.md의 로스터는 부팅 스냅샷임을 본문에 명시한다. 다른 팀의 로스터는 `api roster --input '{"team_name":"<팀>"}'`(pure)로 읽는다 — 지시받은 팀만 조회하며, 팀 탐색(스캔) 금지 규칙은 유지된다.
 
 ## 8. 빠진 기능 / 한계

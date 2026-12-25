@@ -15,7 +15,7 @@ description: my-team 워커의 작업 종결(closeout) 프로토콜 — 보고 �
 - 보고자는 맡은 작업을 `board-land`로 제출하고 판정을 받은 뒤에 A 절차를 시작한다. `changes` 판정을 고치는 일은 새 작업이 아니라 맡은 작업의 일부다(A5의 "새 작업 금지"에 걸리지 않는다).
 - A1의 티켓은 메시지가 아니라 작업의 `ticket` 파일이다. A4의 `reply_to`는 뺀다.
 - 보고서의 산출물 대조에는 작업 id와 그 판정(`board-status`에 `task`를 준 결과)을 적는다. 작업 상태를 메시지 본문에 다시 풀어 쓰지 않는다.
-- 수신자는 B1에서 티켓을 `board-status`로 찾고, B2에서 작업판의 판정부터 읽는다. `review`인 작업은 미완료가 아니라 판정 대기다. 재개 브리프를 쓰지 않고 판정을 기다린다. approve가 아닌 판정이 남은 작업만 미완료로 본다.
+- 수신자는 B1에서 티켓을 `board-status`(`"task"`에 작업 id)로 찾고, B2에서 작업판의 판정부터 읽는다. `review`인 작업은 미완료가 아니라 판정 대기다. 재개 브리프를 쓰지 않고 판정을 기다린다. approve가 아닌 판정이 남은 작업만 미완료로 본다.
 - 재개 브리프의 후임 투입 초안에는 메시지로 완료를 보고하라는 문장 대신, 자기 AGENTS.md Rules의 add-worker Spawn protocol 문장(작업판용)을 쓴다. 후임의 일은 pm이 작업판에 올린다.
 
 ## 0. 공통 — 컨텍스트 추출
@@ -26,7 +26,7 @@ description: my-team 워커의 작업 종결(closeout) 프로토콜 — 보고 �
 <skill-dir>/scripts/closeout-context.sh <worker>   # 수신자: 보고해 온 워커
 ```
 
-읽기 전용이다. 팀·생성자(`spawner`: Role Context의 "Spawned by X" / "Message X ONLY", 없으면 roster의 orchestrator)·수신했던 티켓 목록·`sent_pending`·status·보고서 경로·git 상태를 JSON으로 준다. `ok:false`면 my-team 워커 pane이 아니다 — 그 사실만 알리고 중단한다.
+읽기 전용이다. 팀·생성자(`spawner`: Role Context의 "Spawned by X" / "Message X ONLY", 없으면 roster의 orchestrator)·수신했던 티켓 목록·`sent_pending`·`unread`·status·보고서 경로·git 상태를 JSON으로 준다. 메일 두 값은 조사 대상 워커의 것이다(수신자가 부르면 보고해 온 워커의 것). `ok:false`면 my-team 워커 pane이 아니다 — 그 사실만 알리고 중단한다.
 
 ---
 

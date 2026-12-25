@@ -46,6 +46,7 @@ import { runApiDocPath } from './commands/api/doc-path.js';
 import { runApiGuide } from './commands/api/guide.js';
 import { runApiGoalOrder } from './commands/api/goal-order.js';
 import { runApiReviewCopy } from './commands/api/review-copy.js';
+import { checkInput } from './commands/api/input-fields.js';
 import { loadManifest, rosterOf } from './commands/_manifest.js';
 import { pmsOf } from './board/core/rules.js';
 
@@ -240,7 +241,7 @@ async function main() {
             prev.push(v);
             return prev;
         })
-        .option('--long-lived', "keep this worker's conversation however long it idles (a reviewer); without it a role-worker idle for over an hour wakes in a new conversation")
+        .option('--long-lived', "keep this worker's conversation however long it idles; without it a role-worker idle for over an hour wakes in a new conversation")
         .option('--deny <rules>', 'comma-separated rules a claude worker\'s hook keeps: push, repo-write (not inherited by peers)')
         .option('--state-root <path>', 'override state root')
         .action(async (opts) => {
@@ -296,7 +297,7 @@ async function main() {
         .description(description)
         .requiredOption('--input <json>', 'JSON payload')
         .option('--json', 'JSON output (errors too: {ok:false, code, message})')
-        .action((opts) => boardRun(opts, fn, mutating, name));
+        .action((opts) => boardRun(opts, (input) => fn(checkInput(name, input)), mutating, name));
     board('board-status', '[pure] The team board: every task, each worker\'s load, open findings, recent changes; with "task", that task\'s family. Optional input: task, open', runApiBoardStatus);
     board('board-inbox', '[pure] Your unfinished tasks, your review requests, notes to you and announcements after "since" (pass back "cursor"). Optional input: since', runApiBoardInbox);
     const WRITES = {
@@ -305,15 +306,15 @@ async function main() {
         assign: '(Re)assign (pm): id with assignee → ready; a held task without one → review again; reviewer alone changes the reviewer',
         take: 'Start your task (ready or changes → doing): id',
         note: 'A note: body; id, to (workers told)',
-        land: 'Ask for review of your work: id, commit, check {cmd,result; counts {pass,fail,skip}, failures, excused [{name,why}]}, focus, report, unverified (what you did not check; [] when none); closes, review_report, base, commits, deployed. A document task: no commit, base or commits. An excused name covers the failure of that name, or every failure of that file, when the failure\'s name starts with one (\'a.test.js\' covers \'test/a.test.js: case\')',
+        land: 'Ask for review of your work: id, commit, check {cmd,result; counts {pass,fail,skip}, failures, excused [{name,why}]}, focus, report, unverified (what you did not check; [] when none); closes, review_report, base (default: the task\'s base or its family\'s last approved commit, whichever is nearer to commit), commits, deployed. A document task: no commit, base or commits. An excused name covers the failure of that name, or every failure of that file, when the failure\'s name starts with one (\'a.test.js\' covers \'test/a.test.js: case\')',
         verdict: 'Judge a review request: landing, verdict (approve|changes|hold), verified_commit (none for a document task\'s landing), report, rerun {cmd,result; counts {pass,fail,skip}, failures, excused [{name,why}]}; findings, reopen. An excused name covers the failure of that name, or every failure of that file, when the failure\'s name starts with one (\'a.test.js\' covers \'test/a.test.js: case\')',
         finding: 'Settle, reopen or record the fix of a finding: id, state; landing (an approved one, with state fixed), reason (why; board-status with task shows it)',
         cancel: 'Cancel a task (pm): id; findings (backlog|accepted-limit|rejected) for its unsettled ones',
         announce: 'Tell the whole team (pm): body',
         wait: 'Wait for the user\'s decision (pm or the assignee): id, question, context, options [{label, detail, pros, cons}, two or more], recommendation {option (a label or null), reason}, impact; refs',
-        answer: 'Record the user\'s decision (pm; the user with by "user", from no worker\'s process): id (a waiting task, or a decision D#…), chosen (an option\'s label or 기타; 철회 closes a decision no longer needed), answer; a task goes back to the state it waited from',
+        answer: 'Record the user\'s decision (pm; the user with by "user", from no worker\'s process): id (a decision D#…, a waiting task T5, or its question T5:2, refused when T5 waits on another one by now), chosen (an option\'s label or 기타; 철회 closes a decision no longer needed), answer; a task goes back to the state it waited from',
         ask: 'Ask the user a decision that stops no task (anyone): question, context, options, recommendation, impact; refs, tasks (the tasks it serves). pm records one already made with answered {chosen, answer}',
-        'decision-edit': 'Correct an open decision (pm or the worker who asked): id (a decision D#…, or a waiting task), and what changed of question, context, options, recommendation, impact, refs; tasks (a D#… only)',
+        'decision-edit': 'Correct an open decision (pm or the worker who asked): id (a decision D#…, a waiting task T5, or its question T5:2), and what changed of question, context, options, recommendation, impact, refs; tasks (a D#… only)',
         progress: 'Say where your task is (the assignee, doing or changes): id, item (the ticket\'s numbered item, 0 for work outside them), note, done',
     };
     for (const [name, description] of Object.entries(WRITES)) board(`board-${name}`, `[mutating] ${description}`, runApiBoardWrite(name), true);

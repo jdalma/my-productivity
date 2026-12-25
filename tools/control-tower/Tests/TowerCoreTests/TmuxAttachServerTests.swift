@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 import Testing
 @testable import TowerCore
 import TowerTestSupport
@@ -121,6 +122,9 @@ private final class Pty {
     let master: Int32
     private let reader: FileHandle
     private var ended = false
+    private let output = OSAllocatedUnfairLock(initialState: Data())
+    /// What the client has written to its terminal.
+    var screen: String { String(decoding: output.withLock { $0 }, as: UTF8.self) }
 
     init(_ argv: [String], cols: UInt16, rows: UInt16) throws {
         var m: Int32 = 0, s: Int32 = 0
@@ -139,9 +143,12 @@ private final class Pty {
         process.standardOutput = slave
         process.standardError = slave
         try process.run()
-        // nobody reads the screen here, and a full pty would stop the client
+        // read all along: a full pty would stop the client
         reader = FileHandle(fileDescriptor: m, closeOnDealloc: false)
-        reader.readabilityHandler = { _ = $0.availableData }
+        reader.readabilityHandler = { [output] handle in
+            let data = handle.availableData
+            output.withLock { $0 += data }
+        }
     }
 
     func type(_ text: String) { _ = text.withCString { write(master, $0, strlen($0)) } }
@@ -192,6 +199,28 @@ func aKilledAppLeavesNoSessionOfItsOwn() throws {
         try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
         pty.kill9()
         try eventually("ct-team is gone") { server.sessions() == ["team"] }
+    }
+}
+
+/// The app sends a window picked while the client starts once the client has drawn (`AttachTerminalView.clientDrew`):
+/// on the alternate screen, or with the mouse on where the user's terminal-overrides keep that screen from tmux.
+@Test(.enabled(if: realTmux != nil), arguments: [nil, "xterm*:smcup@:rmcup@"])
+func aWindowPickedIsShownOnceTheClientHasDrawn(overrides: String?) throws {
+    try withServer { server in
+        if let overrides { try server.run(["set-option", "-ga", "terminal-overrides", "," + overrides]) }
+        var other = team
+        (other.window, other.pane) = (try server.run(["new-window", "-d", "-P", "-F", "#{window_id}", "-t", "team", "sh"]), nil)
+        let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        let drawn = overrides == nil ? "\u{1b}[?1049h" : "\u{1b}[?1006h"
+        let end = Date().addingTimeInterval(testPatience)
+        while !pty.screen.contains(drawn), Date() < end {}   // no pause: the window is asked for as soon as it has
+        for c in try #require(followCommands(from: team, to: other, tmux: server.tmux)) {
+            let r = try runCommand(c, timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+            #expect(r.status == 0, "\(r.stderr)")
+        }
+        #expect(try server.run(["display-message", "-p", "-t", "ct-team", "#{window_id}"]) == other.window)
+        #expect(overrides == nil || !pty.screen.contains("\u{1b}[?1049h"))
     }
 }
 
@@ -452,7 +481,7 @@ func aTeamsLinePickedAgainUndoesAZoomMadeSince() throws {
     }
 }
 
-/// A second click, on the team's line again or after a worker's, comes before the client the first one starts is attached.
+/// They name no session of the app's: F1 to F12 can come before its client is attached.
 @Test(.enabled(if: realTmux != nil))
 func showingTheWholeTeamNeedsNoAttachedClient() throws {
     try withServer { server in

@@ -93,7 +93,13 @@ private struct AttachRepresentable: NSViewRepresentable {
 final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
     private let link: AttachLink
     private let tmux: [String]
+    /// The screen picked last.
     private var target: AttachTarget?
+    /// The screen tmux was last asked for: by the client's own command line, then by `follow`.
+    private var shown: AttachTarget?
+    /// tmux is at work on `shown`, and what is picked meanwhile waits: the client that starts would show its screen over
+    /// a newer one, and its session is not there yet.
+    private var asking = false
     private var running = false
 
     init(link: AttachLink, tmux: [String] = towerTmux) {
@@ -123,6 +129,9 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         link.gone = nil
         view.processDelegate = self
         takeFKeys(view)
+        shown = target
+        asking = true
+        view.clientDrew = { [weak self] in self?.answered() }
         running = true
         view.startProcess(executable: argv[0], args: Array(argv.dropFirst()), environment: Self.environment())
     }
@@ -132,22 +141,43 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         view.zoomPane = target?.zoom == nil ? nil : { [weak self] n in self?.zoomPane(number: n) }
     }
 
-    /// Changes what the attached client shows. When tmux refuses, the terminal still shows what it did, which the user
-    /// would take for what they picked: it gives way to the reason and "다시 붙기".
-    private func show(_ commands: [[String]], then done: @escaping () -> Void = {}) {
+    /// Shows the screen picked last, once tmux is done with the one before.
+    private func follow() {
+        guard running, !asking, let old = shown, let new = target, old != new,
+              let commands = followCommands(from: old, to: new, tmux: tmux) else { return }
+        shown = new
+        ask(commands, for: new)
+    }
+
+    private func ask(_ commands: [[String]], for screen: AttachTarget) {
         guard !commands.isEmpty else { return }
+        asking = true
         Task {
-            do {
-                try await FocusRunner.run(commands, dryRun: attachDryRun())
-                done()
-            } catch {
-                notShown((error as? CommandError)?.output ?? error.localizedDescription)
-            }
+            if let refusal = await refusal(of: commands) { notShown(screen, refusal) }
+            answered()
         }
     }
 
-    private func notShown(_ reason: String) {
-        if running { link.gone = "고른 화면을 보이지 못했습니다(\(reason))." }
+    private func answered() {
+        asking = false
+        follow()
+    }
+
+    /// Why tmux did not do as asked; nil when it did.
+    private func refusal(of commands: [[String]]) async -> String? {
+        do {
+            try await FocusRunner.run(commands, dryRun: attachDryRun())
+            return nil
+        } catch {
+            return (error as? CommandError)?.output ?? error.localizedDescription
+        }
+    }
+
+    /// The terminal still shows what it did, which the user would take for `screen`: it gives way to the reason and
+    /// "다시 붙기". Not when they picked another since, which is shown next.
+    private func notShown(_ screen: AttachTarget, _ reason: String) {
+        guard running, let target, followCommands(from: screen, to: target, tmux: tmux) == [] else { return }
+        link.gone = "고른 화면을 보이지 못했습니다(\(reason))."
     }
 
     /// The `repick` of the last update: a new one sends the target's zoom again (`zoomCommands`), which F1 to F12 in
@@ -174,17 +204,18 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
 
     func reapply(_ n: Int) {
         defer { repick = n }
-        guard let last = repick, last != n, running, let target else { return }
-        show(zoomCommands(target, tmux: tmux))
+        // while tmux is at work on the screen, its zoom is part of that
+        guard let last = repick, last != n, running, !asking, let target else { return }
+        ask(zoomCommands(target, tmux: tmux), for: target)
     }
 
     func update(in view: AttachTerminalView, _ new: AttachTarget) {
         guard let old = target, old != new else { return }
         // another group gets a view of its own (`TerminalArea` keys it by group): one view never runs two clients
-        guard let commands = followCommands(from: old, to: new, tmux: tmux) else { return }
+        guard old.groupName == new.groupName else { return }
         target = new
         takeFKeys(view)
-        show(commands)
+        follow()
         if new.othersAttached != old.othersAttached, running {
             let group = new.groupName, ignore = new.othersAttached, tmux = tmux
             Task.detached {
@@ -201,10 +232,11 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         let window = t.window, tmux = tmux
         Task {
             guard let panes = await Task.detached(operation: { readNumberedPanes(window: window, tmux: tmux) }).value else {
-                return notShown("tmux가 팀의 pane을 알려 주지 않았습니다")
+                return notShown(t, "tmux가 팀의 pane을 알려 주지 않았습니다")
             }
             guard n < panes.count else { return }
-            show([zoomPaneCommand(panes[n], tmux: tmux)]) { self.link.picked?(panes[n]) }
+            if let refusal = await refusal(of: [zoomPaneCommand(panes[n], tmux: tmux)]) { return notShown(t, refusal) }
+            link.picked?(panes[n])
         }
     }
 
@@ -221,6 +253,8 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
     func processTerminated(source: TerminalView, exitCode: Int32?) {
         guard running else { return }
         running = false
+        // it could not attach to the screen it was started for, and the user has picked another since
+        if exitCode != 0, let target, target != shown, let view = source as? AttachTerminalView { return start(in: view, target) }
         switch exitCode {
         case 0: link.gone = "tmux 클라이언트가 떨어졌습니다."
         case let code?: link.gone = "터미널이 붙지 못했습니다(tmux 종료 코드 \(code)). tmux 서버나 세션, pane이 없을 수 있습니다."
@@ -254,6 +288,10 @@ func lineEndKey(mods: NSEvent.ModifierFlags, code: UInt16) -> UInt8? {
 final class AttachTerminalView: LocalProcessTerminalView {
     weak var link: AttachLink?
     var zoomPane: ((Int) -> Void)?
+    /// Called once, when the tmux client that was started has attached and drawn. What tmux says as it fails to attach
+    /// is plain text; its drawing is on the alternate screen, or has the mouse on where the user's terminal-overrides
+    /// keep that screen from it.
+    var clientDrew: (() -> Void)?
     /// The keyboard was asked for before the view was in a window: it takes it on arriving there.
     var takesKeyboardInWindow = false
     /// What had the keys when `takesKeyboardInWindow` was asked.
@@ -292,6 +330,10 @@ final class AttachTerminalView: LocalProcessTerminalView {
     }
 
     private func outputArrived() {
+        if let clientDrew, let screen = terminalInputStateSnapshot(), screen.isAlternateBuffer || screen.mouseMode != .off {
+            self.clientDrew = nil
+            clientDrew()
+        }
         guard !redeliveryQueued else { return }
         redeliveryQueued = true
         DispatchQueue.main.async { [weak self] in

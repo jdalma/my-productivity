@@ -147,9 +147,11 @@ func theTerminalDrawsInD2CodingAtTheSizeItIsGiven() {
     }
 }
 
-/// Stands in for tmux: the client stays until its terminal goes, `list-panes` prints `panes`, and any other command is
-/// written to `log`. With `refuse` there, or no `panes`, the command ends as tmux's do for a pane that is gone. The
-/// client is still starting: the app's own session is not there to list.
+/// Stands in for tmux: the client draws and stays until its terminal goes, `list-panes` prints `panes`, and any other
+/// command is written to `log`, as `attached` is once the client is. The app's own session is there from then on, and
+/// is never there to list. With `refuse` there, or no `panes`, a command ends as tmux's do for a pane that is gone; one
+/// for window @9 or pane %9 always does. While `starting` is there the client does not attach, and while `answering` is,
+/// pane %9 gets no answer.
 private struct FakeTmux {
     let dir = FileManager.default.temporaryDirectory.appending(path: "tower-tmux-\(UUID().uuidString)").path
     var command: [String] { ["/bin/sh", dir + "/tmux"] }
@@ -161,14 +163,22 @@ private struct FakeTmux {
             cd "$(dirname "$0")"
             gone() { echo "can't find pane: %9" >&2; exit 1; }
             case "$1" in
-              -u) exec cat ;;
+              -u) while [ -e starting ]; do sleep 0.02; done
+                  case "$*" in *@9*) gone ;; esac
+                  : > attached; echo attached >> log; printf '\\033[?1049h'; exec cat ;;
               list-panes) case "$3" in ct-*) gone ;; esac; cat panes 2>/dev/null || gone ;;
-              *) echo "$*" >> log; [ ! -e refuse ] || gone ;;
+              *) echo "$*" >> log; [ ! -e refuse ] || gone
+                  case "$*" in
+                    *@9*) gone ;;
+                    *%9*) while [ -e answering ]; do sleep 0.02; done; gone ;;
+                    *ct-*) [ -e attached ] || gone ;;
+                  esac ;;
             esac
             """.write(toFile: dir + "/tmux", atomically: true, encoding: .utf8)
     }
 
-    func refuse() throws { try "".write(toFile: dir + "/refuse", atomically: true, encoding: .utf8) }
+    func set(_ name: String) throws { try "".write(toFile: dir + "/" + name, atomically: true, encoding: .utf8) }
+    func clear(_ name: String) throws { try FileManager.default.removeItem(atPath: dir + "/" + name) }
 
     func panes(_ ids: String...) throws {
         let layout = "x,80x24,0,0[" + ids.enumerated().map { "80x5,0,\($0.offset * 6),\($0.element.dropFirst())" }.joined(separator: ",") + "]"
@@ -215,7 +225,7 @@ private let singleSession = AttachTarget(session: "team", window: "@0", pane: ni
 @MainActor @Test func aPaneThatCannotBeShownIsSaid() async throws {
     let tmux = try FakeTmux()
     defer { try? FileManager.default.removeItem(atPath: tmux.dir) }
-    try tmux.refuse()
+    try tmux.set("refuse")
     func fails(_ what: String, from target: AttachTarget = wholeTeam, _ act: (Attached) -> Void) async throws {
         let a = Attached(target, tmux: tmux)
         defer { a.session.stop(a.view) }
@@ -224,9 +234,82 @@ private let singleSession = AttachTarget(session: "team", window: "@0", pane: ni
         try await wait(what) { a.link.gone?.contains("can't find pane: %9") == true }
     }
     try await fails("another worker picked") { $0.session.update(in: $0.view, workerPane) }
-    try await fails("the shown worker picked again", from: workerPane) { $0.session.reapply(0); $0.session.reapply(1) }
+    let again = Attached(workerPane, tmux: tmux)
+    defer { again.session.stop(again.view) }
+    var clicks = 0
+    try await wait("the shown worker picked again, until it is attached and asked for") {
+        again.session.reapply(clicks)
+        clicks += 1
+        return again.link.gone?.contains("can't find pane: %9") == true
+    }
     try tmux.panes("%0", "%1")
     try await fails("F2") { _ = $0.f(2) }
+}
+
+private func window(_ id: String, zoom: Bool?) -> AttachTarget {
+    AttachTarget(session: "team", window: id, pane: nil, othersAttached: false, zoom: zoom)
+}
+
+@MainActor @Test func theLateFailureOfAnEarlierPickIsNotSaidOverALaterOne() async throws {
+    let tmux = try FakeTmux()
+    defer { try? FileManager.default.removeItem(atPath: tmux.dir) }
+    try tmux.set("answering")
+    let a = Attached(wholeTeam, tmux: tmux)
+    defer { a.session.stop(a.view) }
+    var gone = workerPane
+    gone.pane = "%9"
+    a.session.update(in: a.view, gone)
+    try await wait("tmux is asked for the pane that is gone") { tmux.log.contains("%9") }
+    a.session.update(in: a.view, workerPane)
+    try tmux.clear("answering")
+    try await wait("the later pick is shown") { tmux.log.contains("%1") }
+    a.session.update(in: a.view, wholeTeam)
+    try await wait("and the next") { tmux.log.contains("@0") }
+    #expect(a.link.gone == nil)
+}
+
+/// The windows of one tmux session: each a single session's (`zoom` nil), or a team's.
+@MainActor @Test(arguments: [nil, false] as [Bool?])
+func theLastWindowPickedWhileTheClientStartsIsShownOnceItIsAttached(zoom: Bool?) async throws {
+    let tmux = try FakeTmux()
+    defer { try? FileManager.default.removeItem(atPath: tmux.dir) }
+    try tmux.set("starting")
+    let a = Attached(window("@0", zoom: zoom), tmux: tmux)
+    defer { a.session.stop(a.view) }
+    a.session.update(in: a.view, window("@1", zoom: zoom))
+    a.session.update(in: a.view, window("@2", zoom: zoom))
+    try await Task.sleep(for: .milliseconds(100))   // time for a command sent too early
+    #expect(tmux.log == "", "the client's own command line would show its window over the one picked")
+    try tmux.clear("starting")
+    try await wait("the last window") { tmux.log.contains(zoom == nil ? "select-window -t ct-team:@2\n" : "resize-pane -Z -t @2\n") }
+    #expect(tmux.log.hasPrefix("attached\nselect-window -t ct-team:@2\n"))
+    #expect(a.link.gone == nil)
+}
+
+@MainActor @Test func aWindowThatIsGoneIsSaidWhenPickedWhileTheClientStarts() async throws {
+    let tmux = try FakeTmux()
+    defer { try? FileManager.default.removeItem(atPath: tmux.dir) }
+    try tmux.set("starting")
+    let a = Attached(window("@0", zoom: nil), tmux: tmux)
+    defer { a.session.stop(a.view) }
+    a.session.update(in: a.view, window("@9", zoom: nil))
+    try tmux.clear("starting")
+    try await wait("the window is gone") { a.link.gone?.hasPrefix("고른 화면을 보이지 못했습니다") == true }
+    #expect(tmux.log.hasPrefix("attached\n"))
+}
+
+/// The client attaches to the screen it was started for: with that one gone, the one picked since gets a client.
+@MainActor @Test func aClientWhoseScreenIsGoneIsSaidUnlessAnotherWasPickedSince() async throws {
+    let tmux = try FakeTmux()
+    defer { try? FileManager.default.removeItem(atPath: tmux.dir) }
+    try tmux.set("starting")
+    let stayed = Attached(window("@9", zoom: nil), tmux: tmux), moved = Attached(window("@9", zoom: nil), tmux: tmux)
+    defer { for a in [stayed, moved] { a.session.stop(a.view) } }
+    moved.session.update(in: moved.view, window("@1", zoom: nil))
+    try tmux.clear("starting")
+    try await wait("the screen still picked") { stayed.link.gone?.hasPrefix("터미널이 붙지 못했습니다") == true }
+    try await wait("a client for the screen picked since") { tmux.log.contains("attached") }
+    #expect(moved.link.gone == nil)
 }
 
 @MainActor @Test func anFKeyThatReadsNoPanesIsSaidAndOnePastTheLastPaneDoesNothing() async throws {

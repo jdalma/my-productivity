@@ -83,7 +83,7 @@ public func zoomCommands(_ t: AttachTarget, tmux: [String] = towerTmux) -> [[Str
 }
 
 /// Shows every pane of `window` again: undoes a zoom, and does nothing to a window that is not zoomed. On its own it
-/// takes the window's id alone: the client that makes the app's session may still be starting.
+/// takes the window's id alone, which needs no session of the app's.
 public func unzoomCommand(_ window: String, tmux: [String] = towerTmux) -> [String] {
     tmux + ["if-shell", "-F", "-t", window, "#{window_zoomed_flag}", "resize-pane -Z -t \(window)"]
 }

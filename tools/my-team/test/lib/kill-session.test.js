@@ -6,8 +6,11 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync } from 'fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 
+import { runShutdown } from '../../src/commands/shutdown.js';
 import { killTeamSession, killWorkerPanes } from '../../src/lib/tmux-session.js';
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
 
@@ -74,4 +77,53 @@ test('killTeamSession leaves the session it runs in even when a grouped session 
     });
     await killTeamSession(`${name}:0`, [pane], '%998', { sessionMode: 'detached-session' });
     assert.equal(alive(name), true, 'the session the shutdown runs in is left alive');
+});
+
+test('shutdown run in the team\'s own session fails and names the command to run elsewhere; run elsewhere it closes the team', async (t) => {
+    const name = `my-team-kill-own-${process.pid}`;
+    tmuxExec(['new-session', '-d', '-s', name, 'sleep 60'], { stdio: 'pipe' });
+    const pane = tmuxExec(['display-message', '-p', '-t', name, '#{pane_id}'], { stdio: 'pipe' }).trim();
+    tmuxExec(['set-option', '-p', '-t', pane, '@worker_name', 'pm'], { stdio: 'pipe' });
+    const root = mkdtempSync(join(tmpdir(), 'my-team-kill-own-'));
+    writeFileSync(join(root, 'manifest.json'), JSON.stringify({
+        team_name: 'own', state_root: root, session_name: `${name}:0`, session_mode: 'detached-session', leader_pane: '%999',
+        workers: [{ name: 'pm', pane_id: pane }],
+    }));
+    const saved = Object.fromEntries(['TMUX', 'TMUX_PANE', 'MY_TEAM_STATE_ROOT'].map((k) => [k, process.env[k]]));
+    t.after(() => {
+        for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        try { tmuxExec(['kill-session', '-t', name], { stdio: 'pipe' }); } catch { /* gone */ }
+        rmSync(root, { recursive: true, force: true });
+    });
+    process.env.TMUX = 'set';
+    process.env.TMUX_PANE = pane;
+    await assert.rejects(() => runShutdown({ team: 'own', stateRoot: root }), new RegExp(`was not shut down.*another terminal.*my-team shutdown --team own.*tmux kill-session -t ${name}`, 's'));
+    assert.equal(alive(name), true);
+    delete process.env.TMUX;
+    delete process.env.TMUX_PANE;
+    await runShutdown({ team: 'own', stateRoot: root });
+    assert.equal(alive(name), false);
+});
+
+test('shutdown closes the workers of a team another session shows (control-tower\'s ct-<session>), not just the team\'s session', async (t) => {
+    const name = `my-team-kill-shown-${process.pid}`;
+    tmuxExec(['new-session', '-d', '-s', name, 'sleep 60'], { stdio: 'pipe' });
+    tmuxExec(['new-session', '-d', '-t', name, '-s', `ct-${name}`], { stdio: 'pipe' });
+    tmuxExec(['new-session', '-d', '-s', `${name}-other`, 'sleep 60'], { stdio: 'pipe' });
+    const pane = tmuxExec(['display-message', '-p', '-t', name, '#{pane_id}'], { stdio: 'pipe' }).trim();
+    const root = mkdtempSync(join(tmpdir(), 'my-team-kill-shown-'));
+    writeFileSync(join(root, 'manifest.json'), JSON.stringify({
+        team_name: 'shown', state_root: root, session_name: `${name}:0`, session_mode: 'detached-session', leader_pane: '%999',
+        workers: [{ name: 'pm', pane_id: pane }],
+    }));
+    const saved = Object.fromEntries(['TMUX', 'TMUX_PANE', 'MY_TEAM_STATE_ROOT'].map((k) => [k, process.env[k]]));
+    delete process.env.TMUX;
+    delete process.env.TMUX_PANE;
+    t.after(() => {
+        for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+        for (const s of [name, `ct-${name}`, `${name}-other`]) { try { tmuxExec(['kill-session', '-t', `=${s}`], { stdio: 'pipe' }); } catch { /* gone */ } }
+        rmSync(root, { recursive: true, force: true });
+    });
+    await runShutdown({ team: 'shown', stateRoot: root });
+    assert.deepEqual([name, `ct-${name}`, `${name}-other`].map((s) => alive(`=${s}`)), [false, false, true], 'and a session of another name stays');
 });

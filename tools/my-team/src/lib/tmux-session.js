@@ -790,7 +790,16 @@ export async function killTeamSession(sessionName, workerPaneIds, leaderPaneId, 
             if (current.stdout.trim().split('|').includes(sessionTarget)) return;
         } catch { /* best effort */ }
     }
-    try { await tmuxExecAsync(['kill-session', '-t', sessionTarget]); } catch { /* gone */ }
+    // `=`: a bare name also matches a longer one that starts with it. A grouped session shares the windows, and would
+    // keep the workers in them running.
+    const targets = new Set([`=${sessionTarget}`]);
+    try {
+        const { stdout } = await tmuxExecAsync(['list-sessions', '-F', '#{session_group}|#{session_name}']);
+        for (const line of stdout.split('\n')) if (line.startsWith(`${sessionTarget}|`)) targets.add(`=${line.slice(sessionTarget.length + 1)}`);
+    } catch { /* no server */ }
+    for (const target of targets) {
+        try { await tmuxExecAsync(['kill-session', '-t', target]); } catch { /* gone */ }
+    }
 }
 
 export { existsSync };

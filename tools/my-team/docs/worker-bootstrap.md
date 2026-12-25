@@ -92,7 +92,7 @@ add-worker Spawn protocol이 메시지 대신 작업판을 가리키는 문장�
   중첩 팀(`my-team start` 등)을 띄우지 않는다.
 - 자기 CLI의 sub-agent와 workflow는 써도 된다. 같은 세션 안에서 돌고 팀원이 아니다.
 - **Parallel work on one repo**: 독립적으로 나뉘는 일은 `add-worker --worktree <branch>`로 별도 worktree의 peer에게 맡긴다.
-  `--allow-shared-cwd`는 사용자가 정할 일이다. 스폰 규약(`--extra-prompt`에 반드시 넣을 문구, orchestrator에게 1통 보고, ticket 구성)이 따른다.
+  `--allow-shared-cwd`는 사용자가 정할 일이다. 스폰 규약(add-worker가 브리프 끝에 붙이는 문구는 `--extra-prompt`에서 뺀다, orchestrator에게 1통 보고, ticket 구성)이 따른다.
   작업판 팀에서는 일을 메시지 대신 pm이 작업판 task로 올려 그 peer에게 배정한다.
 - **Retiring a peer you spawned**: 일이 끝나고 머지된 peer는 `remove-worker`로 내보낸다. 작업 중인 peer나 자기 자신은 제거하지 않는다.
 - **Succession**: 사용자가 교대를 지시하면 `my-team` 스킬의 Worker succession 절차를 따른다. 후임은 전임의 cwd에서 뜨므로 `add-worker`에 `--allow-shared-cwd`를 준다.

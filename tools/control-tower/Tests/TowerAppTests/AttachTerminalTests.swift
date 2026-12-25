@@ -71,9 +71,19 @@ func theTerminalDrawsInD2CodingAtTheSizeItIsGiven() {
     #expect(lineEndKey(mods: .command, code: 126) == nil, "⌘↑")
 }
 
+private let nowhere = NSRange(location: NSNotFound, length: 0)
+
+extension AttachTerminalView {
+    /// 안녕 typed, its 녕 still being composed. Input methods mark with an attributed string.
+    fileprivate func composeHello() {
+        insertText("안", replacementRange: nowhere)
+        setMarkedText(NSAttributedString(string: "녕"), selectedRange: NSRange(location: 1, length: 0), replacementRange: nowhere)
+    }
+}
+
 /// A terminal in a window, whose program writes every byte it reads to a file: no line editing of the tty's own.
 @MainActor private final class RawProgram {
-    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: false)
     let terminal = AttachTerminalView(frame: NSRect(x: 100, y: 0, width: 300, height: 300))
     private let dir = FileManager.default.temporaryDirectory.appending(path: "tower-keys-\(UUID().uuidString)").path
 
@@ -132,20 +142,42 @@ func theTerminalDrawsInD2CodingAtTheSizeItIsGiven() {
     pasteboard.put("붙임")
     program.terminal.selectionPasteboard = pasteboard
     #expect(program.window.makeFirstResponder(program.terminal))
-    let none = NSRange(location: NSNotFound, length: 0)
     var expected = ""
     let keys: [(code: UInt16, mods: NSEvent.ModifierFlags, key: String?, reads: String)] =
         [(53, [], nil, "\u{1b}"), (123, .command, nil, "\u{01}"), (124, .command, nil, "\u{05}"), (9, .command, "v", "붙임")]
     for k in keys {
-        program.terminal.insertText("안", replacementRange: none)
-        // input methods mark with an attributed string
-        program.terminal.setMarkedText(NSAttributedString(string: "녕"), selectedRange: NSRange(location: 1, length: 0), replacementRange: none)
+        program.terminal.composeHello()
         #expect(program.press(k.code, k.mods, key: k.key))
         #expect(!program.terminal.hasMarkedText())
         expected += "안녕" + k.reads
         try await wait("the syllable, then the key \(k.code)") { program.read.count >= expected.count }
         #expect(program.read == expected)
     }
+}
+
+/// The input method would commit it at the user's next key, when another pane has the keys.
+@MainActor @Test func theSyllableBeingComposedIsSentBeforeAnFKeyPicksAnotherPane() async throws {
+    let program = try await RawProgram()
+    defer { program.end() }
+    var composing: [Bool] = []
+    program.terminal.zoomPane = { _ in composing.append(program.terminal.hasMarkedText()) }
+    program.terminal.composeHello()
+    #expect(program.terminal.takesKey(in: program.window, pane: 1, mods: [], code: 0, key: nil))
+    #expect(composing == [false])
+    try await wait("the syllable is read") { program.read == "안녕" }
+}
+
+/// A press picks another pane in the terminal, or another screen beside it.
+@MainActor @Test(arguments: [(NSEvent.EventType.leftMouseDown, 200), (.rightMouseDown, 200), (.otherMouseDown, 200), (.leftMouseDown, 50)])
+func theSyllableBeingComposedIsSentBeforeAPressInTheWindow(_ press: NSEvent.EventType, x: CGFloat) async throws {
+    let program = try await RawProgram()
+    defer { program.end() }
+    program.terminal.composeHello()
+    let event = try #require(NSEvent.mouseEvent(with: press, location: NSPoint(x: x, y: 100), modifierFlags: [], timestamp: 0,
+                                                windowNumber: program.window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    NSApplication.shared.sendEvent(event)
+    #expect(!program.terminal.hasMarkedText())
+    try await wait("the syllable is read") { program.read == "안녕" }
 }
 
 /// SwiftTerm forks: its program holds each descriptor of the app's that is not closed for it. A command's pipe held so
@@ -166,13 +198,14 @@ func theTerminalDrawsInD2CodingAtTheSizeItIsGiven() {
 
 /// Stands in for tmux: the client draws and stays until its terminal goes, `list-panes` prints `panes`, and any other
 /// command is written to `log`, as `attached` is once the client is. The app's own session is there from then on, and
-/// is never there to list. With `refuse` there, or no `panes`, a command ends as tmux's do for a pane that is gone; one
-/// for window @9 or pane %9 always does. While `starting` is there the client does not attach, and while `answering` is,
-/// pane %9 gets no answer.
+/// is never there to list. What the client reads is in `typed`. With `refuse` there, or no `panes`, a command ends as
+/// tmux's do for a pane that is gone; one for window @9 or pane %9 always does. While `starting` is there the client
+/// does not attach, and while `answering` is, pane %9 gets no answer.
 private struct FakeTmux {
     let dir = FileManager.default.temporaryDirectory.appending(path: "tower-tmux-\(UUID().uuidString)").path
     var command: [String] { ["/bin/sh", dir + "/tmux"] }
     var log: String { (try? String(contentsOfFile: dir + "/log", encoding: .utf8)) ?? "" }
+    var typed: String { (try? String(contentsOfFile: dir + "/typed", encoding: .utf8)) ?? "" }
 
     init() throws {
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -182,7 +215,7 @@ private struct FakeTmux {
             case "$1" in
               -u) while [ -e starting ]; do sleep 0.02; done
                   case "$*" in *@9*) gone ;; esac
-                  : > attached; echo attached >> log; printf '\\033[?1049h'; exec cat ;;
+                  : > attached; echo attached >> log; stty raw -echo; printf '\\033[?1049h'; exec cat > typed ;;
               list-panes) case "$3" in ct-*) gone ;; esac; cat panes 2>/dev/null || gone ;;
               *) echo "$*" >> log; [ ! -e refuse ] || gone
                   case "$*" in
@@ -261,6 +294,26 @@ private let singleSession = AttachTarget(session: "team", window: "@0", pane: ni
     }
     try tmux.panes("%0", "%1")
     try await fails("F2") { _ = $0.f(2) }
+}
+
+/// A menu, a notification or the board itself changes the screen with no key or press the terminal sees.
+@MainActor @Test(arguments: [workerPane, nil])
+func theSyllableBeingComposedGoesToTheScreenItWasTypedIn(next: AttachTarget?) async throws {
+    let tmux = try FakeTmux()
+    defer { try? FileManager.default.removeItem(atPath: tmux.dir) }
+    let a = Attached(wholeTeam, tmux: tmux)
+    defer { a.session.stop(a.view) }
+    try await wait("attached") { tmux.log.contains("attached") && a.view.terminalInputStateSnapshot()?.isAlternateBuffer == true }
+    a.view.composeHello()
+    var joined = wholeTeam
+    joined.othersAttached = true
+    a.session.update(in: a.view, joined)
+    #expect(a.view.hasMarkedText(), "the screen stays when another client comes to it")
+    // nil: another team's screen, or one with no terminal
+    if let next { a.session.update(in: a.view, next) } else { a.session.stop(a.view) }
+    #expect(!a.view.hasMarkedText())
+    try await wait("the syllable is read") { tmux.typed == "안녕" }
+    if next == nil { try await wait("the client ends") { !a.view.process.running } }
 }
 
 private func window(_ id: String, zoom: Bool?) -> AttachTarget {
@@ -355,8 +408,11 @@ func theLastWindowPickedWhileTheClientStartsIsShownOnceItIsAttached(zoom: Bool?)
     #expect(program.window.makeFirstResponder(terminal))
     let size = terminal.withTerminal { [$0.cols, $0.rows] }
 
+    terminal.composeHello()
     terminal.covered = true
     try await wait("hidden") { terminal.isHidden }
+    try #require(!terminal.hasMarkedText())
+    try await wait("the syllable being composed is read") { program.read == "안녕" }
     #expect(program.window.firstResponder === program.window, "what is typed next goes nowhere, the next field included")
     #expect(terminal.process.running && terminal.withTerminal { [$0.cols, $0.rows] } == size)
     terminal.setFrameSize(NSSize(width: 200, height: 200))

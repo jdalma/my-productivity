@@ -129,7 +129,7 @@ struct TeamLaunches {
         /// The board saw it run before its start returned: no 띄우는 중 line, kept for `ran` to open its screen
         /// (a new session's is open by then).
         var seen = false
-        /// What a 새 세션… asked for; nil for a team started from a config.
+        /// What a 새 세션… asked for, or the folder of a 지난 세션; nil for a team started from a config.
         var session: NewSession?
     }
     private var started: [String: Launch] = [:]
@@ -148,7 +148,7 @@ struct TeamLaunches {
 
     func holds(_ team: String) -> Bool { started[team] != nil }
 
-    /// The new sessions the board sees run for the first time, asked before `settle` counts them as seen. Their screens
+    /// The single sessions the board sees run for the first time, asked before `settle` counts them as seen. Their screens
     /// open now, before `my-team solo` returns: claude may ask there whether to trust the folder.
     func sessionsToShow(running: Set<String>, picks: Int) -> [String] {
         started.filter { team, l in l.session != nil && !l.seen && l.picks == picks && running.contains(team) }.keys.sorted()

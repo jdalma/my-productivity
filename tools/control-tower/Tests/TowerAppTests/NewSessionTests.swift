@@ -10,7 +10,7 @@ private let t0 = Date(timeIntervalSince1970: 1_000)
 private let asked = NewSession(folder: "/w/shop", purpose: "느린 검색을 고친다")
 
 @Test func aSessionsTeamIsNamedAfterItsFolderAsMyTeamNamesIt() {
-    func name(_ folder: String, taken: Set<String> = []) -> String { soloTeamName(folder: folder) { taken.contains($0) } }
+    func name(_ folder: String, taken: Set<String> = []) -> String { soloTeamName(folder: folder, stateBase: "/none") { taken.contains($0) } }
     #expect(name("/w/My Repo.v2") == "solo-my-repo-v2")
     #expect(name("/w/__api__") == "solo-api")
     #expect(name("/w/작업") == "solo", "my-team asks for a name here: the folder's has no letter or digit it takes")
@@ -18,13 +18,75 @@ private let asked = NewSession(folder: "/w/shop", purpose: "느린 검색을 고
 }
 
 @Test func aSecondSessionInAFolderGetsTheNextFreeNumber() {
-    func name(_ folder: String, taken: Set<String>) -> String { soloTeamName(folder: folder) { taken.contains($0) } }
+    func name(_ folder: String, taken: Set<String>) -> String { soloTeamName(folder: folder, stateBase: "/none") { taken.contains($0) } }
     #expect(name("/w/search", taken: ["solo-search"]) == "solo-search-2")
     #expect(name("/w/search", taken: ["solo-search", "solo-search-2"]) == "solo-search-3")
     #expect(name("/w/작업", taken: ["solo"]) == "solo-2")
     let long = "solo-" + String(repeating: "a", count: 45)
     let second = name("/w/" + String(repeating: "a", count: 60), taken: [long])
     #expect(second == String(long.prefix(48)) + "-2", "my-team refuses a name over 50 characters")
+}
+
+@Test func aSessionInAFolderWithAStoppedOneGetsTheNextNumber() throws {
+    let base = try stateBase(["solo-shop": [:], "solo-shop-2": [:]])
+    defer { try? FileManager.default.removeItem(atPath: base) }
+    #expect(soloTeamName(folder: "/w/shop", stateBase: base) { _ in false } == "solo-shop-3", "my-team would move the stopped one's state aside")
+    #expect(soloTeamName(folder: "/w/lab", stateBase: base) { _ in false } == "solo-lab")
+}
+
+private func stateBase(_ manifestsByFolder: [String: [String: Any]]) throws -> String {
+    let base = NSTemporaryDirectory() + "state-\(UUID().uuidString)"
+    for (name, manifest) in manifestsByFolder {
+        try FileManager.default.createDirectory(atPath: "\(base)/\(name)", withIntermediateDirectories: true)
+        try JSONSerialization.data(withJSONObject: manifest).write(to: URL(fileURLWithPath: "\(base)/\(name)/manifest.json"))
+    }
+    return base
+}
+
+private func manifest(_ team: String, solo: Bool = true, folder: String = "/tmp", started: String, purpose: String? = nil, args: [String] = []) -> [String: Any] {
+    let worker: [String: Any] = ["cwd": folder, "launch_args": args, "agent_type": "claude", "role": NSNull()]
+    var m: [String: Any] = ["team_name": team, "solo": solo, "started_at": started,
+                            "workers": [worker.merging(["name": "reviewer", "cwd": "/w/other"]) { $1 }, worker.merging(["name": "dev"]) { $1 }]]
+    m["purpose"] = purpose
+    return m
+}
+
+@Test func theStoppedSessionsAreTheSoloTeamsThatDoNotRunNewestFirst() throws {
+    let base = try stateBase([
+        "solo-old": manifest("solo-old", started: "2026-12-01T09:00:00.000Z"),
+        "solo-new": manifest("solo-new", folder: "/w/gone-\(UUID().uuidString)", started: "2026-12-27T09:00:00.000Z"),
+        "solo-mid": manifest("solo-mid", started: "2026-12-20T09:00:00.000Z", purpose: "느린 검색\n고치기", args: ["--model", "opus"]),
+        "solo-up": manifest("solo-up", started: "2026-12-28T09:00:00.000Z"),
+        "shop": manifest("shop", solo: false, started: "2026-12-28T09:00:00.000Z"),
+        "solo-old.1790000000000.bak": manifest("solo-old", started: "2026-12-28T09:00:00.000Z"),
+        "solo-broken": ["team_name": "solo-broken", "solo": true],
+    ])
+    defer { try? FileManager.default.removeItem(atPath: base) }
+    let stopped = stoppedSessions(running: ["solo-up"], stateBase: base)
+    #expect(stopped.map(\.team) == ["solo-new", "solo-mid", "solo-old"])
+    #expect(stopped.map(\.folderGone) == [true, false, false])
+    #expect(stopped[1] == StoppedSession(team: "solo-mid", folder: "/tmp", purpose: "느린 검색\n고치기", launchArgs: ["--model", "opus"],
+                                         startedAt: "2026-12-20T09:00:00.000Z", folderGone: false))
+    #expect(stoppedSessions(running: [], stateBase: base + "/none").isEmpty)
+}
+
+@Test func aStoppedSessionGoesOnWithItsNamePurposeAndFirstArguments() {
+    let s = StoppedSession(team: "solo-shop-2", folder: "/w/shop", purpose: "느린 검색을 고친다", launchArgs: ["--model", "opus"], startedAt: "", folderGone: false)
+    #expect(reopenArgv(s, myTeam: "/bin/my-team")
+        == ["/bin/my-team", "solo", "--name", "solo-shop-2", "--continue", "--purpose", "느린 검색을 고친다", "--detached", "--", "--model", "opus"])
+}
+
+@Test func aStoppedSessionsLineSaysWhenItRanAndWhatForOrWhyItCannotOpen() throws {
+    let now = Date(timeIntervalSince1970: try #require(parseISO("2026-12-28T09:00:00.000Z")) / 1000)
+    func line(_ purpose: String, gone: Bool = false, launching: Bool = false) -> String {
+        stoppedSessionSubtitle(StoppedSession(team: "solo-shop", folder: "/w/shop", purpose: purpose, launchArgs: [], startedAt: "2025-12-03T09:00:00.000Z", folderGone: gone),
+                               launching: launching, now: now)
+    }
+    #expect(line("") == "2025-12-03")
+    #expect(line("\n느린 검색을 고친다\n먼저 원인을 찾는다") == "2025-12-03 · 느린 검색을 고친다")
+    #expect(line(String(repeating: "가", count: 60)) == "2025-12-03 · " + String(repeating: "가", count: 40) + "…")
+    #expect(line("느린 검색", launching: true) == "띄우는 중 · 느린 검색")
+    #expect(line("느린 검색", gone: true) == "폴더가 없어 다시 열 수 없음 · 2025-12-03 · 느린 검색")
 }
 
 @Test func theSessionsCommandHasItsPurposeOnlyWhenOneWasWritten() {
@@ -85,6 +147,8 @@ private let asked = NewSession(folder: "/w/shop", purpose: "느린 검색을 고
     #expect(fields.takeBack(asked) && fields == asked)
     var other = NewSession(folder: "/w/lab", purpose: "다른 일")
     #expect(!other.takeBack(asked) && other == NewSession(folder: "/w/lab", purpose: "다른 일"))
+    var chosen = NewSession(folder: "/w/lab")
+    #expect(!chosen.takeBack(NewSession(folder: "/w/gone")) && chosen.folder == "/w/lab", "a 지난 세션 that failed leaves the folder chosen for a new one")
 }
 
 @Test func aFailedStartSaysWhyAndWhereThePurposeIs() {

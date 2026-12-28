@@ -34,6 +34,7 @@ final class Tower {
     var newSession = NewSession()
     /// The team configs in `~/teams` the 실행 menu offers, read with each collection.
     private(set) var teamConfigList = TeamConfigList()
+    private(set) var stoppedSessionList: [StoppedSession] = []
     /// What each 실행 line would start, by team (`launchWorkerCounts`).
     private(set) var launchWorkers: [String: Int] = [:]
     /// Task boards of the running teams that keep one (T70), read only while the board or a task board window is open.
@@ -139,6 +140,8 @@ final class Tower {
         }
         shutdowns.settle(running: runningTeams(next))
         await settleResumes(next)
+        let up = runningTeams(next)
+        stoppedSessionList = await Task.detached { stoppedSessions(running: up) }.value
         let list = await Task.detached { teamConfigs(in: teamsDir) }.value
         let read = history
         launchWorkers = await Task.detached { launchWorkerCounts(list.configs, history: read) }.value
@@ -337,18 +340,28 @@ final class Tower {
     func openSession() {
         let asked = newSession
         let running = board.map(runningTeams) ?? []
-        let team = soloTeamName(folder: asked.folder) { running.contains($0) || launches.holds($0) }
-        guard launches.begin(team, at: Date(), picks: screenPicks, session: asked) else { return }
+        let team = soloTeamName(folder: asked.folder, stateBase: stateRootBase()) { running.contains($0) || launches.holds($0) }
         newSession.purpose = ""
+        startSession(team, asked: asked, argv: soloArgv(team: team, purpose: asked.purpose, myTeam: myTeamBin))
+    }
+
+    func reopenSession(_ s: StoppedSession) {
+        if isRunning(s.team) { return showTeam(s.team) }
+        startSession(s.team, asked: NewSession(folder: s.folder), argv: reopenArgv(s, myTeam: myTeamBin), mayRunAlready: true)
+    }
+
+    /// `mayRunAlready`: a `team` my-team says is running is the one asked for, started elsewhere a moment ago.
+    private func startSession(_ team: String, asked: NewSession, argv: [String], mayRunAlready: Bool = false) {
+        guard launches.begin(team, at: Date(), picks: screenPicks, session: asked) else { return }
         Task {
             do {
-                try await FocusRunner.run([soloArgv(team: team, purpose: asked.purpose, myTeam: myTeamBin)],
-                                          env: myTeamEnvironment(), cwd: asked.folder, timeout: teamStartTimeout)
-                _ = launches.ran(team, config: asked.folder, at: Date(), picks: screenPicks)
+                try await FocusRunner.run([argv], env: myTeamEnvironment(), cwd: asked.folder, timeout: teamStartTimeout)
+            } catch where mayRunAlready && teamAlreadyRuns(error) {
             } catch {
                 launches.cancel(team)
-                sessionFailed(asked, error)
+                return sessionFailed(asked, error)
             }
+            _ = launches.ran(team, config: asked.folder, at: Date(), picks: screenPicks)
         }
     }
 

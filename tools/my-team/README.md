@@ -392,7 +392,7 @@ alias claude-yolo-team='my-team solo -- --dangerously-skip-permissions'
 `--purpose` is written to `dev`'s `AGENTS.md`, not to `reviewer`'s, and may hold line breaks and quotes. `dev` looks
 at it and at the folder, writes what it understood and what it would start with, and waits for your first
 instruction: before that it edits nothing and adds nothing to the board. `--continue` does not bring back the purpose
-of the last run; pass it again to keep it.
+of the last run (`purpose` in its `manifest.json`); pass it again to keep it.
 
 The team name is `solo-` and the folder name in lower case, with every run of other characters made one
 hyphen. A folder name with no letter or digit in it needs `--name`. A team of that name that still runs is
@@ -478,7 +478,7 @@ peer for itself when its own task splits.
 
 ```
 ~/.my-team/sessions/<team>/
-├── manifest.json             # the run: tmux session, and each worker's pane, brief, `deny`, `env` and launch args
+├── manifest.json             # the run: tmux session, and each worker's pane, brief, `deny`, `env` and launch args, a solo session's purpose
 ├── events.jsonl              # team timeline: messages, refusals and board changes (docs/events-format.md)
 ├── board.db                  # the team board, when the config has `board` (docs/board.md)
 ├── workers/<name>/

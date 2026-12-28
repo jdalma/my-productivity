@@ -509,7 +509,7 @@ struct BoardView: View {
         .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
-    /// 실행 (T206 §2, T208): 새 세션…, then the team configs in ~/teams, the team run last first, each with when it last ran; then
+    /// 실행 (T206 §2, T208): 새 세션…, the single sessions that stopped, then the team configs in ~/teams, the team run last first, each with when it last ran; then
     /// the files that are not one, then 새 팀 만들기… and the folder. A team that runs or is being started is dimmed.
     private func launchMenu(running: Set<String>) -> some View {
         let list = tower.teamConfigList
@@ -517,7 +517,18 @@ struct BoardView: View {
         let now = Date()
         return Menu {
             Button("새 세션…") { askingSession = true }
-            Divider()
+            if tower.stoppedSessionList.isEmpty {
+                Divider()
+            } else {
+                Section("지난 세션") {
+                    ForEach(tower.stoppedSessionList.prefix(10), id: \.team) { stoppedSessionButton($0, now: now) }
+                    if tower.stoppedSessionList.count > 10 {
+                        Menu("더 오래된 세션") {
+                            ForEach(tower.stoppedSessionList.dropFirst(10), id: \.team) { stoppedSessionButton($0, now: now) }
+                        }
+                    }
+                }
+            }
             if list.configs.isEmpty { Text("~/teams 에 팀 config가 없습니다") }
             ForEach(launchOrder(list.configs, last: last), id: \.path) { c in
                 let launching = tower.launches.pending(c.team)
@@ -551,6 +562,15 @@ struct BoardView: View {
             NewSessionSheet(session: Binding { tower.newSession } set: { tower.newSession = $0 },
                             recent: recentFolders(tower.history), open: tower.openSession)
         }
+    }
+
+    private func stoppedSessionButton(_ s: StoppedSession, now: Date) -> some View {
+        let launching = tower.launches.pending(s.team)
+        return Button { tower.reopenSession(s) } label: {
+            Text(abbreviate(s.folder, home: home))
+            Text(stoppedSessionSubtitle(s, launching: launching, now: now))
+        }
+        .disabled(s.folderGone || launching)
     }
 
     /// The history entry a row stands for: itself, or the entry reading a live session's transcript.

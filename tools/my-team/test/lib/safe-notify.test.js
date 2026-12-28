@@ -3,7 +3,8 @@
  * scrolled-back screen. It waits for it to go away, and past the wait types nothing and says why.
  *
  * Each pane is a program that shows a screen and records every byte typed into it. The screens with escape codes
- * are `capture-pane -e` output of Claude Code 2.1.358 and Codex 0.174.0, cut to the input line and its surroundings.
+ * are `capture-pane -e` output of Claude Code 2.1.358, Codex 0.174.0 and Gemini CLI 0.74.1, cut to the input line and
+ * its surroundings.
  */
 
 import test from 'node:test';
@@ -33,6 +34,11 @@ const line = '─'.repeat(80);
 const claude = (...input) => `⏺ Done.\n\n\x1b[38;5;244m${line}\n${input.join('\n')}\n\x1b[38;5;244m${line}\n  \x1b[38;5;220m⏵⏵ auto mode on\x1b[39m \x1b[38;5;248m(shift+tab to cycle)\x1b[39m`;
 const claudeShell = (input) => `⏺ Done.\n\n\x1b[38;5;211m${line}\n${input}\n\x1b[38;5;211m${line}\n\x1b[39m\x1b[38;5;211m  ! for shell mode\x1b[39m`;
 const codex = (input) => `\x1b[38;2;128;128;128m${line}\n\x1b[1m\x1b[39m›\x1b[0m ${input}\n\x1b[38;2;128;128;128m${line}\n\x1b[39m  \x1b[1m?\x1b[0m for shortcuts`;
+const gemini = (input, mark = '>') => `\x1b[38;2;95;95;95m${'▄'.repeat(80)}\n\x1b[39m\x1b[48;2;95;95;95m \x1b[38;2;215;175;255m${mark} ${input}\x1b[39m\n\x1b[38;2;95;95;95m\x1b[49m${'▀'.repeat(80)}\n\x1b[39m \x1b[38;2;175;175;175mworkspace (/directory)\x1b[39m\n ~/work`;
+const GEMINI_EMPTY = '\x1b[7m\x1b[39m \x1b[0m\x1b[38;2;175;175;175m\x1b[48;2;95;95;95m Type your message or @path/to/file';
+// the dialog takes the input line's place, so the last > on screen is the message it came from
+const geminiDialog = (asked, rows = ['? Shell  my-team api roster --help 2>&1', 'Allow execution of [Shell]?', '', '\x1b[38;2;215;255;215m● 1. Allow once\x1b[39m', '  2. Allow for this session', '  3. No, suggest changes (esc)']) =>
+    `${'▄'.repeat(80)}\n > ${asked}\n${'▀'.repeat(80)}\n╭${'─'.repeat(78)}╮\n${rows.map((r) => `│ ${r}`).join('\n')}\n╰${'─'.repeat(78)}╯`;
 const PERMISSION = ` Read file\n\n  Read(/tmp/AGENTS.md)\n\n Do you want to proceed?\n ❯ 1. Yes\n   2. Yes, allow reading from tmp/ during this session\n   3. No\n\n Esc to cancel · Tab to amend`;
 const MODEL_MENU = `  \x1b[1mSelect model\x1b[0m\n\n   \x1b[38;5;153m \x1b[38;5;248m1.  \x1b[38;5;114mDefault (recommended) ✔\x1b[39m\n  \x1b[38;5;153m❯\x1b[38;5;248m 2.  \x1b[38;5;153mOpus 5.6\x1b[39m\n\x1b[38;5;248m    3.  \x1b[39mFable 5.2\n\n  \x1b[38;5;248m↑/↓ to navigate · enter to save · esc to cancel\x1b[39m`;
 
@@ -72,6 +78,14 @@ test('nothing is typed where the user is writing or choosing, and the result say
         'shell mode, still empty': [claudeShell('! \x1b[2m\x1b[39mTry "edit app.js to…"\x1b[0m'), unsent],
         'a Codex draft': [codex('hello draft'), unsent],
         'a draft that is only an arrow': [codex('↑'), unsent],
+        'a Gemini draft': [gemini('\x1b[39mhello draft\x1b[7m \x1b[0m'), unsent],
+        'a Gemini draft below two empty lines': [gemini('\x1b[39m\n\n   third'), unsent],
+        'a Gemini draft in YOLO mode': [`${geminiDialog('new-message:rv', ['✓ Shell'])}\n${gemini('\x1b[39mhello draft', '*')}`, unsent],
+        'a Gemini shell command being written': [`${geminiDialog('new-message:rv', ['✓ Shell'])}\n${gemini('\x1b[39mls', '!')}`, unsent],
+        'a Gemini permission dialog': [geminiDialog('run it'), prompt],
+        'a Gemini permission dialog raised by an earlier trigger': [geminiDialog('new-message:rv'), prompt],
+        'a Gemini question that takes text': [geminiDialog('new-message:rv', ['Which port?', '> Enter your response']), prompt],
+        'a Gemini question with an unnumbered choice': [geminiDialog('new-message:rv', ['Review your answers', '● Done']), prompt],
         'a long draft, its first rows scrolled out of the box': [`⏺ Done.\n\n\x1b[38;5;244m─── \x1b[38;5;248m↑ 6 more \x1b[38;5;244m${'─'.repeat(67)}\n  \x1b[39mshows up, and I would like it to stay where it is\n  while the text below it grows.\n\x1b[38;5;244m${line}\n  \x1b[38;5;220m⏵⏵ auto mode on\x1b[39m`, unsent],
         'a permission prompt': [PERMISSION, prompt],
         'a permission prompt, cursor on No': [PERMISSION.replace('❯ 1.', '  1.').replace('  3.', '❯ 3.'), prompt],
@@ -92,7 +106,11 @@ test('an empty input line takes the text, whatever the CLI suggests in it; so do
         'nothing': claude('\x1b[39m❯ '),
         'a suggestion': claude('\x1b[39m❯ \x1b[2mTry "edit app.js to…"\x1b[0m'),
         'a Codex suggestion': codex('\x1b[2mAsk Codex to do anything\x1b[0m'),
+        'a Gemini suggestion': gemini(GEMINI_EMPTY),
+        'a Gemini suggestion in YOLO mode': gemini(GEMINI_EMPTY, '*'),
+        'a Gemini dialog quoted above': `${geminiDialog('run it')}\n${claude('\x1b[39m❯ ')}`,
         'an earlier trigger': claude('\x1b[39m❯ new-message:rv'),
+        'a Gemini dialog left on screen above': `${geminiDialog('run it')}\n${gemini(GEMINI_EMPTY)}`,
         'a menu answered above': `${MODEL_MENU}\n${claude('\x1b[39m❯ ')}`,
     });
     const results = await Promise.all(Object.entries(shown).map(async ([name, p]) => [name, await sendToWorker('', p.id, TRIGGER, { waitMs: 500 }), await p.submitted()]));
@@ -149,4 +167,9 @@ test('a worker still starting under a shell whose prompt is ❯ is not ready; on
     assert.equal(await ready, true);
     assert.deepEqual(await sendToWorker('', id, 'Read AGENTS.md'), { sent: true });
     assert.match(await submittedText(log), /^Read AGENTS\.md\r/);
+});
+
+test('an empty Gemini input line is ready for the first notice', { timeout: 180_000 }, async (t) => {
+    const { empty } = await panes(t, { empty: gemini(GEMINI_EMPTY) });
+    assert.equal(await waitForPaneReady(empty.id, { timeoutMs: 2_000 }), true);
 });

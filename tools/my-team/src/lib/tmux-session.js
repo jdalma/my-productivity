@@ -500,7 +500,9 @@ export function paneHasPermissionPrompt(captured) {
  *   - a numbered menu ("› 1. Update now" / "  2. Skip") — a bare Enter picks
  *     the highlighted option (this is how a startup notice once ran a CLI
  *     self-update). It is up while the LAST marker on screen is on a numbered
- *     line: an answered menu has the input line's marker below it.
+ *     line: an answered menu has the input line's marker below it;
+ *   - a Gemini CLI dialog (permission, question, menu): a frame in the place of
+ *     the input line, so its lower border is the last line on screen.
  * The permission modal and the trust prompt also match; callers that handle
  * those specially must check them first.
  */
@@ -508,6 +510,7 @@ export function paneHasChoicePrompt(captured) {
     const lines = captured.split('\n').map((l) => l.replace(/\r/g, '').trim()).filter((l) => l.length > 0);
     const last = lines[lines.length - 1] ?? '';
     if (/[[(]\s*y\s*\/\s*n\s*[\])]\s*[:?]?\s*$/i.test(last)) return true;
+    if (/^╰─+╯$/u.test(last)) return true;
     return /^[›❯]\s*\d+\.\s+\S/u.test(lines.findLast((l) => /^[›❯]/u.test(l)) ?? '');
 }
 
@@ -529,6 +532,9 @@ export function paneHasActiveTask(captured) {
     return false;
 }
 
+/** What Gemini CLI shows in its empty input line, in gray: unlike a dim suggestion, no attribute tells it from typed text. */
+const GEMINI_PLACEHOLDER = 'Type your message or @path/to/file';
+
 export function paneLooksReady(captured) {
     const content = captured.trimEnd();
     if (content === '') return false;
@@ -537,6 +543,7 @@ export function paneLooksReady(captured) {
     if (paneIsBootstrapping(content)) return false;
     const lastLine = lines[lines.length - 1];
     if (/^\s*[›>❯]\s*/u.test(lastLine)) return true;
+    if (lines.some((l) => l.trim().replace(/^[>*]\s+/, '') === GEMINI_PLACEHOLDER)) return true;
     return lines.some((l) => /^\s*›\s*/u.test(l)) || lines.some((l) => /^\s*❯\s*/u.test(l));
 }
 
@@ -571,7 +578,7 @@ function paneTailContainsLiteralLine(captured, text) {
  * The input line is the LAST prompt-marker line on screen (❯ / › / >, or the !
  * of shell mode, right under the input box's border and kept in the answer)
  * plus the rows beneath it, the wrapped or further lines of what is being
- * typed: up to the box's lower border (─/═), or without a box to an empty row.
+ * typed: up to the box's lower border (─/═/▀), or without a box to an empty row.
  * Transcript echoes above the final prompt are ignored. The rows are found in
  * `screen` and read from `kept`, the same rows with some characters left out.
  *
@@ -583,17 +590,19 @@ function inputLine(screen, kept = screen) {
     const rowsOf = (text) => text.replace(/\r/g, '').split('\n').map((l) => l.replace(/\s+$/u, ''));
     const rows = rowsOf(screen), keptRows = rowsOf(kept);
     const marker = /^\s*[›>❯]\s?/u;
-    const boxed = (i) => /^\s*─{3}/u.test(rows[i - 1] ?? '');
+    const filled = (i) => /^\s*▄{3}/u.test(rows[i - 1] ?? ''); // Gemini CLI: its marker is * in YOLO mode, ! in shell mode
+    const boxed = (i) => /^\s*─{3}/u.test(rows[i - 1] ?? '') || filled(i);
     const cut = (i) => /^\s*─{3} ↑ \d+ more ─/u.test(rows[i - 1] ?? '');
-    const at = rows.findLastIndex((row, i) => marker.test(row) || (/^!(\s|$)/.test(row) && boxed(i)) || cut(i));
+    const at = rows.findLastIndex((row, i) => marker.test(row) || (/^!(\s|$)/.test(row) && boxed(i)) || (/^\s*[!*](\s|$)/.test(row) && filled(i)) || cut(i));
     if (at === -1) return null;
     const arrow = /(?<=\S\s*)↑$/u; // alone in the line it is what the user typed
-    const region = [keptRows[at].replace(marker, '').replace(arrow, '')];
+    const region = [keptRows[at].replace(filled(at) ? /^\s*[>*]\s?/ : marker, '').replace(arrow, '')];
     for (let i = at + 1; i < rows.length; i++) {
-        if (rows[i] === '' ? !boxed(at) : /^[\s─═-]+$/u.test(rows[i])) break;
+        if (rows[i] === '' ? !boxed(at) : /^[\s─═▀-]+$/u.test(rows[i])) break;
         region.push(keptRows[i]);
     }
-    return { text: normalizeTmuxCapture(region.join(' ')), scrolled: cut(at) || arrow.test(rows[at]) };
+    const text = normalizeTmuxCapture(region.join(' '));
+    return { text: text === GEMINI_PLACEHOLDER ? '' : text, scrolled: cut(at) || arrow.test(rows[at]) };
 }
 
 /**

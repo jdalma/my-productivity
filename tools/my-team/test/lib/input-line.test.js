@@ -1,5 +1,5 @@
 /**
- * Unit tests for messageStillInInputLine — the submit-detection used by
+ * Unit tests for messageStillInInputLine and holdsOnly — the submit-detection used by
  * sendToWorker to decide whether a message is still unsent in the worker's
  * input line vs. already submitted (and merely echoed into the transcript).
  *
@@ -12,7 +12,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { messageStillInInputLine } from '../../src/lib/tmux-session.js';
+import { holdsOnly, inputLine, messageStillInInputLine } from '../../src/lib/tmux-session.js';
 
 const MSG = 'E2E_PROBE_MESSAGE_조사해줘';
 
@@ -135,4 +135,19 @@ test('does not take what the user is writing for the notice', () => {
     };
     const taken = Object.entries(drafts).filter(([, screen]) => messageStillInInputLine(screen, NOTICE)).map(([name]) => name);
     assert.deepEqual(taken, []);
+});
+
+test('tells an unsent notice from one the user has added to or cut', () => {
+    const only = (screen, message = NOTICE) => holdsOnly(inputLine(screen), message);
+    assert.deepEqual(Object.entries(NOTICE_SCREENS).filter(([, screen]) => !only(screen)).map(([name]) => name), []);
+    const changed = Object.values(NOTICE_SCREENS).flatMap((screen) => [screen.replace('list.\n', 'list. And look at\n'), screen.replace('list.\n', 'li\n')]);
+    assert.deepEqual(changed.filter((screen) => only(screen)), []);
+    assert.ok(!only(`${border}\n❯ \n${border}\n`));
+});
+
+test('knows a Korean path in the input line, which Claude Code shows composed', () => {
+    const typed = 'Follow /tmp/느린-검색/AGENTS.md'.normalize('NFD');
+    const screen = `${border}\n❯ ${typed.normalize('NFC')}\n${border}\n`;
+    assert.ok(holdsOnly(inputLine(screen), typed));
+    assert.ok(messageStillInInputLine(screen, typed));
 });

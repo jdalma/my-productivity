@@ -496,7 +496,9 @@ test('a worker whose claude asks whether to trust its folder is added, and the u
     console.warn = (...a) => { warned.push(a.join(' ')); };
     t.after(() => { console.warn = saved; });
     try {
-        await runAddWorker(validOpts(), okDeps({ sendToWorker: async () => ({ sent: false, typed: false, refused: ASKS_TRUST }) }));
+        let sentWith;
+        await runAddWorker(validOpts(), okDeps({ sendToWorker: async (_s, _pane, _text, opts) => { sentWith = opts; return { sent: false, typed: false, refused: ASKS_TRUST }; } }));
+        assert.deepEqual(sentWith, { afterTrust: true }, 'the greeting is sent once the user has answered');
         assert.ok(readManifest(ctx).workers.some((w) => w.name === 'carol'));
         assert.equal(warned.length, 1, warned.join('\n'));
         assert.match(warned[0], /'carol'.*pane %9.*trust/);

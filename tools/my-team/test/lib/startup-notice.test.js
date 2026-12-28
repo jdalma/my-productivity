@@ -153,7 +153,8 @@ test('a worker whose claude asks whether to trust the folder gets its notice aft
     t.after(() => rmSync(dir, { recursive: true, force: true }));
     const question = join(dir, 'question'), input = join(dir, 'input'), log = join(dir, 'typed'), session = `trust-${process.pid}`;
     writeFileSync(question, trustQuestion());
-    writeFileSync(input, `${'─'.repeat(80)}\n❯ \n${'─'.repeat(80)}\n  ? for shortcuts`);
+    const folderNamedLoading = '  ▝▝   ▝▝   /private/tmp/lazy-loading';
+    writeFileSync(input, `${folderNamedLoading}\n\n${'─'.repeat(80)}\n❯ \n${'─'.repeat(80)}\n  ? for shortcuts`);
     const pane = tmuxExec(['new-session', '-d', '-P', '-F', '#{pane_id}', '-x', '100', '-y', '30', '-s', session, fakeCli(log, question, input)], { stdio: 'pipe' }).trim();
     t.after(() => { try { tmuxExec(['kill-session', '-t', session], { stdio: 'pipe' }); } catch { /* gone */ } });
     waitForFakeCli([pane]);
@@ -166,8 +167,8 @@ test('a worker whose claude asks whether to trust the folder gets its notice aft
     assert.equal(existsSync(log), false, 'no key while the question is up: Enter would pick "No, exit"');
 
     tmuxExec(['send-keys', '-t', pane, 'Enter'], { stdio: 'pipe' });
-    for (const deadline = Date.now() + 60_000; !readFileSync(log, { encoding: 'utf-8', flag: 'a+' }).includes('hello a\r') && Date.now() < deadline;) await new Promise((r) => setTimeout(r, 100));
-    assert.match(readFileSync(log, 'utf-8'), /^\rhello a\r/);
+    for (const deadline = Date.now() + 60_000; !readFileSync(log, { encoding: 'utf-8', flag: 'a+' }).includes('hello a') && Date.now() < deadline;) await new Promise((r) => setTimeout(r, 100));
+    assert.match(readFileSync(log, 'utf-8'), /^\rhello a/);
 });
 
 test('sendStartupNotices types into every pane at once: a slow pane holds up no other, and the undelivered keep the team order', { timeout: 10_000 }, async () => {

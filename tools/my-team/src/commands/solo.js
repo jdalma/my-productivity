@@ -19,8 +19,20 @@ export function soloTeamName(cwd) {
     return `solo-${slug}`.slice(0, 50).replace(/-+$/, '');
 }
 
-function devBrief() {
+function purposeBrief(purpose) {
     return [
+        'The user opened this session for this purpose:',
+        '',
+        ...purpose.trim().split(/\r\n?|\n/).map((line) => `> ${line}`),
+        '',
+        "The purpose is not an instruction to start the work. When the startup notice arrives, first look at the purpose and at this folder without changing anything, and write in this pane, in a few sentences, what you understood and what you would start with. Then wait for the user's first instruction: until it comes, do not edit files and do not add a task to the board.",
+        '',
+    ];
+}
+
+function devBrief(purpose) {
+    return [
+        ...(purpose?.trim() ? purposeBrief(purpose) : []),
         'You work for the user in this pane, one task at a time. The board is how the user follows the work: what is being done, how far it got, and how the review ended.',
         '',
         'When the user asks for a change to code or documents:',
@@ -57,7 +69,7 @@ const REVIEWER_BRIEF = [
 ].join('\n');
 
 /** The raw team config `start` validates: board on, the given claude arguments for both workers. */
-export function soloConfig({ cwd, name, launchArgs = [], newWindow = false, detached = false }) {
+export function soloConfig({ cwd, name, purpose, launchArgs = [], newWindow = false, detached = false }) {
     return {
         team_name: name ?? soloTeamName(cwd),
         board: { store: 'sqlite' },
@@ -68,7 +80,7 @@ export function soloConfig({ cwd, name, launchArgs = [], newWindow = false, deta
             {
                 name: 'dev', agent_type: 'claude', cwd, role: 'orchestrator',
                 description: 'Works for the user in this pane; keeps every change on the board',
-                extra_prompt: devBrief(), launch_args: launchArgs,
+                extra_prompt: devBrief(purpose), launch_args: launchArgs,
             },
             {
                 name: 'reviewer', agent_type: 'claude', cwd, role: 'worker',
@@ -81,7 +93,7 @@ export function soloConfig({ cwd, name, launchArgs = [], newWindow = false, deta
 
 export async function runSolo(launchArgs, opts, deps) {
     const teamConfig = soloConfig({
-        cwd: process.cwd(), name: opts.name, launchArgs,
+        cwd: process.cwd(), name: opts.name, purpose: opts.purpose, launchArgs,
         newWindow: Boolean(opts.newWindow), detached: Boolean(opts.detached),
     });
     return runStart({ ...opts, teamConfig }, deps);

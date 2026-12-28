@@ -274,7 +274,7 @@ will actually do. High user attention required.
 | Command | Purpose |
 |---------|---------|
 | `start` | Boot a **new** team from config (or inline `--worker name:agent:cwd`); an existing `state_root` moves to `<state_root>.<timestamp>.bak` first. `--continue` keeps it instead, so the team picks up its previous mail, work files and events |
-| `solo` | Boot a board team of two in the current folder without a config file: `dev` (orchestrator, you talk to it) and `reviewer` (read-only). Arguments after `--` go to both claude workers. See "One terminal: `solo`" below |
+| `solo` | Boot a board team of two in the current folder without a config file: `dev` (orchestrator, you talk to it) and `reviewer` (read-only). `--purpose` tells `dev` what the session is for. Arguments after `--` go to both claude workers. See "One terminal: `solo`" below |
 | `status` | Per worker: tmux liveness, self-reported `state` (+ `reason` when blocked), and stuck mail — `spool` (never absorbed), `unread` (absorbed, not consumed), `pending` (questions awaiting a reply, with the oldest age). A worker that stalled without saying so shows up here without opening its pane. A worker is alive only if its team's tmux session exists and holds a pane whose `@worker_name` and pane id both match the manifest (pane ids get reused across teams). A team is alive while one of its workers is: a split-pane team's session is the user's and outlives it. A worker alive with only a shell left in its pane shows `no CLI` (`cli_running: false` in `--json`): nothing is typed into it. `start` refuses a team that is alive by this rule, `add-worker` joins only a team alive by it, and `remove-worker` and `shutdown` kill or type into only live panes of it (a stopped team's pane ids may belong to other panes after a tmux restart). `--all --json` (`--all` requires `--json`) reports every team under the state base as `{teams: [...]}` with `team_alive` per team, skipping `*.bak` and `.omc` |
 | `add-worker` | Add one worker to a **running** team mid-session (`--team --name --agent-type --cwd`, optional `--role orchestrator\|worker` — defaults to `worker` in a role-declaring team, optional `--description` for the roster one-liner, optional `--worktree <branch>` to create `<repo>/.worktrees/<name>` from the repo at `--cwd` and boot the worker there) — splits a new pane, registers it in `manifest.workers`, and notifies existing workers. Pass `--launch-arg` (repeatable) for permission-bypass flags; when a worker runs this command itself and passes none, a new worker of the same agent type inherits the caller's flags. The end of its brief then names that worker and says when to message it. Every argument is checked before anything is made, and the roster is checked again right before the save: a team that stopped meanwhile, or a name or folder another `add-worker` took, is refused and the new pane closed |
 | `remove-worker` | Remove one worker from a **running** team mid-session (`--team --name`) — the inverse of `add-worker`: takes it off `manifest.workers` (so peers can no longer address it), kills its pane, re-tiles, and tells the remaining workers to stop waiting on it. Its mailbox/archive/`AGENTS.md` and any `--worktree` dir are left on disk — `state_root` outlives the run. `--remove-worktree` deletes the worktree too, when that loses nothing (see "Parallel work on one repo"). If tmux does not answer, it stops before the roster changes |
@@ -378,6 +378,7 @@ work itself instead of the delegation rules other orchestrators get.
 ```bash
 my-team solo -- --dangerously-skip-permissions                  # team solo-<folder name>
 my-team solo --name night-shift -- --plugin-dir <plugin folder>
+my-team solo --purpose "Find out why search is slow"           # dev knows the purpose from the start
 my-team solo --dry-run                                         # print the plan; claude gets no arguments
 ```
 
@@ -387,6 +388,11 @@ Everything after `--` is passed to both claude workers as it is. Wrap the line i
 ```bash
 alias claude-yolo-team='my-team solo -- --dangerously-skip-permissions'
 ```
+
+`--purpose` is written to `dev`'s `AGENTS.md`, not to `reviewer`'s, and may hold line breaks and quotes. `dev` looks
+at it and at the folder, writes what it understood and what it would start with, and waits for your first
+instruction: before that it edits nothing and adds nothing to the board. `--continue` does not bring back the purpose
+of the last run; pass it again to keep it.
 
 The team name is `solo-` and the folder name in lower case, with every run of other characters made one
 hyphen. A folder name with no letter or digit in it needs `--name`. A team of that name that still runs is

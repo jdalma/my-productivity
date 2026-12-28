@@ -195,6 +195,7 @@ async function main() {
         .description('Boot a board team of dev (you talk to it) and reviewer in the current folder, without a config file')
         .argument('[claude-args...]', 'after --: arguments for both claude workers, e.g. -- --dangerously-skip-permissions')
         .option('--name <name>', 'team name (default: solo-<folder name>)')
+        .option('--purpose <text>', 'what the session is for: dev looks into it, says what it understood and waits for your first instruction')
         .option('--new-window', 'create new tmux window instead of splitting current')
         .option('--detached', 'force detached tmux session')
         .option('--dry-run', 'show plan without spawning')

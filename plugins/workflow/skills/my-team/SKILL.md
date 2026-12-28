@@ -73,6 +73,7 @@ my-team start --continue --config ./my-team.json
 **팀 부팅 후 점검** — `my-team start` 출력의 경고를 확인한다. my-team은 pane이 질문(셸 `[Y/n]`, CLI 업데이트 메뉴 `› 1. ...`)을 띄우고 있으면 입력·Enter를 보내지 않고 경고한다:
    - `is waiting on a shell prompt` → 그 pane에서 사용자가 답하면 my-team이 이어서 워커를 띄운다(`MY_TEAM_SHELL_READY_TIMEOUT_MS`, 기본 30초). 시간 안에 답이 없으면 `NOT launched`와 함께 실행 명령이 출력된다 → 답한 뒤 그 명령을 pane에 입력한다.
    - `startup notice NOT delivered` → 그 pane의 질문에 답한 뒤 경고에 찍힌 notice 문장을 입력한다. CLI 업데이트 여부는 사용자가 정한다(업데이트하면 CLI가 종료되므로 같은 명령으로 재실행).
+   - `waits for your answer in its pane` → claude가 처음 여는 폴더의 신뢰 확인(`Trust this folder?`, `Trust this repository?`)을 띄웠다. 사용자가 경고에 나온 pane마다 직접 답한다. 답하면 my-team이 시작 안내를 보내므로 notice를 입력하지 않는다.
    - 경고가 없어도 `tmux capture-pane -p -t <pane>`으로 각 pane을 한 번 훑는다 (notice가 입력창에 남아 제출되지 않았으면 Enter).
    - 마지막으로 `my-team status --team <team>`에서 전원 alive를 확인하고 보고한다.
 

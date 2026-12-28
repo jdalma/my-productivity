@@ -25,13 +25,14 @@ import { loadManifest, resolveTeamManifest, updateManifest } from './_manifest.j
 import { validateWorker } from '../config/parser.js';
 import { validateAgentCLIs } from './start.js';
 import { tryPidLock } from '../lib/pid-lock.js';
+import { trustLine } from '../lib/startup-notice.js';
 import { workerNameKey } from '../lib/team-name.js';
 import { listPanes, liveness } from '../lib/team-liveness.js';
 import { spawnedByNote } from '../lib/worker-bootstrap.js';
 import { AGENT_CLI, manifestEntry, overlayPathOf, prepareWorker, rosterEntry, stripSessionArgs } from '../lib/worker-launch.js';
 import { createWorktree } from '../lib/worktree.js';
 import {
-    addWorkerPane, sendToWorker,
+    ASKS_TRUST, addWorkerPane, sendToWorker,
     spawnWorkerInPane, waitForPaneReady,
 } from '../lib/tmux-session.js';
 import { tmuxExecAsync } from '../lib/tmux-utils.js';
@@ -264,8 +265,10 @@ async function addValidatedWorker(opts, deps, manifest, anchor, worker) {
         `You just joined team '${opts.team}'. First action: read ${overlayPath} `
         + `for the roster + peer protocol.${reportIn}${startWork}`;
     try {
-        const sent = await _sendToWorker(manifest.session_name, paneId, greeting);
-        if (!sent.sent) {
+        const sent = await _sendToWorker(manifest.session_name, paneId, greeting, { afterTrust: true });
+        if (sent.refused === ASKS_TRUST) {
+            console.warn(trustLine({ name: opts.name, pane_id: paneId, cwd }));
+        } else if (!sent.sent) {
             // Surface it: a silently-dropped greeting means the worker never
             // learns its roster path — the exact failure this command exists
             // to prevent.

@@ -7,13 +7,14 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { continuesConversation, lastHandoff, sectionChanges, sendStartupNotices, startupNotice } from '../../src/lib/startup-notice.js';
+import { ASKS_TRUST } from '../../src/lib/tmux-session.js';
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
-import { fakeCli, submittedText, waitForFakeCli } from './fake-cli.js';
+import { fakeCli, submittedText, trustQuestion, waitForFakeCli } from './fake-cli.js';
 
 if (process.env.MY_TEAM_TEST_TMUX) {
     const own = `${process.env.MY_TEAM_TEST_TMUX}-notice`;
@@ -145,6 +146,28 @@ test('sendStartupNotices types each notice into its pane and nothing into a pane
     assert.deepEqual(undelivered, []);
     assert.deepEqual(await typedLines(join(dir, 'a')), ['hello a']);
     assert.equal(existsSync(join(dir, 'b')), false, 'nothing typed where there is nothing to say');
+});
+
+test('a worker whose claude asks whether to trust the folder gets its notice after the user has answered, however late', { timeout: 120_000 }, async (t) => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'mt-trust-')));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const question = join(dir, 'question'), input = join(dir, 'input'), log = join(dir, 'typed'), session = `trust-${process.pid}`;
+    writeFileSync(question, trustQuestion());
+    writeFileSync(input, `${'─'.repeat(80)}\n❯ \n${'─'.repeat(80)}\n  ? for shortcuts`);
+    const pane = tmuxExec(['new-session', '-d', '-P', '-F', '#{pane_id}', '-x', '100', '-y', '30', '-s', session, fakeCli(log, question, input)], { stdio: 'pipe' }).trim();
+    t.after(() => { try { tmuxExec(['kill-session', '-t', session], { stdio: 'pipe' }); } catch { /* gone */ } });
+    waitForFakeCli([pane]);
+    while (!tmuxExec(['capture-pane', '-p', '-t', pane], { stdio: 'pipe' }).includes('enter to confirm')) await new Promise((r) => setTimeout(r, 50));
+
+    const asked = Date.now();
+    assert.deepEqual(await sendStartupNotices(session, [{ name: 'a', pane_id: pane, notice: 'hello a' }]), [{ name: 'a', refused: ASKS_TRUST }]);
+    assert.ok(Date.now() - asked < 10_000, 'the start does not wait for the answer');
+    await new Promise((r) => setTimeout(r, 3_000));
+    assert.equal(existsSync(log), false, 'no key while the question is up: Enter would pick "No, exit"');
+
+    tmuxExec(['send-keys', '-t', pane, 'Enter'], { stdio: 'pipe' });
+    for (const deadline = Date.now() + 60_000; !readFileSync(log, { encoding: 'utf-8', flag: 'a+' }).includes('hello a\r') && Date.now() < deadline;) await new Promise((r) => setTimeout(r, 100));
+    assert.match(readFileSync(log, 'utf-8'), /^\rhello a\r/);
 });
 
 test('sendStartupNotices types into every pane at once: a slow pane holds up no other, and the undelivered keep the team order', { timeout: 10_000 }, async () => {

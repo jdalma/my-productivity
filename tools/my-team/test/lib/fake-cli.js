@@ -8,8 +8,16 @@ import { tmuxExec } from '../../src/lib/tmux-utils.js';
 const MAIN = join(import.meta.dirname, 'fake-cli-main.js');
 const ownTmux = (...args) => tmuxExec(args, { stdio: 'pipe' });
 
+/** Claude Code 2.1.358 where it has not been told to trust the files; `what`: "repository" in a subfolder or a worktree of one. */
+export const trustQuestion = ({ what = 'folder', cursorOnYes = false, width = 80 } = {}) => [
+    `\x1b[38;5;220m${'─'.repeat(width)}`, ` \x1b[1mTrust this ${what}?\x1b[0m`, ' \x1b[1m/private/tmp/notes\x1b[0m',
+    ...(width < 60 ? [' Files here can run code without', ' asking.', ' \x1b[38;5;248mLearn more'] : [' Files here can run code without asking. \x1b[38;5;248mLearn more']),
+    '', ...(cursorOnYes ? ['\x1b[39m   No, exit', ` \x1b[38;5;153m❯ Yes, I trust this ${what}`] : [' \x1b[38;5;153m❯ No, exit', `\x1b[39m   Yes, I trust this ${what}`]),
+    '', ' \x1b[38;5;248menter to confirm · esc to cancel\x1b[39m', ...(width < 60 ? [' Trusting: /private/tmp/notes'] : []),
+].join('\n');
+
 /** The tmux command of a pane that records what is typed in `log`, showing the file `screen` when given. */
-export const fakeCli = (log, screen = '') => `exec '${process.execPath}' '${MAIN}' '${log}' '${screen}'`;
+export const fakeCli = (log, screen = '', screenAfterEnter = '') => `exec '${process.execPath}' '${MAIN}' '${log}' '${screen}' '${screenAfterEnter}'`;
 
 /** Blocks until each pane runs the program and no longer the shell that starts it. */
 export function waitForFakeCli(paneIds, tmux = ownTmux) {

@@ -54,7 +54,7 @@ private func row(_ title: String) throws -> RowID {
     #expect(first("checker") == (try row("checker")), "a worker, not the line of the team it is listed under")
     #expect(first("er") == (try row("builder")), "several: the top one")
     #expect(first(" Second ") == .team("second"), "a team by its name")
-    #expect(first("/Users/me/web") == models("").unsearched.agents[0].rows[0].id)
+    #expect(first("/Users/me/web") == models("").unsearched.singles[0].id)
     #expect(first("old notes") == .history(past.transcriptPath), "nothing running: the history's first")
     #expect(first("no such line") == nil)
     #expect(first("  ") == nil, "nothing typed: no result")

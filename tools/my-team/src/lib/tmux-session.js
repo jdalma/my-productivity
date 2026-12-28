@@ -12,6 +12,7 @@
  *  - Pruned OMC-internal helpers we don't need (worktree assertions, etc.).
  */
 
+import { spawn } from 'child_process';
 import { existsSync } from 'fs';
 import { join, basename, isAbsolute, win32 } from 'path';
 
@@ -453,6 +454,18 @@ async function capturePaneAsync(paneId) {
     }
 }
 
+export const ASKS_TRUST = 'claude asks there whether to trust the folder';
+
+/**
+ * Claude Code's "Trust this folder?", or "Trust this repository?" in a subfolder or a worktree of one. Enter picks
+ * "No, exit", where its cursor starts, and the answer is the user's; Codex's question (paneHasTrustPrompt) starts on Yes.
+ */
+function paneAsksTrust(captured) {
+    const lines = captured.split('\n');
+    const cursor = lines.findLastIndex((l) => /^\s*❯/u.test(l));
+    return lines.slice(0, cursor).some((l) => /^\s*Trust this /.test(l)) && lines.slice(cursor).some((l) => /^\s*enter to confirm/i.test(l));
+}
+
 function paneHasTrustPrompt(captured) {
     const lines = captured.split('\n').map((l) => l.replace(/\r/g, '').trim()).filter((l) => l.length > 0);
     const tail = lines.slice(-12);
@@ -657,7 +670,7 @@ function dimAfter(dim, codes) {
 /** How long one line waits, in all, for the user to finish in the pane: control-tower ends a board-answer, notices included, after 30 s. */
 const PANE_WAIT_MS = 20_000;
 
-async function readPane(paneId) {
+export async function readPane(paneId) {
     const { stdout } = await tmuxExecAsync([
         'display-message', '-p', '-t', paneId, '#{pane_in_mode}|#{pane_current_command}', ';',
         'capture-pane', '-e', '-p', '-t', paneId, '-S', '-80',
@@ -671,6 +684,7 @@ async function readPane(paneId) {
 function blockerOf({ scrolledBack, text, bright }, ownText) {
     if (scrolledBack) return 'the user has scrolled back in it (copy-mode)';
     if (paneHasTrustPrompt(text)) return null;
+    if (paneAsksTrust(text)) return ASKS_TRUST;
     if (paneHasPermissionPrompt(text)) return 'a permission prompt waits for an answer';
     if (paneHasChoicePrompt(text)) return 'a question or menu waits for an answer';
     // a trigger of ours whose Enter was held back by a prompt is no draft: it is submitted with the next line
@@ -680,14 +694,15 @@ function blockerOf({ scrolledBack, text, bright }, ownText) {
 
 /**
  * The pane once keys may go into it, or, at `deadline`, with the `blocker` that is still there. No key is sent
- * meanwhile: the answer, the draft and the place scrolled to are the user's. A pane with only a shell is not waited for.
+ * meanwhile: the answer, the draft and the place scrolled to are the user's. A pane with only a shell, or
+ * with claude's trust question, is not waited for.
  */
 async function waitForFreePane(paneId, deadline, ownText = false) {
     for (;;) {
         const pane = await readPane(paneId);
         if (isShell(pane.command)) return { ...pane, blocker: `only a shell (${pane.command}) runs in it` };
         const blocker = blockerOf(pane, ownText);
-        if (!blocker || Date.now() >= deadline) return { ...pane, blocker };
+        if (!blocker || blocker === ASKS_TRUST || Date.now() >= deadline) return { ...pane, blocker };
         await sleep(300);
     }
 }
@@ -695,7 +710,8 @@ async function waitForFreePane(paneId, deadline, ownText = false) {
 /**
  * Send a short trigger message to a worker pane via tmux send-keys, once nothing of the user's is open in the pane
  * (waitForFreePane). Never throws. Returns {sent: true}, or {sent: false, refused, typed}: `refused` says why, and
- * `typed` whether the text is in the input line all the same (say, a prompt came up before its Enter). Message must be
+ * `typed` whether the text is in the input line all the same (say, a prompt came up before its Enter). With
+ * `afterTrust`, a text refused for claude's trust question is sent once the user has trusted the folder. Message must be
  * <= 500 chars.
  *
  * The cap is 500 (was 200) because a worker's join/startup notice embeds the
@@ -704,7 +720,7 @@ async function waitForFreePane(paneId, deadline, ownText = false) {
  * --state-root. The worst realistic notice is ~400 chars; 500 leaves margin
  * while staying short enough for a single safe tmux send-keys -l injection.
  */
-export async function sendToWorker(_sessionName, paneId, message, { waitMs = PANE_WAIT_MS } = {}) {
+export async function sendToWorker(_sessionName, paneId, message, { waitMs = PANE_WAIT_MS, afterTrust = false } = {}) {
     if (message.length > 500) return { sent: false, typed: false, refused: `the text has ${message.length} characters, over the limit of 500` };
     const deadline = Date.now() + waitMs;
     let typed = false;
@@ -714,6 +730,9 @@ export async function sendToWorker(_sessionName, paneId, message, { waitMs = PAN
             await tmuxExecAsync(['send-keys', '-t', paneId, key]);
         };
         const before = await waitForFreePane(paneId, deadline);
+        if (before.blocker === ASKS_TRUST && afterTrust) {
+            spawn(process.execPath, [join(import.meta.dirname, 'notice-after-trust.js'), paneId, message], { detached: true, stdio: 'ignore' }).unref();
+        }
         if (before.blocker) return refuse(before.blocker);
         const paneBusy = paneHasActiveTask(before.text);
         if (paneHasTrustPrompt(before.text)) {

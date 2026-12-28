@@ -22,6 +22,7 @@ import { join } from 'path';
 import { execFileSync } from 'child_process';
 
 import { runAddWorker } from '../../src/commands/add-worker.js';
+import { ASKS_TRUST } from '../../src/lib/tmux-session.js';
 import { stripSessionArgs } from '../../src/lib/worker-launch.js';
 
 /** A real, existing dir to use as a valid --cwd (the worker's cwd must exist). */
@@ -486,6 +487,20 @@ test('in a role team, the join notice tells the newcomer to report in to the orc
             notices[0].msg.includes(expectedOverlay),
             `notice must embed the absolute overlay path (${expectedOverlay})`
         );
+    } finally { cleanup(ctx); }
+});
+
+test('a worker whose claude asks whether to trust its folder is added, and the user is told the pane to answer in', async (t) => {
+    const ctx = setupTeam();
+    const saved = console.warn, warned = [];
+    console.warn = (...a) => { warned.push(a.join(' ')); };
+    t.after(() => { console.warn = saved; });
+    try {
+        await runAddWorker(validOpts(), okDeps({ sendToWorker: async () => ({ sent: false, typed: false, refused: ASKS_TRUST }) }));
+        assert.ok(readManifest(ctx).workers.some((w) => w.name === 'carol'));
+        assert.equal(warned.length, 1, warned.join('\n'));
+        assert.match(warned[0], /'carol'.*pane %9.*trust/);
+        assert.doesNotMatch(warned[0], /NOT delivered/);
     } finally { cleanup(ctx); }
 });
 

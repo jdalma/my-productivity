@@ -526,6 +526,12 @@ the next `start` does with it is the caller's choice:
   (`~/.my-team/handoffs/<team>/`, by the `my-team-handoff` skill), and its mailbox.
   Starting a new conversation keeps the prompt cache cost of a restart to that,
   instead of writing the whole old conversation again.
+- In a folder claude has not been told to trust, claude asks "Trust this folder?"
+  (or "Trust this repository?") in the pane of each worker there. my-team presses no key in it: the answer is
+  yours, and an answer in one pane does not close the question in another.
+  `start`, `solo` and `add-worker` name each worker that waits, with its pane, and
+  end without waiting. The worker gets its startup notice once you have trusted
+  the folder in its pane, however late.
 - Killing the tmux session directly (`tmux kill-session`) leaves the same state
   behind as `shutdown`.
 - **Known limitation:** `<state_root>.<timestamp>.bak` for a team you never re-run lingers

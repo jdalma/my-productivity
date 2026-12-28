@@ -12,6 +12,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import { runStart } from '../../src/commands/start.js';
+import { ASKS_TRUST } from '../../src/lib/tmux-session.js';
 
 const pane = (i) => `%${90001 + i}`;
 
@@ -230,6 +231,15 @@ test('--dry-run shows each worker\'s deny rules', async (t) => {
     const plan = JSON.parse(out.find((l) => l.startsWith('{')));
     assert.deepEqual(plan.workers.map((w) => w.deny), [[], ['push']]);
     assert.equal(existsSync(join(plan.state_root)), false);
+});
+
+test('a start names each worker whose claude asks whether to trust its folder, and the pane to answer in', async (t) => {
+    const { config, out, deps } = setup(t);
+    await runStart({ config }, { ...deps, sendToWorker: async (_s, id) => (id === pane(1) ? { sent: false, typed: false, refused: ASKS_TRUST } : { sent: true }) });
+    const said = out.filter((l) => l.includes('trust'));
+    assert.equal(said.length, 1);
+    assert.match(said[0], new RegExp(`'dev'.*pane ${pane(1)}.*${tmpdir()}`));
+    assert.doesNotMatch(out.join('\n'), /NOT delivered/, 'the notice comes by itself: nothing for the user to type');
 });
 
 test('a team started under MY_TEAM_STATE_ROOT_BASE: its workers are told that base', async (t) => {

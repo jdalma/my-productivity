@@ -10,13 +10,13 @@ final class Tower {
     private(set) var myTeamError: String?
     /// Past sessions, newest first. Its own loop: the first scan takes 2-3 s and must not delay the board.
     private(set) var history: [HistorySession] = []
-    /// The history has been read once: until then 팀 실행 cannot tell a team with a stopped run from one without (T208).
+    /// The history has been read once: until then 실행 cannot tell a team with a stopped run from one without (T208).
     private(set) var historyRead = false
     /// A row the dropdown asked the board to select; the board takes it, open already or opening now.
     var boardSelectRequest: RowID?
     /// A screen the app opens by itself (a started team's): not counted in `screenPicks`, which are the user's (R158 L1).
     var appSelectRequest: RowID?
-    /// Screens the board has gone to: a 팀 실행 opens its team's screen only when none was picked since (T164 U32).
+    /// Screens the board has gone to: a 실행 opens its team's screen only when none was picked since (T164 U32).
     var screenPicks = 0
     /// A task board link's file for the board window's editor (D#17); the board takes it with the row it selects.
     var ideOpenRequest: IdeOpenRequest?
@@ -30,9 +30,11 @@ final class Tower {
     private(set) var resumes = SessionResumes()
     /// Resumed sessions the board now has, by transcript path: each one's screen takes the place of its history row's.
     var resumedRows: [String: RowID] = [:]
-    /// The team configs in `~/teams` the 팀 실행 menu offers, read with each collection.
+    /// What 새 세션… has written so far: it outlives the sheet, and a start that failed puts its own back.
+    var newSession = NewSession()
+    /// The team configs in `~/teams` the 실행 menu offers, read with each collection.
     private(set) var teamConfigList = TeamConfigList()
-    /// What each 팀 실행 line would start, by team (`launchWorkerCounts`).
+    /// What each 실행 line would start, by team (`launchWorkerCounts`).
     private(set) var launchWorkers: [String: Int] = [:]
     /// Task boards of the running teams that keep one (T70), read only while the board or a task board window is open.
     private(set) var taskBoards: [String: TaskBoardState] = [:]
@@ -124,8 +126,16 @@ final class Tower {
             notifier?.post(s, title: displayTitle(s, in: next))
         }
         board = next
+        for team in launches.sessionsToShow(running: runningTeams(next), picks: screenPicks) {
+            let dev = next.teams.first { $0.name == team }?.workers.first { $0.role == "orchestrator" && $0.alive }
+            appSelectRequest = dev.map { .live($0.session.rowID) } ?? .team(team)
+        }
         for late in launches.settle(running: runningTeams(next), now: Date()) {
-            show(teamNeverShowedFailure(team: late.team, config: late.config))
+            if let asked = late.session {
+                sessionFailed(asked, CommandError(argv: [], output: "my-team solo는 끝났지만 \(Int(TeamLaunches.wait))초 안에 세션이 보드에 보이지 않았습니다."))
+            } else {
+                show(teamNeverShowedFailure(team: late.team, config: late.config))
+            }
         }
         shutdowns.settle(running: runningTeams(next))
         await settleResumes(next)
@@ -312,7 +322,7 @@ final class Tower {
         startTeam(teamRun.team, config: path)
     }
 
-    /// 팀 실행: a team with a stopped run in the history comes back as that run, each worker resuming its last
+    /// 실행: a team with a stopped run in the history comes back as that run, each worker resuming its last
     /// conversation; one with none starts from `config` with `--continue` (T208). Either way it starts in the background,
     /// with no terminal window, and its screen opens; a team that already runs only has its screen opened.
     func launchTeam(_ config: TeamConfig) {
@@ -321,6 +331,29 @@ final class Tower {
         if isRunning(config.team) { return showTeam(config.team) }
         guard launches.begin(config.team, at: Date(), picks: screenPicks) else { return }
         startTeam(config.team, config: config.path)
+    }
+
+    /// The dev's screen opens once the board sees the session run.
+    func openSession() {
+        let asked = newSession
+        let running = board.map(runningTeams) ?? []
+        let team = soloTeamName(folder: asked.folder) { running.contains($0) || launches.holds($0) }
+        guard launches.begin(team, at: Date(), picks: screenPicks, session: asked) else { return }
+        newSession.purpose = ""
+        Task {
+            do {
+                try await FocusRunner.run([soloArgv(team: team, purpose: asked.purpose, myTeam: myTeamBin)],
+                                          env: myTeamEnvironment(), cwd: asked.folder, timeout: teamStartTimeout)
+                _ = launches.ran(team, config: asked.folder, at: Date(), picks: screenPicks)
+            } catch {
+                launches.cancel(team)
+                sessionFailed(asked, error)
+            }
+        }
+    }
+
+    private func sessionFailed(_ asked: NewSession, _ error: any Error) {
+        show(sessionFailure(asked, kept: newSession.takeBack(asked), error: error))
     }
 
     private func isRunning(_ team: String) -> Bool { board.map { runningTeams($0).contains(team) } ?? false }

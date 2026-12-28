@@ -104,7 +104,7 @@ func folderIsGone(_ cwd: Any?, home: String = homeDirectory()) -> Bool {
     return !(FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue)
 }
 
-/// The config in `dir` that names `team`: the one 팀 실행 lists for it (`teamConfigs`), so 팀 실행 and the resume of
+/// The config in `dir` that names `team`: the one 실행 lists for it (`teamConfigs`), so 실행 and the resume of
 /// a stopped team start from the same file (T208). The `.resume.json` the board wrote last time is never the base:
 /// it carries old session ids.
 func teamConfigPath(named team: String, in dir: String) -> String? {
@@ -124,10 +124,13 @@ struct TeamLaunches {
         var at: Date
         /// The board's screen picks when the user clicked: another pick since means they moved on.
         var picks: Int
-        /// Set once `my-team start` returned, with the config it started from.
+        /// Set once `my-team start` returned, with the config it started from; a new session's folder.
         var config: String?
-        /// The board saw it run before its start returned: no 띄우는 중 line, kept for `ran` to open its screen.
+        /// The board saw it run before its start returned: no 띄우는 중 line, kept for `ran` to open its screen
+        /// (a new session's is open by then).
         var seen = false
+        /// What a 새 세션… asked for; nil for a team started from a config.
+        var session: NewSession?
     }
     private var started: [String: Launch] = [:]
 
@@ -135,13 +138,21 @@ struct TeamLaunches {
     func pending(_ team: String) -> Bool { started[team].map { !$0.seen } ?? false }
 
     /// false while `team` is already being started.
-    mutating func begin(_ team: String, at now: Date, picks: Int = 0) -> Bool {
+    mutating func begin(_ team: String, at now: Date, picks: Int = 0, session: NewSession? = nil) -> Bool {
         guard started[team] == nil else { return false }
-        started[team] = Launch(at: now, picks: picks)
+        started[team] = Launch(at: now, picks: picks, session: session)
         return true
     }
 
     mutating func cancel(_ team: String) { started[team] = nil }
+
+    func holds(_ team: String) -> Bool { started[team] != nil }
+
+    /// The new sessions the board sees run for the first time, asked before `settle` counts them as seen. Their screens
+    /// open now, before `my-team solo` returns: claude may ask there whether to trust the folder.
+    func sessionsToShow(running: Set<String>, picks: Int) -> [String] {
+        started.filter { team, l in l.session != nil && !l.seen && l.picks == picks && running.contains(team) }.keys.sorted()
+    }
 
     /// The teams being started and not yet seen running, by name.
     var teams: [String] { started.filter { !$0.value.seen }.keys.sorted() }
@@ -163,14 +174,14 @@ struct TeamLaunches {
     /// Drops the teams that run now, and returns the ones whose start returned `wait` ago with no team on the board:
     /// a failure to say, not a line that goes (T164 U31). A start still running is left to its own timeout; one whose
     /// team already runs is kept as seen until it returns, which opens its screen (R158 S1).
-    mutating func settle(running: Set<String>, now: Date) -> [(team: String, config: String)] {
-        var late: [(team: String, config: String)] = []
+    mutating func settle(running: Set<String>, now: Date) -> [(team: String, config: String, session: NewSession?)] {
+        var late: [(team: String, config: String, session: NewSession?)] = []
         for team in running where started[team]?.config == nil { started[team]?.seen = true }
         started = started.filter { team, l in
             if running.contains(team) { return l.config == nil }
             if l.seen { return true }
             guard let config = l.config, now.timeIntervalSince(l.at) >= Self.wait else { return true }
-            late.append((team, config))
+            late.append((team, config, l.session))
             return false
         }
         return late.sorted { $0.team < $1.team }
@@ -205,7 +216,7 @@ let newTeamPrompt = """
     worktree를 만들어 그 폴더를 cwd로 쓴다(읽기만 하는 워커는 원래 폴더를 써도 된다). \
     같은 이름의 파일이 있으면 덮어쓰기 전에 묻는다. 내가 확인하면 `my-team start --config <그 파일>` 로 띄운다. \
     띄운 뒤에는 Control Tower 보드의 사이드바에 그 팀이 보이고, 팀 줄을 누르면 앱 안에서 모든 워커의 pane을, 워커 줄을 누르면 그 워커의 터미널을 본다고 알려 준다. \
-    다음부터는 보드의 팀 실행 메뉴에서 그 팀을 고르면 앱이 터미널 창 없이 띄운다고도 알려 준다.
+    다음부터는 보드의 실행 메뉴에서 그 팀을 고르면 앱이 터미널 창 없이 띄운다고도 알려 준다.
     """
 
 /// The config a stopped team starts from. Its workers are the ones its last run had (the manifest keeps workers
@@ -247,7 +258,7 @@ enum TeamLaunchError: LocalizedError {
     }
 }
 
-/// A team config in `~/teams` the 팀 실행 menu offers.
+/// A team config in `~/teams` the 실행 menu offers.
 struct TeamConfig: Equatable {
     let team: String
     let path: String
@@ -314,7 +325,7 @@ func teamConfigs(in dir: String) -> TeamConfigList {
     return TeamConfigList(configs: configs.sorted { $0.team < $1.team }, unreadable: unreadable)
 }
 
-/// 팀 실행's `my-team start` of the config at `config`, run by the app with no terminal window: `--continue` keeps a
+/// 실행's `my-team start` of the config at `config`, run by the app with no terminal window: `--continue` keeps a
 /// stopped team's mail and work files (a team with none starts new), `--detached` makes no terminal of its own. The
 /// app's team screen attaches to it.
 func teamStartArgv(config: String, myTeam: String) -> [String] {
@@ -330,16 +341,15 @@ func writeTeamConfig(_ data: Data, to path: String) throws {
     try (data + Data("\n".utf8)).write(to: URL(fileURLWithPath: path))
 }
 
-/// The 팀 실행 failure alert: my-team's last stderr line, or its exit code, then the command to try by hand with the
+/// The 실행 failure alert: what my-team said (`myTeamSaid`), then the command to try by hand with the
 /// team's own config.
 func teamStartFailure(team: String, config: String, _ error: any Error) -> Failure {
-    let said: String
-    if let e = error as? CommandError {
-        said = e.output.split(separator: "\n").last.map(String.init) ?? "my-team이 \(e.status)로 끝났습니다."
-    } else {
-        said = error.localizedDescription
-    }
-    return teamStartFailure(team: team, config: config, said: said)
+    teamStartFailure(team: team, config: config, said: myTeamSaid(error))
+}
+
+func myTeamSaid(_ error: any Error) -> String {
+    guard let e = error as? CommandError else { return error.localizedDescription }
+    return e.output.split(separator: "\n").last.map(String.init) ?? "my-team이 \(e.status)로 끝났습니다."
 }
 
 /// my-team refused the start because the team runs already: one started elsewhere a moment ago, which the board has
@@ -410,7 +420,7 @@ let shutdownTimeout: TimeInterval = 30
 /// The 팀 종료 dialog's message (T206 §1): what ends at once and what stays.
 func shutdownMessage(workers: Int) -> String {
     "워커 \(workers)개와 tmux 세션이 바로 끝나고, 응답 중인 워커는 중간에 멈춥니다. "
-        + "작업판·메일·manifest는 남아 있어, ‘팀 실행’으로 다시 띄우면 워커마다 새 대화에서 작업판·마지막 handoff·메일로 이어갑니다. "
+        + "작업판·메일·manifest는 남아 있어, ‘실행’으로 다시 띄우면 워커마다 새 대화에서 작업판·마지막 handoff·메일로 이어갑니다. "
         + "오래 쉴 예정이면 종료 전에 PM에서 /my-team-handoff를 실행하세요."
 }
 
@@ -432,7 +442,7 @@ func lastRuns(_ history: [HistorySession]) -> [String: TeamLastRun] {
     return last
 }
 
-/// 팀 실행's order: the team run last first, then the teams with no run in the history by name.
+/// 실행's order: the team run last first, then the teams with no run in the history by name.
 func launchOrder(_ configs: [TeamConfig], last: [String: TeamLastRun]) -> [TeamConfig] {
     configs.sorted { a, b in
         switch (last[a.team].flatMap { parseISO($0.updatedAt) }, last[b.team].flatMap { parseISO($0.updatedAt) }) {
@@ -444,7 +454,7 @@ func launchOrder(_ configs: [TeamConfig], last: [String: TeamLastRun]) -> [TeamC
     }
 }
 
-/// How 팀 실행 starts a team: a stopped run in the history comes back with that run's workers, each in a new
+/// How 실행 starts a team: a stopped run in the history comes back with that run's workers, each in a new
 /// conversation (`Tower.resumeTeam`); a team with none starts from its config with `--continue`.
 enum TeamLaunchPlan: Equatable {
     case resume(TeamRun)
@@ -455,7 +465,7 @@ func launchPlan(_ config: TeamConfig, last: [String: TeamLastRun]) -> TeamLaunch
     last[config.team].map { .resume($0.run) } ?? .start
 }
 
-/// When a team last ran, as 팀 실행 shows it (T209): `오늘 14:30`, `어제 09:05`, `11-17 22:40` this year, else
+/// When a team last ran, as 실행 shows it (T209): `오늘 14:30`, `어제 09:05`, `11-17 22:40` this year, else
 /// `2025-12-03`; 24-hour, on the user's calendar and time zone.
 func lastRunTime(_ iso: String, now: Date, calendar: Calendar = .current) -> String? {
     guard let ms = parseISO(iso) else { return nil }
@@ -476,7 +486,7 @@ func lastRunTime(_ iso: String, now: Date, calendar: Calendar = .current) -> Str
     return format("yyyy-MM-dd")
 }
 
-/// A 팀 실행 menu line's second line: its group when the config names one, when the team last ran, or that it runs
+/// A 실행 menu line's second line: its group when the config names one, when the team last ran, or that it runs
 /// or is being started, then its size.
 func launchItemSubtitle(workers: Int, last: TeamLastRun?, running: Bool, launching: Bool, now: Date, group: String? = nil) -> String {
     let when = running ? "실행 중" : launching ? "띄우는 중" : last.flatMap { lastRunTime($0.updatedAt, now: now) } ?? "기록 없음"
@@ -506,7 +516,7 @@ func resumeConfig(for run: TeamRun, history: [HistorySession], teams: String = t
     return resumeConfig(base, run: sessions, roster: roster ?? [])
 }
 
-/// The worker count each 팀 실행 line shows: what picking it starts (T208 R5 S1). A team with a run in the history
+/// The worker count each 실행 line shows: what picking it starts (T208 R5 S1). A team with a run in the history
 /// resumes that run's workers; one without starts its config's.
 func launchWorkerCounts(_ configs: [TeamConfig], history: [HistorySession], teams: String = teamsDir,
                         stateBase: String = stateRootBase()) -> [String: Int] {
@@ -517,7 +527,7 @@ func launchWorkerCounts(_ configs: [TeamConfig], history: [HistorySession], team
     })
 }
 
-/// A 팀 실행 menu line's tooltip: its file, when it last ran, and what picking it does; the team's other files.
+/// A 실행 menu line's tooltip: its file, when it last ran, and what picking it does; the team's other files.
 func launchItemTooltip(_ config: TeamConfig, last: TeamLastRun?, running: Bool, home: String, now: Date) -> String {
     var lines = [abbreviate(config.path, home: home)] + (config.group.map { ["그룹 \($0)"] } ?? [])
     if running {

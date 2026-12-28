@@ -336,7 +336,7 @@ func transcriptSizeLabel(_ bytes: Int?) -> String? {
 }
 
 /// What the history list shows: the single terminals of one agent. A team's workers are never single terminals,
-/// whatever agent they ran: a stopped team is started again from 팀 실행 (T208).
+/// whatever agent they ran: a stopped team is started again from 실행 (T208).
 enum HistoryFilter: Hashable {
     case claude, codex
 
@@ -923,6 +923,14 @@ func workerRow(ofPane pane: String, in board: Board, home: String) -> RowID? {
         .first { $0.teamName != nil && $0.session.tmux?.pane == pane }?.id
 }
 
+/// The row `id` goes on as once the board knows the process in its pane: until then its pid is 0 (`Session.rowID`), as
+/// while a claude just started asks whether to trust its folder. nil when the row stays what it is.
+func knownRow(of id: RowID, in board: Board) -> RowID? {
+    guard case .live(let row) = id, row.hasSuffix("#0"),
+          let s = sessions(board).first(where: { "\($0.handle)#0" == row }), s.pid != 0 else { return nil }
+    return .live(s.rowID)
+}
+
 /// Whether `screen`'s terminal takes a request for the keyboard: not while its editor shows over it, where the keys
 /// would go to a tmux pane out of sight.
 func terminalTakesKeyboard(_ screen: Screen, board: Board, liveRows: [LiveRow], screens: IdeScreens) -> Bool {
@@ -1003,6 +1011,10 @@ struct ScreenHistory: Equatable {
         guard screen != current else { return }
         screens = Array(screens[...index].suffix(Self.limit - 1)) + [screen]
         index = screens.count - 1
+    }
+
+    mutating func rename(_ row: RowID, to next: RowID) {
+        for i in screens.indices where screens[i].row == row { screens[i].row = next }
     }
 
     mutating func back() { if canGoBack { index -= 1 } }

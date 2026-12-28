@@ -409,7 +409,7 @@ name):
 
 - `start` keeps it in the manifest; `status --json` (and `--all --json`) reports it per team as `group` (null
   when the config names none).
-- Control Tower shows it on the team's 팀 실행 line and in its running team's tooltip, and a search for it finds
+- Control Tower shows it on the team's line in the 실행 menu and in its running team's tooltip, and a search for it finds
   the team.
 - Each feature team keeps its own `team_name`, and so its own board, goals and handoffs. Two configs with one
   `team_name` share one state_root: give each feature its own name and put what they share in `group`.

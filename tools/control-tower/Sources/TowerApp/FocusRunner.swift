@@ -15,14 +15,14 @@ enum FocusRunner {
     /// Under `TOWER_DRY_RUN` each command is written to that file instead of run, and counts as done (T96).
     /// `env` replaces the app's environment for the commands (my-team's, `myTeamEnvironment`); nil keeps it.
     /// A command still running after `timeout` seconds is sent SIGTERM and counts as failed.
-    static func run(_ commands: [[String]], env: [String: String]? = nil, timeout: TimeInterval? = nil,
+    static func run(_ commands: [[String]], env: [String: String]? = nil, cwd: String? = nil, timeout: TimeInterval? = nil,
                     dryRun: String? = towerDryRun) async throws {
         for argv in commands {
             let argv = resolved(argv)
             if let dryRun {
-                recordDryRun(shellCommandLine(argv), to: dryRun)
+                recordDryRun((cwd.map { "cd \(shellCommandLine([$0])) && " } ?? "") + shellCommandLine(argv), to: dryRun)
             } else {
-                try await exec(argv, env: env, timeout: timeout)
+                try await exec(argv, env: env, cwd: cwd, timeout: timeout)
             }
         }
     }
@@ -34,7 +34,7 @@ enum FocusRunner {
         return argv[0] == "tmux" ? tmux + argv.dropFirst() : ["/usr/bin/\(argv[0])"] + argv.dropFirst()
     }
 
-    private static func exec(_ argv: [String], env: [String: String]?, timeout: TimeInterval?) async throws {
+    private static func exec(_ argv: [String], env: [String: String]?, cwd: String?, timeout: TimeInterval?) async throws {
         let err = childPipe()
         // Drain stderr while the child runs: a full pipe (64 KB) would block it from exiting.
         let drained = Task.detached { await onOwnThread { err.fileHandleForReading.readDataToEndOfFile() } }
@@ -47,7 +47,7 @@ enum FocusRunner {
                 let pid: pid_t
                 do {
                     // not Foundation's Process: a Hangul name (a tmux session's, a team's) reaches the program as it is
-                    pid = try startProgram(argv[0], Array(argv.dropFirst()), env: env ?? ProcessInfo.processInfo.environment,
+                    pid = try startProgram(argv[0], Array(argv.dropFirst()), env: env ?? ProcessInfo.processInfo.environment, cwd: cwd,
                                            stdin: nil, stdout: nil, stderr: err.fileHandleForWriting.fileDescriptor) { code in
                         state.withLock { $0.ended = true }
                         exited.signal()

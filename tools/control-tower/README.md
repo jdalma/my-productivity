@@ -2,7 +2,7 @@
 
 One view of every my-team worker and every Claude Code / Codex session on this Mac: who is waiting for you, for how long, and a click to jump to that tmux pane.
 
-Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a tmux session of its own runs `claude --resume <id>` or `codex resume <id>` in that session's directory, and the app's terminal shows it); starting a team in the background (팀 실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); and writing the `아주 자세히` version of a report, ticket or decision when they press that button. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session (only the tmux session of a resume that failed), and never reads a my-team mailbox in a way that consumes it.
+Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a tmux session of its own runs `claude --resume <id>` or `codex resume <id>` in that session's directory, and the app's terminal shows it); starting a session or a team in the background (실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); and writing the `아주 자세히` version of a report, ticket or decision when they press that button. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session (only the tmux session of a resume that failed), and never reads a my-team mailbox in a way that consumes it.
 
 A Swift package for macOS 14+. `TowerCore` collects and judges, `TowerApp` is the menu bar app, and `tower-cli` prints the same data for scripts.
 
@@ -94,9 +94,18 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   The line's context menu has 작업판 열기 (with a task board) and 팀 종료…, also a VoiceOver action. A dialog asks
   first (취소 is the default button: Return and Esc do not shut down); 팀 종료 runs `my-team shutdown --team <name>`
   without a shell or a terminal. The line then shows a spinner in place of its counts until the team leaves the
-  running list (팀 실행 then lists it with its last run); on a failure, or when my-team has not ended within 30
+  running list (실행 then lists it with its last run); on a failure, or when my-team has not ended within 30
   seconds (it is then stopped), it comes back at once and an alert shows my-team's last stderr line.
-- 팀 실행 (the running list's head) is a menu: the team configs in `~/teams/*.json`, one per `team_name` (the newest
+- 실행 (the running list's head) is a menu: 새 세션…, then the teams.
+- 새 세션… asks for a folder (the ones the history's sessions worked in, newest first, without git worktrees; or
+  폴더 고르기…) and what the session is for, which may be left empty. 열기 runs, in that folder and in the background,
+  `my-team solo --name <name> [--purpose <text>] --detached -- --dangerously-skip-permissions`: a team of dev and
+  reviewer named `solo-<folder>`, numbered (`solo-<folder>-2`) while one of that name runs. A stopped one of the same
+  name is moved aside to `.bak` by my-team. dev's screen opens as soon as the board sees the team run, before
+  my-team returns, since claude may ask there whether to trust the folder; it does not open when the user picked
+  another screen meanwhile. When the session does not start, an alert says why and the purpose is back in 새 세션…
+  (in the alert itself when another one has been written since). 취소 keeps what was written too.
+- The teams in the 실행 menu are the team configs in `~/teams/*.json`, one per `team_name` (the newest
   file; the resume of a stopped run reads the same one), leaving out the board's `*.resume.json` and any file with
   `.bak` in its name; the team's other files are named in the tooltip. Each line's second line reads
   `<when> · 워커 N`: when the team's newest session in the history last changed (`오늘 14:30`, `어제 09:05`,
@@ -115,7 +124,7 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   never written. Until the board sees the team run, a `띄우는 중` line holds its place at the top of the running teams;
   a start that fails or runs past 120 seconds shows an alert with my-team's last stderr line.
 - 기록 (history): the ended Claude Code or Codex sessions outside any team, newest first, Claude or Codex picked
-  above the list. A team's workers are not listed there: 팀 실행 starts a stopped team again.
+  above the list. A team's workers are not listed there: 실행 starts a stopped team again.
 - Worker line: under an unfolded team, each worker's state icon, name, folder (when it is not the name) and time in
   the state. The icon: a spinner while it works, a red mark for a permission prompt, a green check when done, a red
   cross when its pane has no process but a shell (프로세스 없음), and an orange hand only for a worker the user owes an

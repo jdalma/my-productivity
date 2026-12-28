@@ -23,7 +23,7 @@ import { basename, dirname, join, normalize, sep } from 'path';
 import { loadConfig, autoDiscoverConfig, missingKnowledge, parseInlineWorkerSpec, validateConfig } from '../config/parser.js';
 import { getStateRootBase } from '../lib/state-root.js';
 import {
-    createTeamSession, killTeamSession, sendToWorker, spawnWorkerInPane, waitForPaneReady,
+    ASKS_TRUST, createTeamSession, killTeamSession, sendToWorker, spawnWorkerInPane, waitForPaneReady,
     isUnixLikeOnWindows, sanitizeName,
 } from '../lib/tmux-session.js';
 import { tmuxExecAsync } from '../lib/tmux-utils.js';
@@ -33,7 +33,7 @@ import { tryPidLock } from '../lib/pid-lock.js';
 import { AGENT_CLI, manifestEntry, overlayPathOf, prepareWorker, rosterEntry } from '../lib/worker-launch.js';
 import { shellQuote } from '../lib/worker-guard.js';
 import { listPanes, runningByManifest } from '../lib/team-liveness.js';
-import { lastHandoff, sendStartupNotices, startupNotice } from '../lib/startup-notice.js';
+import { lastHandoff, sendStartupNotices, startupNotice, trustLine } from '../lib/startup-notice.js';
 import { mailAndState } from './status.js';
 import { decisionsOf } from '../board/core/queries.js';
 import { TERMINAL } from '../board/core/rules.js';
@@ -447,10 +447,14 @@ export async function runStart(opts, deps = {}) {
         notices.push({ name: w.name, pane_id: w.pane_id, notice });
     }
     for (const { name, refused } of await sendStartupNotices(session.sessionName, notices, _sendToWorker)) {
+        if (refused === ASKS_TRUST) {
+            console.warn(trustLine(manifest.workers.find((w) => w.name === name)));
+            continue;
+        }
         const { pane_id, notice } = notices.find((n) => n.name === name);
         console.warn(`[my-team] startup notice NOT delivered to '${name}' (pane ${pane_id}): ${refused}. Check that pane, then type: ${notice}`);
     }
-    console.log('[my-team] Startup notices sent. Team is live.');
+    console.log('[my-team] Team is live.');
 
     // In detached mode the host pane is just an empty shell that no one is
     // typing in — auto-start `my-team monitor` there so the user sees

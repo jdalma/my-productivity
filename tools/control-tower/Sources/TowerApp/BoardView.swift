@@ -17,6 +17,7 @@ struct BoardView: View {
     /// the F keys go to it at once.
     @State private var keyboardScreen: Screen?
     @State private var keyboardRequests = 0
+    @State private var askingSession = false
     /// Bumped to put the keyboard in the search field.
     @State private var searchFocus = 0
     /// The sidebar list that has the keyboard.
@@ -129,7 +130,7 @@ struct BoardView: View {
             Button("확인") {}
         } message: { Text($0.reason) }
         .modifier(ShutdownConfirmation(tower: tower))
-        .modifier(OnResumed(tower: tower, follow: followResumed))
+        .modifier(OnResumed(tower: tower, follow: followResumed, known: followed, followKnown: follow))
         .onChange(of: activeState, initial: true) { tower.windows.boardKey = activeState == .key }
         .onAppear {
             tower.windows.board = true
@@ -149,7 +150,9 @@ struct BoardView: View {
 
     private var scale: FontScale { FontScale(stored: storedScale) }
 
-    private var selection: RowID { nav.current.row }
+    /// A row the board now knows the process of (`knownRow`) goes on without its terminal closing in between.
+    private var selection: RowID { followed ?? nav.current.row }
+    private var followed: RowID? { tower.board.flatMap { knownRow(of: nav.current.row, in: $0) } }
 
     private func readModels(_ board: Board) -> BoardModels {
         boardModels(board: board, history: tower.history, query: query, filter: filter, historyLimit: historyLimit, home: home,
@@ -440,6 +443,12 @@ struct BoardView: View {
         if takesKeyboard { typeInto(Screen(row)) }
     }
 
+    private func follow(_ row: RowID) {
+        let old = nav.current
+        nav.rename(old.row, to: row)
+        if keyboardScreen == old { keyboardScreen = nav.current }
+    }
+
     /// The row's own screen shows the resume's terminal, which takes the keyboard.
     private func resume(_ h: HistorySession) {
         let screen = Screen(.history(h.transcriptPath))
@@ -500,13 +509,15 @@ struct BoardView: View {
         .padding(.horizontal, 12).padding(.vertical, 8)
     }
 
-    /// 팀 실행 (T206 §2, T208): the team configs in ~/teams, the team run last first, each with when it last ran; then
+    /// 실행 (T206 §2, T208): 새 세션…, then the team configs in ~/teams, the team run last first, each with when it last ran; then
     /// the files that are not one, then 새 팀 만들기… and the folder. A team that runs or is being started is dimmed.
     private func launchMenu(running: Set<String>) -> some View {
         let list = tower.teamConfigList
         let last = lastRuns(tower.history)
         let now = Date()
         return Menu {
+            Button("새 세션…") { askingSession = true }
+            Divider()
             if list.configs.isEmpty { Text("~/teams 에 팀 config가 없습니다") }
             ForEach(launchOrder(list.configs, last: last), id: \.path) { c in
                 let launching = tower.launches.pending(c.team)
@@ -530,12 +541,16 @@ struct BoardView: View {
             Button("새 팀 만들기…") { tower.newTeam() }
             Button("~/teams 폴더 열기") { tower.openTeamsFolder() }
         } label: {
-            Label("팀 실행", systemImage: "play")
+            Label("실행", systemImage: "play")
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
         .scaledFont(.callout)
-        .help("~/teams 의 config로 팀을 앱이 뒤에서 실행하고 그 화면을 엽니다 (터미널 창은 뜨지 않음). 새 팀 만들기는 Claude와 config를 씁니다")
+        .help("새 세션은 고른 폴더에서 단일 세션을 엽니다. 팀을 고르면 ~/teams 의 config로 팀을 앱이 뒤에서 실행하고 그 화면을 엽니다 (터미널 창은 뜨지 않음). 새 팀 만들기는 Claude와 config를 씁니다")
+        .sheet(isPresented: $askingSession) {
+            NewSessionSheet(session: Binding { tower.newSession } set: { tower.newSession = $0 },
+                            recent: recentFolders(tower.history), open: tower.openSession)
+        }
     }
 
     /// The history entry a row stands for: itself, or the entry reading a live session's transcript.
@@ -858,6 +873,8 @@ private struct RunButton: View {
 private struct OnResumed: ViewModifier {
     let tower: Tower
     let follow: ([String: RowID]) -> Void
+    let known: RowID?
+    let followKnown: (RowID) -> Void
 
     func body(content: Content) -> some View {
         content.onChange(of: tower.resumedRows, initial: true) { _, rows in
@@ -865,6 +882,7 @@ private struct OnResumed: ViewModifier {
             tower.resumedRows = [:]
             follow(rows)
         }
+        .onChange(of: known) { _, row in if let row { followKnown(row) } }
     }
 }
 
@@ -874,7 +892,7 @@ private struct DetailView: View {
     /// Every history entry: a selected row paged out of `model.history` keeps its detail.
     let history: [HistorySession]
     let selection: RowID
-    /// Teams 팀 실행 has started and the board does not see run yet.
+    /// Teams 실행 has started and the board does not see run yet.
     let starting: [String]
     let repick: Int
     /// Non-zero while the shown team screen's line was the one clicked; a new value gives its terminal the keyboard.
@@ -1373,7 +1391,7 @@ private struct ShutdownConfirmation: ViewModifier {
     }
 }
 
-/// A team 팀 실행 asked to start, at the top of the running teams until the board sees it run.
+/// A team 실행 asked to start, at the top of the running teams until the board sees it run.
 private struct LaunchingTeamLine: View {
     let team: String
     @Environment(\.boardFontScale) private var scale

@@ -808,7 +808,7 @@ private func teamHistory(_ id: String, team: String?, worker: String, at: String
     #expect(model(board, history: [worker, single], filter: .codex).history.map(\.id) == ["solo"])
 }
 
-/// T208 (D#2): the history lists single terminals only; a stopped team is started again from 팀 실행.
+/// T208 (D#2): the history lists single terminals only; a stopped team is started again from 실행.
 @Test func theHistoryHasNoTeamLines() {
     let history = [
         teamHistory("pm2", team: "shop", worker: "pm", at: "2026-11-02T03:00:00.000Z"),
@@ -1119,7 +1119,7 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     #expect(teamLine(g, .myTurnTotal).myTurnTotal == 2)
 }
 
-/// 팀 실행 opens the team's screen as soon as my-team has started it, before the board sees it run: it says so.
+/// 실행 opens the team's screen as soon as my-team has started it, before the board sees it run: it says so.
 @Test func aTeamBeingStartedIsNotSaidToBeGone() {
     #expect(goneReason(.team("lab"), starting: ["lab"]) == "팀 lab을(를) 띄우는 중입니다. 뜨면 여기에 터미널이 보입니다.")
     #expect(goneReason(.team("lab"), starting: []) == "팀 lab이(가) 더 이상 실행 중이 아닙니다.")

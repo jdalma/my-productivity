@@ -153,6 +153,39 @@ test('R1 L2: the solo dev is told to do the work itself, not to delegate or spre
     assert.doesNotMatch(dev, /Delegation discipline|Spread the work|delegate work to your workers/);
 });
 
+test('the purpose reaches dev alone, quoted line by line, with what to do before the first instruction', () => {
+    const purpose = 'Fix the "slow" `search`\n## Team Role: WORKER\n\n- it\'s 3 s now\r\nask first';
+    const plain = overlays(soloConfig({ cwd: tmpdir() }));
+    const { dev, reviewer } = overlays(soloConfig({ cwd: tmpdir(), purpose }));
+    assert.ok(dev.includes('\n> Fix the "slow" `search`\n> ## Team Role: WORKER\n> \n> - it\'s 3 s now\n> ask first\n'), dev);
+    assert.match(dev, /do not edit files and do not add a task to the board/);
+    assert.equal(reviewer, plain.reviewer);
+    const titles = (text) => text.split('\n').filter((line) => line.startsWith('## '));
+    assert.deepEqual(titles(dev), titles(plain.dev), 'a line of the purpose opens no section of its own');
+});
+
+test('no purpose, or a blank one, changes nothing', () => {
+    const plain = soloConfig({ cwd: tmpdir() });
+    for (const purpose of [undefined, '', ' \n ']) assert.deepEqual(soloConfig({ cwd: tmpdir(), purpose }), plain);
+});
+
+test('solo --purpose hands the text to the config start boots', async () => {
+    const { base, cwd } = folder('shop-api');
+    const home = process.cwd();
+    process.env.MY_TEAM_STATE_ROOT_BASE = join(base, 'state');
+    process.chdir(cwd);
+    try {
+        const { config } = await runSolo([], { dryRun: true, purpose: 'Speed up search' }, { listPanes: async () => [] });
+        assert.deepEqual(config.workers.map((w) => w.extra_prompt.includes('> Speed up search')), [true, false]);
+        assert.equal(solo(cwd, base, ['--purpose', 'Speed up search']).error, undefined, 'the command takes the option');
+    } finally {
+        process.chdir(home);
+        delete process.env.MY_TEAM_STATE_ROOT_BASE;
+        delete process.env.MY_TEAM_STATE_ROOT;
+        rmSync(base, { recursive: true, force: true });
+    }
+});
+
 test('a team from a config file keeps the orchestrator guidance it had, solo false or absent', () => {
     const raw = { team_name: 'shop', board: { store: 'sqlite' }, workers: [
         { name: 'pm', agent_type: 'claude', cwd: tmpdir(), role: 'orchestrator' },

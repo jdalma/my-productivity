@@ -119,10 +119,13 @@ export function lastHandoff(team, worker, since, base = join(homedir(), '.my-tea
     return [join(bundles[0].path, 'workers', `${worker}.md`), join(bundles[0].path, 'team.md')].find((f) => existsSync(f)) ?? null;
 }
 
+export const trustLine = ({ name, pane_id: paneId, cwd }) => `[my-team] '${name}' waits for your answer in its pane (pane ${paneId}): claude asks whether to trust the folder it started in (${cwd}). `
+    + 'my-team does not answer it. Once you have trusted it there, the worker gets its startup notice by itself.';
+
 /** Types each worker's notice into its pane, skipping those with none; returns {name, refused} of those not delivered. */
 export async function sendStartupNotices(sessionName, workers, send = sendToWorker) {
     const results = await Promise.all(workers.map(async (w) => ({
-        name: w.name, ...(w.notice === null ? { sent: true } : await send(sessionName, w.pane_id, w.notice)),
+        name: w.name, ...(w.notice === null ? { sent: true } : await send(sessionName, w.pane_id, w.notice, { afterTrust: true })),
     })));
     return results.filter((r) => !r.sent).map(({ name, refused }) => ({ name, refused }));
 }

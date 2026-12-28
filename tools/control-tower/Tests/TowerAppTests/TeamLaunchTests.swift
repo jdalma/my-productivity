@@ -121,7 +121,7 @@ private func session(_ id: String, team: String?, worker: String, at: String, ag
     try write("other.json", "u", 1)
     try Data("not json".utf8).write(to: URL(fileURLWithPath: "\(dir)/broken.json"))
     #expect(teamConfigPath(named: "t", in: dir) == "\(dir)/new.json")
-    // 팀 실행 lists the same file for the team, so it and the resume of a stopped run start from one config
+    // 실행 lists the same file for the team, so it and the resume of a stopped run start from one config
     #expect(teamConfigs(in: dir).configs.first { $0.team == "t" }?.path == teamConfigPath(named: "t", in: dir))
     #expect(teamConfigPath(named: "none", in: dir) == nil)
 }
@@ -297,7 +297,7 @@ private final class Stubs {
     #expect(pathWithClaude("/a:/b", home: "/h") == "/a:/b:/h/.local/bin")
 }
 
-// MARK: - T207: 팀 실행 from ~/teams, 팀 종료 with a confirmation
+// MARK: - T207: 실행 from ~/teams, 팀 종료 with a confirmation
 
 @Test func theLaunchListIsOneConfigATeamWithoutResumeBackupOrBrokenFiles() throws {
     let dir = NSTemporaryDirectory() + "teams-\(UUID().uuidString)"
@@ -638,7 +638,7 @@ private final class Stubs {
     #expect(resumed.workers.map { $0["name"] as? String } == ["pm", "critic", "impl"])
 }
 
-/// 팀 실행 starts the team in the background with no terminal window (the user's request): my-team's own argv, no shell.
+/// 실행 starts the team in the background with no terminal window (the user's request): my-team's own argv, no shell.
 @Test func aTeamStartsDetachedFromItsConfigWithNoShell() throws {
     #expect(teamStartArgv(config: "/h/teams/x y.json", myTeam: "/bin/my-team")
         == ["/bin/my-team", "start", "--continue", "--config", "/h/teams/x y.json", "--detached"])

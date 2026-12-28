@@ -15,7 +15,7 @@ import { join } from 'node:path';
 
 import { sendToWorker, waitForPaneReady } from '../../src/lib/tmux-session.js';
 import { tmuxExec } from '../../src/lib/tmux-utils.js';
-import { fakeCli, submittedText, waitForFakeCli } from './fake-cli.js';
+import { fakeCli, submittedText, trustQuestion, waitForFakeCli } from './fake-cli.js';
 
 // a server of this file's own: no other test file can close its panes or type into them
 if (process.env.MY_TEAM_TEST_TMUX) {
@@ -69,7 +69,7 @@ test('a permission prompt gets no key at all: an Enter would approve what the wo
 });
 
 test('nothing is typed where the user is writing or choosing, and the result says why', { timeout: 180_000 }, async (t) => {
-    const unsent = /unsent text/, prompt = /waits for an answer/;
+    const unsent = /unsent text/, prompt = /waits for an answer/, trust = /whether to trust the folder/;
     const cases = {
         'a draft': [claude('\x1b[39m❯ hello draft 쓰던 글'), unsent],
         'a draft of two lines': [claude('\x1b[39m❯ first', '  second'), unsent],
@@ -90,6 +90,12 @@ test('nothing is typed where the user is writing or choosing, and the result say
         'a permission prompt': [PERMISSION, prompt],
         'a permission prompt, cursor on No': [PERMISSION.replace('❯ 1.', '  1.').replace('  3.', '❯ 3.'), prompt],
         'a menu, cursor on the second option': [MODEL_MENU, prompt],
+        'the trust question': [trustQuestion(), trust],
+        'the trust question in a narrow pane': [trustQuestion({ width: 40 }), trust],
+        'the trust question, cursor on Yes': [trustQuestion({ cursorOnYes: true }), trust],
+        'the trust question about a repository': [trustQuestion({ what: 'repository' }), trust],
+        'the trust question about a repository, cursor on Yes': [trustQuestion({ what: 'repository', cursorOnYes: true }), trust],
+        'the trust question about a repository and the home folder, wrapped': [trustQuestion({ what: 'repository and your\n home folder', cursorOnYes: true, width: 40 }), trust],
         'a Codex menu, cursor on the second option': ['  Update available\n\n  1. Update now\n› 2. Skip\n  3. Skip until next version\n\n  Press enter to continue', prompt],
     };
     const shown = await panes(t, Object.fromEntries(Object.entries(cases).map(([name, [screen]]) => [name, screen])));
@@ -99,6 +105,12 @@ test('nothing is typed where the user is writing or choosing, and the result say
         assert.equal(r.sent, false, name);
         assert.match(r.refused, cases[name][1], name);
     }
+});
+
+test('Codex\'s trust question, whose cursor starts on Yes, is answered with Enter before the text', { timeout: 180_000 }, async (t) => {
+    const { codexTrust } = await panes(t, { codexTrust: '  Do you trust the contents of this directory?\n\n› 1. Yes, continue\n  2. No, quit\n\n  Press enter to continue' });
+    assert.deepEqual(await sendToWorker('', codexTrust.id, TRIGGER, { waitMs: 500 }), { sent: true });
+    assert.match(await codexTrust.submitted(), /^\r/);
 });
 
 test('an empty input line takes the text, whatever the CLI suggests in it; so does one that holds only an earlier trigger', { timeout: 180_000 }, async (t) => {
@@ -111,6 +123,7 @@ test('an empty input line takes the text, whatever the CLI suggests in it; so do
         'a Gemini dialog quoted above': `${geminiDialog('run it')}\n${claude('\x1b[39m❯ ')}`,
         'an earlier trigger': claude('\x1b[39m❯ new-message:rv'),
         'a Gemini dialog left on screen above': `${geminiDialog('run it')}\n${gemini(GEMINI_EMPTY)}`,
+        'the trust question quoted above': `${trustQuestion()}\n${claude('\x1b[39m❯ ')}`,
         'a menu answered above': `${MODEL_MENU}\n${claude('\x1b[39m❯ ')}`,
     });
     const results = await Promise.all(Object.entries(shown).map(async ([name, p]) => [name, await sendToWorker('', p.id, TRIGGER, { waitMs: 500 }), await p.submitted()]));

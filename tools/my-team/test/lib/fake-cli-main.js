@@ -3,12 +3,19 @@
 // whole screen would push the line into tmux's history, where the submit check still finds it.)
 import { appendFileSync, readFileSync } from 'node:fs';
 
-const [log, screen] = process.argv.slice(2);
+const [log, screen, screenAfterEnter] = process.argv.slice(2);
+const show = (file) => process.stdout.write(readFileSync(file, 'utf-8').replace(/\n/g, '\r\n'));
+let answered = !screenAfterEnter;
 if (screen) {
     process.stdin.setRawMode(true);
-    process.stdout.write(readFileSync(screen, 'utf-8').replace(/\n/g, '\r\n'));
+    show(screen);
 }
 process.stdin.on('data', (typed) => {
     appendFileSync(log, typed);
     if (!screen) process.stdout.write('\x1b[1A\x1b[2K');
+    if (!answered && typed.includes('\r')) {
+        answered = true;
+        process.stdout.write('\x1b[2J\x1b[H');
+        show(screenAfterEnter);
+    }
 });

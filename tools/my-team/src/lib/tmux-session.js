@@ -641,10 +641,15 @@ export function messageStillInInputLine(captured, message) {
     return shown.includes(sent) || (line.scrolled && shown !== '' && sent.includes(shown));
 }
 
-/** A scrolled box shows only the end of what the line holds. */
+const lastTriggers = /(?:\s*new-message:[\w-]+)*\s*$/;
+
+/** True if nothing in the input line is the user's: only `message`, message triggers other senders of ours typed, or both. */
 export function holdsOnly(line, message) {
-    const shown = unspaced(line.text), sent = unspaced(message);
-    return shown === sent || (line.scrolled && shown !== '' && sent.endsWith(shown));
+    const sent = unspaced(message), text = line.text.normalize('NFC');
+    const whole = new RegExp([...sent].map((c) => c.replace(/\W/, '\\$&')).join('\\s*'), 'g');
+    const besideTriggers = (s) => unspaced(s.replace(lastTriggers, ''));
+    const rest = besideTriggers(text);
+    return text !== '' && (rest === '' || besideTriggers(text.replace(whole, ' ')) === '' || (line.scrolled && sent.endsWith(rest)));
 }
 
 /**
@@ -714,12 +719,17 @@ async function waitForFreePane(paneId, deadline, ownText = false) {
     }
 }
 
+function submitLater(paneId, text, ...typed) {
+    spawn(process.execPath, [join(import.meta.dirname, 'notice-after-trust.js'), paneId, text, ...typed], { detached: true, stdio: 'ignore' }).unref();
+}
+
 /**
  * Send a short trigger message to a worker pane via tmux send-keys, once nothing of the user's is open in the pane
  * (waitForFreePane). Never throws. Returns {sent: true}, or {sent: false, refused, typed}: `refused` says why, and
  * `typed` whether the text is in the input line all the same (say, a prompt came up before its Enter). With
- * `afterTrust`, a text refused for claude's trust question is sent once the user has trusted the folder. Message must be
- * <= 500 chars.
+ * `afterTrust`, a text refused for claude's trust question is sent once the user has trusted the folder. `sent` is also
+ * the answer for a CLI that has not shown the text yet: it may be stalled, and submitLater goes on without the caller.
+ * Message must be <= 500 chars.
  *
  * The cap is 500 (was 200) because a worker's join/startup notice embeds the
  * absolute path to its AGENTS.md overlay, and that path scales with team name
@@ -737,9 +747,7 @@ export async function sendToWorker(_sessionName, paneId, message, { waitMs = PAN
             await tmuxExecAsync(['send-keys', '-t', paneId, key]);
         };
         const before = await waitForFreePane(paneId, deadline);
-        if (before.blocker === ASKS_TRUST && afterTrust) {
-            spawn(process.execPath, [join(import.meta.dirname, 'notice-after-trust.js'), paneId, message], { detached: true, stdio: 'ignore' }).unref();
-        }
+        if (before.blocker === ASKS_TRUST && afterTrust) submitLater(paneId, message);
         if (before.blocker) return refuse(before.blocker);
         const paneBusy = paneHasActiveTask(before.text);
         if (paneHasTrustPrompt(before.text)) {
@@ -750,12 +758,14 @@ export async function sendToWorker(_sessionName, paneId, message, { waitMs = PAN
         typed = true;
         await sleep(150);
 
+        let shown = false;
         for (let round = 0; round < 7; round++) {
             await sleep(100);
             // The worker may have raised a permission modal between rounds (e.g.
             // it started acting on the text we just typed). Sending Enter now
             // would pick a modal option, not submit our line — wait it out.
-            const { blocker } = await waitForFreePane(paneId, deadline, true);
+            const { blocker, text: screen } = await waitForFreePane(paneId, deadline, true);
+            shown ||= messageStillInInputLine(screen, message);
             if (blocker) return refuse(`${blocker}; the text is in the input line, not submitted`);
             if (round === 0 && paneBusy) {
                 await sendKey('Tab'); await sleep(80); await sendKey('C-m');
@@ -764,9 +774,11 @@ export async function sendToWorker(_sessionName, paneId, message, { waitMs = PAN
             }
             await sleep(140);
             const { text } = await readPane(paneId);
-            // Submitted once the message leaves the INPUT line — not merely once
-            // it disappears from the whole screen (the transcript keeps an echo).
-            if (!messageStillInInputLine(text, message)) return { sent: true };
+            if (!messageStillInInputLine(text, message)) {
+                if (!shown) submitLater(paneId, message, 'typed');
+                return { sent: true };
+            }
+            shown = true;
             await sleep(140);
         }
         return refuse('Enter did not submit the text; it is still in the input line');

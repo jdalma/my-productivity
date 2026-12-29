@@ -145,6 +145,22 @@ test('tells an unsent notice from one the user has added to or cut', () => {
     assert.ok(!only(`${border}\n❯ \n${border}\n`));
 });
 
+test('takes message triggers beside the notice for ours, and no other text', () => {
+    const line = (text, scrolled = false) => ({ text, scrolled });
+    const ours = [
+        line(`${NOTICE} new-message:pm`), line(`new-message:pm${NOTICE}`), line(`${NOTICE}new-message:pm new-message:dev-2`),
+        line(`new-message:rv ${NOTICE} new-message:pm`), line(`${NOTICE.slice(40)} new-message:pm`, true),
+    ];
+    const drafts = [
+        line(`${NOTICE} new-message:pm look at`), line(`new-message:pm look at ${NOTICE}`), line(`${NOTICE} look at new-message:pm`),
+        line(`${NOTICE.slice(40)} new-message:pm`), line(`look at new-message:pm`, true), line(''),
+    ];
+    assert.deepEqual(ours.filter((l) => !holdsOnly(l, NOTICE)), []);
+    assert.deepEqual(drafts.filter((l) => holdsOnly(l, NOTICE)), []);
+    assert.ok(holdsOnly(line('new-message:pm-2 new-message:pm'), 'new-message:pm'));
+    assert.ok(!holdsOnly(line('new-message:pm look at new-message:rv'), 'new-message:pm'));
+});
+
 test('knows a Korean path in the input line, which Claude Code shows composed', () => {
     const typed = 'Follow /tmp/느린-검색/AGENTS.md'.normalize('NFD');
     const screen = `${border}\n❯ ${typed.normalize('NFC')}\n${border}\n`;

@@ -599,7 +599,7 @@ function paneTailContainsLiteralLine(captured, text) {
  * out. Claude Code then shows no marker and writes `↑ 5 more` into the upper
  * border; Codex keeps the marker and ends that row with a ↑.
  */
-function inputLine(screen, kept = screen) {
+export function inputLine(screen, kept = screen) {
     const rowsOf = (text) => text.replace(/\r/g, '').split('\n').map((l) => l.replace(/\s+$/u, ''));
     const rows = rowsOf(screen), keptRows = rowsOf(kept);
     const marker = /^\s*[›>❯]\s?/u;
@@ -618,6 +618,8 @@ function inputLine(screen, kept = screen) {
     return { text: text === GEMINI_PLACEHOLDER ? '' : text, scrolled: cut(at) || arrow.test(rows[at]) };
 }
 
+const unspaced = (text) => text.normalize('NFC').replace(/\s/g, '');
+
 /**
  * True if `message` is still sitting UNSENT in the worker's input line.
  *
@@ -635,9 +637,14 @@ export function messageStillInInputLine(captured, message) {
     // No prompt marker visible (e.g. a modal/transcript fills the tail);
     // fall back to the legacy whole-screen check rather than guess.
     if (line === null) return paneTailContainsLiteralLine(captured, message);
-    const unspaced = (text) => text.replace(/\s/g, '');
     const shown = unspaced(line.text), sent = unspaced(message);
     return shown.includes(sent) || (line.scrolled && shown !== '' && sent.includes(shown));
+}
+
+/** A scrolled box shows only the end of what the line holds. */
+export function holdsOnly(line, message) {
+    const shown = unspaced(line.text), sent = unspaced(message);
+    return shown === sent || (line.scrolled && shown !== '' && sent.endsWith(shown));
 }
 
 /**
@@ -672,16 +679,16 @@ const PANE_WAIT_MS = 20_000;
 
 export async function readPane(paneId) {
     const { stdout } = await tmuxExecAsync([
-        'display-message', '-p', '-t', paneId, '#{pane_in_mode}|#{pane_current_command}', ';',
+        'display-message', '-p', '-t', paneId, '#{pane_in_mode}|#{pane_pid}|#{pane_current_command}', ';',
         'capture-pane', '-e', '-p', '-t', paneId, '-S', '-80',
     ]);
     const end = stdout.indexOf('\n');
-    const [inMode, command] = stdout.slice(0, end).split('|');
-    return { scrolledBack: inMode !== '0', command, ...readScreen(stdout.slice(end + 1)) };
+    const [inMode, pid, command] = stdout.slice(0, end).split('|');
+    return { scrolledBack: inMode !== '0', pid, command, ...readScreen(stdout.slice(end + 1)) };
 }
 
 /** Why keys must not go into the pane now, or null. `ownText`: the text in the input line is ours. */
-function blockerOf({ scrolledBack, text, bright }, ownText) {
+export function blockerOf({ scrolledBack, text, bright }, ownText) {
     if (scrolledBack) return 'the user has scrolled back in it (copy-mode)';
     if (paneHasTrustPrompt(text)) return null;
     if (paneAsksTrust(text)) return ASKS_TRUST;

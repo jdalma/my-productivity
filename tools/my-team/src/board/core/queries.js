@@ -308,8 +308,8 @@ async function repeatedFailures(store) {
         }
     }
     const resolved = (name, w) => checks.some((c) => c.at > w.last && c.detail?.counts
-        && [...w.paths].every((p) => pathsOf(c.cmd).has(p))
-        && (c.cmd.includes(name) || (w.paths.size > 0 && testsOf(c) >= w.most * CLEARING_SHARE))
+        && (c.cmd.includes(name)
+            || (w.paths.size > 0 && [...w.paths].every((p) => pathsOf(c.cmd).has(p)) && testsOf(c) >= w.most * CLEARING_SHARE))
         && !c.detail.failures?.includes(name) && !c.detail.excused?.some((e) => e.name === name));
     return [...where].filter(([name, w]) => w.landings.size >= REPEATED && !resolved(name, w))
         .map(([name, w]) => ({ name, count: w.landings.size, landings: [...w.landings].sort() }))

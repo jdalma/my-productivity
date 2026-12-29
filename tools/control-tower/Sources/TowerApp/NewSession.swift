@@ -8,7 +8,7 @@ struct NewSession: Equatable {
 
     /// Puts back what a start that failed was asked for, unless another purpose has been written meanwhile.
     mutating func takeBack(_ asked: NewSession) -> Bool {
-        guard purpose.isBlank else { return false }
+        guard purpose.isBlank, !asked.purpose.isBlank else { return false }
         self = asked
         return true
     }
@@ -18,9 +18,11 @@ extension String {
     fileprivate var isBlank: Bool { allSatisfy(\.isWhitespace) }
 }
 
-/// The name of a new session's team: the one `my-team solo` gives a team in `folder`, numbered while `taken`. A folder
-/// my-team finds no name in (작업) gets `solo`.
-func soloTeamName(folder: String, taken: (String) -> Bool) -> String {
+/// The name of a new session's team: the one `my-team solo` gives a team in `folder`, numbered while a team of that name
+/// is `inUse` or has left its state in `stateBase`, which my-team would move aside. A folder my-team finds no name in
+/// (작업) gets `solo`.
+func soloTeamName(folder: String, stateBase: String, inUse: (String) -> Bool) -> String {
+    func taken(_ name: String) -> Bool { inUse(name) || FileManager.default.fileExists(atPath: "\(stateBase)/\(name)") }
     let limit = 50  // my-team refuses a longer name
     let words = basename(folder).lowercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) }
     func cut(_ name: String, to length: Int) -> String {
@@ -37,8 +39,46 @@ func soloTeamName(folder: String, taken: (String) -> Bool) -> String {
 
 /// The session's claude asks for no permission, as the user's own sessions do not.
 func soloArgv(team: String, purpose: String, myTeam: String) -> [String] {
-    [myTeam, "solo", "--name", team] + (purpose.isBlank ? [] : ["--purpose", purpose])
-        + ["--detached", "--", "--dangerously-skip-permissions"]
+    soloArgv(team, continues: false, purpose: purpose, launchArgs: ["--dangerously-skip-permissions"], myTeam: myTeam)
+}
+
+func reopenArgv(_ s: StoppedSession, myTeam: String) -> [String] {
+    soloArgv(s.team, continues: true, purpose: s.purpose, launchArgs: s.launchArgs, myTeam: myTeam)
+}
+
+private func soloArgv(_ team: String, continues: Bool, purpose: String, launchArgs: [String], myTeam: String) -> [String] {
+    [myTeam, "solo", "--name", team] + (continues ? ["--continue"] : []) + (purpose.isBlank ? [] : ["--purpose", purpose])
+        + ["--detached", "--"] + launchArgs
+}
+
+struct StoppedSession: Equatable {
+    let team: String
+    let folder: String
+    let purpose: String
+    let launchArgs: [String]
+    let startedAt: String
+    let folderGone: Bool
+}
+
+func stoppedSessions(running: Set<String>, stateBase: String = stateRootBase()) -> [StoppedSession] {
+    let teams = (try? FileManager.default.contentsOfDirectory(atPath: stateBase)) ?? []
+    return teams.compactMap { team -> StoppedSession? in
+        guard !running.contains(team), let data = FileManager.default.contents(atPath: "\(stateBase)/\(team)/manifest.json"),
+              let m = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              // the state my-team moved aside to .bak names its team, not its folder
+              m["solo"] as? Bool == true, m["team_name"] as? String == team,
+              let dev = (m["workers"] as? [[String: Any]])?.first(where: { $0["name"] as? String == "dev" }),
+              let folder = dev["cwd"] as? String
+        else { return nil }
+        return StoppedSession(team: team, folder: folder, purpose: m["purpose"] as? String ?? "", launchArgs: dev["launch_args"] as? [String] ?? [],
+                              startedAt: m["started_at"] as? String ?? "", folderGone: folderIsGone(folder))
+    }.sorted { ($0.startedAt, $0.team) > ($1.startedAt, $1.team) }
+}
+
+func stoppedSessionSubtitle(_ s: StoppedSession, launching: Bool, now: Date) -> String {
+    let purpose = s.purpose.split(whereSeparator: \.isNewline).first { !String($0).isBlank }.map { $0.count > 40 ? $0.prefix(40) + "…" : String($0) }
+    let when = launching ? "띄우는 중" : lastRunTime(s.startedAt, now: now)
+    return [s.folderGone ? "폴더가 없어 다시 열 수 없음" : nil, when, purpose].compactMap { $0 }.joined(separator: " · ")
 }
 
 /// Git worktrees are left out: each is made for one task.

@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'os';
 import { join } from 'path';
 
+import { runSolo } from '../../src/commands/solo.js';
 import { runStart } from '../../src/commands/start.js';
 import { ASKS_TRUST } from '../../src/lib/tmux-session.js';
 
@@ -73,6 +74,14 @@ test('the manifest keeps what a restart needs of each worker: deny, extra_prompt
     const [pm, dev] = manifestOf(stateRoot).workers;
     assert.deepEqual([dev.deny, dev.extra_prompt, dev.env, dev.long_lived], [['push', 'repo-write'], 'Read only.\nSecond line.', { A: '1' }, true]);
     assert.deepEqual([pm.deny, pm.extra_prompt, pm.env, pm.long_lived], [[], '', {}, false]);
+});
+
+test('the manifest keeps the purpose a solo session was opened for, and has none without one', async (t) => {
+    const { stateRoot, deps } = setup(t);
+    await runSolo([], { name: 'demo-team', purpose: 'Find out why\nsearch is slow' }, deps);
+    assert.equal(manifestOf(stateRoot).purpose, 'Find out why\nsearch is slow');
+    await runSolo([], { name: 'demo-team', continue: true, purpose: ' \n ' }, deps);
+    assert.equal('purpose' in manifestOf(stateRoot), false);
 });
 
 test('the manifest names every worker before the first CLI is launched', async (t) => {

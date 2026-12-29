@@ -252,7 +252,7 @@ async function refuseRunning(config, panes) {
  * Whatever stops it before that closes the panes again; a Ctrl-C (or the app's timeout) waits here to be handled so.
  * Returns {session, manifest, previous}, previous being the last run's manifest under --continue, else null.
  */
-async function makeTeam(config, { keep, createTeamSession: create, killTeamSession: kill, prepareStateRoot: prepare }) {
+async function makeTeam(config, { keep, purpose, createTeamSession: create, killTeamSession: kill, prepareStateRoot: prepare }) {
     let interrupted = null;
     const hold = (signal) => { interrupted ??= signal; };
     const stopIfInterrupted = () => {
@@ -285,6 +285,7 @@ async function makeTeam(config, { keep, createTeamSession: create, killTeamSessi
             ...(config.knowledge ? { knowledge: config.knowledge } : {}),
             // always written: a manifest without it is of a start that did not record it, and `api guide` cannot tell that team's kind
             solo: Boolean(config.solo),
+            ...(purpose?.trim() ? { purpose } : {}),
             workers: config.workers.map((w, i) => manifestEntry(config, w, session.workerPanes[i].paneId)),
         };
         atomicWriteJson(manifestPath, manifest);
@@ -367,7 +368,7 @@ export async function runStart(opts, deps = {}) {
         await refuseRunning(config, panes);
         console.log(`[my-team] Creating tmux topology for team '${config.team_name}' with ${config.workers.length} worker(s)...`);
         team = await makeTeam(config, {
-            keep: Boolean(opts.continue),
+            keep: Boolean(opts.continue), purpose: opts.purpose,
             createTeamSession: _createTeamSession, killTeamSession: _killTeamSession, prepareStateRoot: _prepareStateRoot,
         });
     } finally {

@@ -96,15 +96,21 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   without a shell or a terminal. The line then shows a spinner in place of its counts until the team leaves the
   running list (실행 then lists it with its last run); on a failure, or when my-team has not ended within 30
   seconds (it is then stopped), it comes back at once and an alert shows my-team's last stderr line.
-- 실행 (the running list's head) is a menu: 새 세션…, then the teams.
+- 실행 (the running list's head) is a menu: 새 세션…, the single sessions that stopped (지난 세션), then the teams.
 - 새 세션… asks for a folder (the ones the history's sessions worked in, newest first, without git worktrees; or
   폴더 고르기…) and what the session is for, which may be left empty. 열기 runs, in that folder and in the background,
   `my-team solo --name <name> [--purpose <text>] --detached -- --dangerously-skip-permissions`: a team of dev and
-  reviewer named `solo-<folder>`, numbered (`solo-<folder>-2`) while one of that name runs. A stopped one of the same
-  name is moved aside to `.bak` by my-team. dev's screen opens as soon as the board sees the team run, before
+  reviewer named `solo-<folder>`, numbered (`solo-<folder>-2`) while a team of that name runs or has left its state
+  behind, so my-team moves no stopped session aside to `.bak`. dev's screen opens as soon as the board sees the team run, before
   my-team returns, since claude may ask there whether to trust the folder; it does not open when the user picked
   another screen meanwhile. When the session does not start, an alert says why and the purpose is back in 새 세션…
   (in the alert itself when another one has been written since). 취소 keeps what was written too.
+- 지난 세션 lists the `my-team solo` teams that do not run, read from their `manifest.json`, the last started first; the
+  eleventh and later are under 더 오래된 세션. A line has the folder, when the session last started (as a team's line
+  does) and the first line of its purpose; one whose folder is gone is dimmed and says so. Picking one runs, in its
+  folder, `my-team solo --name <name> --continue` with the purpose and the claude arguments of its last run, and opens
+  dev's screen as 새 세션… does. dev and reviewer start new conversations and go on from the board. Workers added to the
+  session with `add-worker` do not come back.
 - The teams in the 실행 menu are the team configs in `~/teams/*.json`, one per `team_name` (the newest
   file; the resume of a stopped run reads the same one), leaving out the board's `*.resume.json` and any file with
   `.bak` in its name; the team's other files are named in the tooltip. Each line's second line reads

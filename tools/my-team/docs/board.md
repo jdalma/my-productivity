@@ -96,6 +96,11 @@ Notes on the inputs:
   are no fault of the work, such as a test that needs `.git` run on a copy without one). They are kept as
   `check_detail` on the landing and `rerun_detail` on the verdict, `null` when none was given; `unverified` is
   kept on the landing. All three are `null` on rows written before schema 7.
+- Which tests a check and a rerun run is a rule of the worker instructions, not of the board, which accepts any
+  `cmd`: the related tests (those of the changed files and of the code that uses them), and the whole suite when it
+  ends within 1-2 minutes. The whole suite otherwise runs in one place, which pm announces: the CI of the pull
+  request, else whoever merges the approved branches, else the reviewer before its approve. A ticket or an
+  announcement may give another scope. A solo team's instructions do not carry this rule.
 - `board-verdict` compares the two when both name their failures: a failure of the rerun that the landing's
   `failures` does not hold, as it is written, and that no `excused` of either side covers, is a warning
   (`failures the landing did not name: …`). An excused name covers the failure of that name, or every failure
@@ -110,9 +115,13 @@ Notes on the inputs:
   name in 3 landings or more, in the `failures` or the `excused` of the landing's check or of a rerun of it (a name
   in both counts once for that landing). It is a flaky test or a standing excuse that wants a task of its own. A
   name is left out once resolved: a check with `counts` ran after its last report, the check's command names every
-  path (like `tools/my-team`) that all the commands that reported the name share, and it does not name it. So a
-  `swift test` landing never resolves a my-team test, and a name whose commands share no path stays. Failing again
-  brings it back. The field is left out when there is none.
+  path (like `tools/my-team`) that all the commands that reported the name share, it does not report the name, and it
+  ran the test. It ran the test when its command names it (the name as listed), or when they share a path and it
+  counts a third or more of the tests of the largest check that reported it (`CLEARING_SHARE` in
+  `core/queries.js`). So a `swift test` landing never resolves a my-team test, a check of one test file does not
+  resolve what a run of the whole suite reported unless its command names it, and a name whose commands share no path
+  stays until a command names it. When only small checks, or checks without `counts`, reported a name, a small check
+  of the same path still resolves it. Failing again brings it back. The field is left out when there is none.
 - With 2 or more rows in the queue, `board-review-queue` adds a `hint` and `board-inbox` a `review_hint`: give
   each request to its own sub-agent and start them together. Neither is there for one request.
 

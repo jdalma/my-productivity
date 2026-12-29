@@ -61,13 +61,15 @@ const render = (workerName, workerRole, extra = {}) => Buffer.byteLength(generat
 // A user's instruction typed in a worker's pane goes on the board with board-note: one line every board overlay
 // carries (peer+board 17,308, worker+board and solo reviewer 17,832, orchestrator+board 22,377, solo dev 17,550):
 // the five bounds rose to keep about 150 to spare.
+// Which tests a check runs is one line of the worker part of every board overlay but a solo team's (peer+board 17,896,
+// worker+board 18,422, orchestrator+board 22,969): those three bounds rose to keep about 150 to spare.
 const COMBOS = {
     peer: [12_029, () => render('solo', null)],
-    'peer+board': [17_642, () => render('solo', null, { board })],
+    'peer+board': [18_046, () => render('solo', null, { board })],
     worker: [13_029, () => render('dev', 'worker')],
-    'worker+board': [18_166, () => render('dev', 'worker', { board })],
+    'worker+board': [18_572, () => render('dev', 'worker', { board })],
     orchestrator: [17_529, () => render('pm', 'orchestrator')],
-    'orchestrator+board': [22_711, () => render('pm', 'orchestrator', { board })],
+    'orchestrator+board': [23_119, () => render('pm', 'orchestrator', { board })],
     'solo dev': [17_884, () => render('pm', 'orchestrator', { board, solo: true })],
     'solo reviewer': [18_166, () => render('dev', 'worker', { board, solo: true })],
 };

@@ -515,6 +515,31 @@ both('status: a repeated name whose commands share no path leaves the list once 
     assert.equal((await status(store, ROSTER)).repeated_failures, undefined, 'the run that names it and passes clears it');
 });
 
+both('status: a run of a few tests of the suite does not clear a repeated failure; a whole run does, and so does one whose command names the failure', async ({ store, as }) => {
+    const name = 'deploy installs the commit';
+    const check = (cmd, tests, failures = []) => ({ cmd, result: 'r', counts: { pass: tests - failures.length, fail: failures.length }, failures });
+    const ours = 'cd tools/my-team && npm test';
+    const listed = async () => (await status(store, ROSTER)).repeated_failures?.map((r) => r.name);
+    const landed = async (id, given) => {
+        await as('pm').add({ id, title: id, assignee: 'core', reviewer: 'rv', ...full });
+        await as('core').take({ id });
+        await as('core').land(land(id, H(id.at(1)), { check: given }));
+    };
+    await landed('T1', check(ours, 100, [name]));
+    await landed('T2', check(`${ours}; cd ../../tools/control-tower && swift test`, 100 + 150, [name]));
+    await landed('T3', check('cd tools/my-team && node --test test/scripts', 8, [name]));
+
+    await landed('T4', check('cd tools/my-team && node --test test/board/queries.test.js', 40));
+    assert.deepEqual(await listed(), [name], 'the run left the failing test out');
+    await landed('T5', check(ours, 99));
+    assert.equal(await listed(), undefined, 'the whole suite ran without it');
+
+    await landed('T6', check(ours, 100, [name]));
+    assert.deepEqual(await listed(), [name]);
+    await landed('T7', check(`cd tools/my-team && node --test --test-name-pattern "${name}" test/scripts`, 1));
+    assert.equal(await listed(), undefined, 'the run of that very test passed');
+});
+
 both('stale_doing: a doing or changes task with no record for over 24 hours, with its open decisions, for the whole board and for pm', async ({ store }) => {
     const T0 = Date.UTC(2026, 10, 11), HOUR = 3_600_000;
     const git = { range: async (repo, base, commit) => ({ ancestor: true, commits: [commit] }) };

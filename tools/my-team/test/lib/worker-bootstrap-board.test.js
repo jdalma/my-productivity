@@ -256,6 +256,34 @@ test('T55: a land names its unchecked parts and the check as data; the reviewer 
     for (const re of [/sub-agent를 동시에/, /직접 돌린다/, /review-copy/, /working tree에서는 돌리지 않는다/, /`excused`/, /board 사본/, /brief에 그대로/]) assert.match(section, re);
 });
 
+test('the whole suite runs in one place: a worker and a reviewer run the related tests, pm says where the whole runs, and a solo team is told none of it', () => {
+    const board = { board: { store: 'sqlite' } };
+    const dev = overlay('dev', 'worker', board), pm = overlay('pm', 'orchestrator', board);
+    for (const text of [dev, pm, overlay('solo', null, board)]) {
+        assert.match(text, /\n- `check` runs the related tests: those of the files you changed and of the code that uses them\.[^\n]*whole suite when it ends within 1-2 minutes[^\n]*`unverified` says that you did not run it[^\n]*expensive to undo \(DB migration, deploy script\) are yours to run[^\n]*the ticket or an announcement gives comes first/);
+        assert.match(text, /\n- `rerun` runs the related tests of the landing[^\n]*whether the assignee chose too few for `check`[^\n]*once before your approve when the ticket or an announcement gives it to you/);
+        assert.match(text, /\n- When the review ends, remove the containers and stop the processes it started/);
+    }
+    assert.match(pm, /\n- A whole suite that takes longer than 1-2 minutes runs in one place[^\n]*\(1\) the CI[^\n]*pull request; \(2\) whoever merges[^\n]*merged state; \(3\) the reviewer, once before its approve\.[^\n]*`board-announce`[^\n]*goes back to the assignee[^\n]*`"parent":"<that task>"`/);
+    assert.match(pm, /\n- Everyone else runs the related tests[^\n]*a ticket's 확인 방법 names the whole suite only when it ends within 1-2 minutes[^\n]*`repeated_failures`[^\n]*as listed, in `check\.cmd`/);
+    assert.doesNotMatch(dev, /runs in one place/, 'where the whole runs is pm\'s to say');
+    for (const text of [overlay('pm', 'orchestrator', { ...board, solo: true }), overlay('dev', 'worker', { ...board, solo: true })]) {
+        assert.doesNotMatch(text, /related tests|whole suite/);
+    }
+    for (const name of ['my-team', 'my-team-config']) {
+        const skill = readFileSync(new URL(`../../../../plugins/workflow/skills/${name}/SKILL.md`, import.meta.url), 'utf-8');
+        assert.match(skill, /범위[^\n]*제출이 고친 파일의 테스트와 그 파일을 쓰는 쪽의 테스트[^\n]*담당이[^\n]*고른 범위가 좁지 않은지[^\n]*전체 테스트는 1~2분[^\n]*승인하기 전에 한 번[^\n]*다르게 적으면 그것을 따른다/, name);
+        assert.match(skill, /리뷰가 끝나면 그 리뷰에 띄운 컨테이너와 프로세스를 지운다/, name);
+    }
+});
+
+test('pm says which approved tasks go into one pull request and why, and waits for the user only where it may not push', () => {
+    const board = { board: { store: 'sqlite' } };
+    const line = /never ask again\.[^\n]*\n- Before a pull request is opened, choose which approved tasks go into it together, and why\. When you may push,[^\n]*in this pane and go on without waiting; when you may not, propose it to the user with `board-ask`[^\n]*A group the user sets comes first\./;
+    for (const text of [overlay('pm', 'orchestrator', board), overlay('solo', null, board)]) assert.match(text, line);
+    for (const text of [overlay('dev', 'worker', board), overlay('pm', 'orchestrator', { ...board, solo: true })]) assert.doesNotMatch(text, /Before a pull request is opened/);
+});
+
 test('E21 (T55, D#25): in a board team a blocked task waits on the board; status.json blocked is for a block no task explains', () => {
     const dev = overlay('dev', 'worker', { board: { store: 'sqlite' } });
     assert.match(dev, /## Liveness[\s\S]*A task you cannot go on with waits on the board \(board-wait\)[\s\S]*only for a block no task explains/);

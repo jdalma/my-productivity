@@ -32,7 +32,11 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
 
 - Menu bar: an icon, plus N while N sessions are waiting for you. Collects every 5 s.
 - Dropdown: the waiting sessions; click one to jump to it. Open Board (⌘B), Settings (⌘,), Quit (⌘Q).
-- Board window: one column per live my-team team, then Claude Code and Codex sessions outside any team.
+- Board window: the sidebar's running list shows the my-team teams, then the single terminals (Claude Code and Codex
+  sessions outside any team). A team's line has a chevron that opens its workers; a single terminal's has none, and
+  its name starts where a team's does. A Codex single terminal carries a small `Codex` label. Within the teams, and
+  within the single terminals whatever their agent, what waits for you comes first. ⌘1 to ⌘9, ↑ and ↓, Return in the
+  search field and the menu bar's menu follow the same order.
   In a screen's terminal (a team's, a worker's, a single session's), ⌘← and ⌘→ go to the start and the end of the
   input line: the terminal sends Ctrl-A and Ctrl-E, which a shell and the input boxes of claude and codex take.
   Diff windows, one per folder, open as tabs of one window of their own, titled by team and the workers in the

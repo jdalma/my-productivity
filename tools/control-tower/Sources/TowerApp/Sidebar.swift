@@ -117,8 +117,7 @@ struct LiveRow: Equatable {
 
     /// The folder shown after the title; nil when it would repeat the title.
     var shownFolder: String? { folder == title ? nil : folder }
-    /// The label in front of the row's group: `my-team` with the team's name, or the agent alone.
-    var group: (kind: LineKind, name: String?) { teamName.map { (.team, $0) } ?? (.agent(session.agent), nil) }
+    var isCodexSingle: Bool { worker == nil && session.agent == .codex }
 }
 
 struct TeamGroup: Equatable {
@@ -161,19 +160,10 @@ struct TaskCounts: Equatable {
     }
 }
 
-/// Sessions outside teams, one group per agent.
-struct AgentGroup: Equatable {
-    var agent: AgentKind
-    /// The header's tooltip.
-    var summary: String
-    var myTurn: Int
-    var rows: [LiveRow]
-}
-
 struct SidebarModel: Equatable {
     var teams: [TeamGroup]
-    /// Claude Code, then Codex; an agent with no session has no group.
-    var agents: [AgentGroup]
+    /// The sessions outside teams, whatever their agent.
+    var singles: [LiveRow]
     /// One page or more of the filtered history, newest first, running sessions listed above left out.
     var history: [HistorySession]
     /// Filtered history lines past `history`.
@@ -182,9 +172,7 @@ struct SidebarModel: Equatable {
     /// wait first, a row without a start time last.
     var queue: [LiveRow]
 
-    var liveRows: [LiveRow] { teams.flatMap(\.rows) + agents.flatMap(\.rows) }
-    /// The running list's areas, top to bottom: one my-team area over all its teams, then one per agent.
-    var liveAreas: [LineKind] { (teams.isEmpty ? [] : [.team]) + agents.map { .agent($0.agent) } }
+    var liveRows: [LiveRow] { teams.flatMap(\.rows) + singles }
 }
 
 /// Team sections the user opened in the sidebar, by team name; every team is folded by default (T184).
@@ -384,23 +372,14 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
         }
     }
 
-    var agents: [AgentGroup] = []
-    for agent in [AgentKind.claude, .codex] {
-        let rows = sortCards(board.loose.filter { $0.agent == agent }).map { s in
-            let matched = s.transcript.flatMap { byTranscript[$0] }
-            return LiveRow(id: .live(s.rowID), session: s, worker: nil, teamName: nil,
-                           title: matched.map(historyTitle) ?? basename(s.cwd), folder: basename(s.cwd),
-                           path: abbreviate(s.cwd, home: home),
-                           badge: badge(displayState(s), at: board.at) ?? .idle(minutes: nil), matched: matched)
-        }
-        all += rows
-        let agentHit = hit([LineKind.agent(agent).text])
-        let shown = rows.filter { agentHit || matches($0) }
-        if !shown.isEmpty {
-            agents.append(AgentGroup(agent: agent, summary: sessionSummaryLine(rows), myTurn: rows.filter(\.session.myTurn).count,
-                                     rows: shown))
-        }
+    let singles = sortCards(board.loose).map { s in
+        let matched = s.transcript.flatMap { byTranscript[$0] }
+        return LiveRow(id: .live(s.rowID), session: s, worker: nil, teamName: nil,
+                       title: matched.map(historyTitle) ?? basename(s.cwd), folder: basename(s.cwd),
+                       path: abbreviate(s.cwd, home: home),
+                       badge: badge(displayState(s), at: board.at) ?? .idle(minutes: nil), matched: matched)
     }
+    all += singles
 
     let past = history.filter { h in
         !listed.contains(h.transcriptPath)
@@ -416,7 +395,7 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
         default: a.offset < b.offset
         }
     }.map(\.element)
-    return SidebarModel(teams: teams, agents: agents,
+    return SidebarModel(teams: teams, singles: singles.filter { hit([agentName($0.session.agent)]) || matches($0) },
                         history: Array(past.prefix(historyLimit)), historyRemaining: max(0, past.count - historyLimit),
                         queue: queue)
 }
@@ -451,13 +430,13 @@ private func firstResult(in model: SidebarModel, query: String) -> RowID? {
         let named = [team.name, team.group].contains { $0?.lowercased().contains(q) == true }
         return named ? .team(team.name) : team.rows.first?.id
     }
-    return model.agents.first?.rows.first?.id ?? model.history.first.map { .history($0.transcriptPath) }
+    return model.singles.first?.id ?? model.history.first.map { .history($0.transcriptPath) }
 }
 
 /// The lines ⌘1 to ⌘9 go to, with the names the 이동 menu shows for them. Give it the whole sidebar, not a search's:
 /// a search would renumber the lines.
 func numberedLines(_ model: SidebarModel) -> [(id: RowID, title: String)] {
-    model.teams.map { (RowID.team($0.name), $0.name) } + model.agents.flatMap { $0.rows.map { ($0.id, $0.title) } }
+    model.teams.map { (RowID.team($0.name), $0.name) } + model.singles.map { ($0.id, $0.title) }
 }
 
 /// What ↑ or ↓ does in the sidebar: `list`, the list's own keys; `to`, that line picked; `stay`, nothing, the key
@@ -474,7 +453,7 @@ enum TeamArrowStep: Equatable {
 /// not picked again: that would take the team's window out of its zoom.
 func teamArrowStep(up: Bool, selection: RowID?, model: SidebarModel, expanded: (String) -> Bool) -> TeamArrowStep {
     let lines = [RowID.dashboard] + model.teams.flatMap { [.team($0.name)] + (expanded($0.name) ? $0.rows.map(\.id) : []) }
-        + model.agents.flatMap { $0.rows.map(\.id) }
+        + model.singles.map(\.id)
     func isTeam(_ id: RowID) -> Bool { if case .team = id { true } else { false } }
     guard let selection, let i = lines.firstIndex(of: selection) else { return .list }
     let to = up ? i - 1 : i + 1
@@ -520,21 +499,12 @@ struct MenuModel: Equatable {
         var select: RowID?
     }
 
-    /// A sidebar agent group cut to the sessions open in a terminal.
-    struct AgentLine: Equatable {
-        var agent: AgentKind
-        /// Of the rows listed here.
-        var myTurn: Int
-        var rows: [LiveRow]
-    }
-
     /// The board's 내 차례 list, longest wait first (T125).
     var myTurn: [LiveRow] = []
     /// The decisions waiting for the user, in the order asked (T147).
     var decisions: [WaitingDecision] = []
     var teams: [TeamLine]
-    /// Never holds a line without rows.
-    var agents: [AgentLine]
+    var singles: [LiveRow]
 }
 
 /// The menu bar menu (T125), a system menu: sections of lines, each a symbol and words. Where a line goes is in its
@@ -559,11 +529,11 @@ struct MenuItemLine: Equatable {
     var target: Target
 }
 
-/// 내 차례 first (hidden at 0), then the teams, then each agent's sessions. A 내 차례 line opens its row on the board,
+/// 내 차례 first (hidden at 0), then the teams, then the single terminals. A 내 차례 line opens its row on the board,
 /// as a 내 차례 card does (T84): the row may have no terminal open.
 func menuSections(_ m: MenuModel) -> [MenuSection] {
     func line(_ row: LiveRow, group: Bool) -> MenuItemLine {
-        let words = [row.title, badgeLabel(row.badge)] + (group ? [row.teamName ?? agentName(row.session.agent)] : [])
+        let words = [row.title, badgeLabel(row.badge)] + (group || row.isCodexSingle ? [row.teamName ?? agentName(row.session.agent)] : [])
         return MenuItemLine(title: words.joined(separator: " · "), symbol: row.drawnIcon?.symbol,
                             target: group || row.session.hasAppScreen ? .board(row.id) : .terminal(handle: row.session.handle))
     }
@@ -583,10 +553,9 @@ func menuSections(_ m: MenuModel) -> [MenuSection] {
                          symbol: "macwindow", target: .board(t.select))
         }))
     }
-    for g in m.agents {
-        // the agent's 내 차례 count, as the board's sidebar group head has it (R48 L4)
-        let title = [agentName(g.agent), myTurnText(g.myTurn)].compactMap { $0 }.joined(separator: " · ")
-        out.append(MenuSection(title: title, lines: g.rows.map { line($0, group: false) }))
+    if !m.singles.isEmpty {
+        let title = ["단일 터미널", myTurnText(m.singles.filter(\.session.myTurn).count)].compactMap { $0 }.joined(separator: " · ")
+        out.append(MenuSection(title: title, lines: m.singles.map { line($0, group: false) }))
     }
     return out
 }
@@ -602,10 +571,7 @@ func menuModel(_ board: Board, history: [HistorySession], home: String, taskBoar
         teams: side.teams.map { t in
             MenuModel.TeamLine(name: t.name, myTurn: t.myTurn, select: (t.rows.first { $0.session.myTurn } ?? t.rows.first)?.id)
         },
-        agents: side.agents.compactMap { g in
-            let rows = g.rows.filter(\.session.inTerminal)
-            return rows.isEmpty ? nil : MenuModel.AgentLine(agent: g.agent, myTurn: rows.filter(\.session.myTurn).count, rows: rows)
-        })
+        singles: side.singles.filter(\.session.inTerminal))
 }
 
 /// `내 차례 N`; nil at 0.
@@ -707,13 +673,6 @@ func teamForArrow(unfold: Bool, selection: RowID?, teams: [TeamGroup], expanded:
     let own = teams.first { selection == .team($0.name) || $0.rows.contains { $0.id == selection } }?.name
     if let own, expanded(own) != unfold { return own }
     return unfold ? teams.first { !expanded($0.name) }?.name : nil
-}
-
-/// `세션 N · 작업 중 N · 내 차례 N`, zero segments left out.
-func sessionSummaryLine(_ rows: [LiveRow]) -> String {
-    let working = rows.filter { $0.badge == .working }.count
-    return (["세션 \(rows.count)"] + (working > 0 ? ["작업 중 \(working)"] : []) + [myTurnText(rows.filter(\.session.myTurn).count)].compactMap { $0 })
-        .joined(separator: " · ")
 }
 
 func badgeLabel(_ b: RowBadge) -> String {
@@ -832,7 +791,7 @@ enum SidebarSplit {
     /// The running list's share of the height, kept across launches.
     static let storageKey = "sidebarSplitRatio"
     static let standard = 0.6
-    /// Each list's least height: the top one holds the "실행 중" bar, a group header and about two rows at the
+    /// Each list's least height: the top one holds the "실행 중" bar and about three rows at the
     /// standard font size; the history one its filter header and about two rows.
     static let minHeight: CGFloat = 140
     static let line: CGFloat = 1

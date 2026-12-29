@@ -77,55 +77,35 @@ private func model(_ board: Board, history: [HistorySession] = [], query: String
     #expect(model(board).teams[0].rows[0].badge == .waitingForUser(minutes: 10))
 }
 
-@Test func looseSessionsGroupByAgentClaudeFirst() {
+@Test func singleTerminalsAreOneListMyTurnFirstWhateverTheAgent() {
     let board = Board(at: at, teams: [], loose: [
         session("pid:1", cwd: "/Users/me/proj", lastUser: "hi"),
-        session("pid:2", agent: .codex, cwd: "/Users/me/proj", status: .busy, lastAssistant: "ok"),
+        session("pid:2", agent: .codex, cwd: "/Users/me/proj", status: .busy, since: "2026-11-02T08:00:00.000Z", lastAssistant: "ok"),
         session("pid:3", cwd: "/opt/other", myTurn: true),
+        session("pid:4", agent: .codex, cwd: "/Users/me/cli", myTurn: true, since: "2026-11-02T09:00:00.000Z"),
     ])
-    let groups = model(board).agents
-    #expect(groups.map(\.agent) == [.claude, .codex])
-    #expect(groups[0].rows.map(\.session.handle) == ["pid:3", "pid:1"])
-    #expect(groups[0].rows.map(\.folder) == ["other", "proj"])
-    #expect(groups[0].rows.map(\.path) == ["/opt/other", "~/proj"])
-    #expect(groups[0].rows[0].badge == .waitingForUser(minutes: 10))
-    #expect(groups[1].rows.map(\.folder) == ["proj"])
-    #expect(groups[1].rows[0].badge == .working)
+    let rows = model(board).singles
+    #expect(rows.map(\.session.handle) == ["pid:4", "pid:3", "pid:2", "pid:1"], "my turn first, then the longest in its state")
+    #expect(rows.map(\.folder) == ["cli", "other", "proj", "proj"])
+    #expect(rows.map(\.path) == ["~/cli", "/opt/other", "~/proj", "~/proj"])
+    #expect(rows.map(\.badge) == [.waitingForUser(minutes: 60), .waitingForUser(minutes: 10), .working, .idle(minutes: 10)])
 }
 
-@Test func anAgentWithNoSessionHasNoGroup() {
-    let board = Board(at: at, teams: [], loose: [session("pid:1"), session("pid:2", cwd: "/Users/me/b")])
-    #expect(model(board).agents.map(\.agent) == [.claude])
-    #expect(model(Board(at: at, teams: [], loose: [])).agents.isEmpty)
+@Test func onlyACodexSingleTerminalSaysItsAgent() {
+    let board = Board(at: at, teams: [team("t", [worker("a", session: session("pane:t:%1", agent: .codex))])],
+                      loose: [session("pid:1"), session("pid:2", agent: .codex)])
+    #expect(model(board).liveRows.filter(\.isCodexSingle).map(\.session.handle) == ["pid:2"])
 }
 
-@Test func searchingAnAgentNameListsItsWholeGroup() {
+@Test func searchingAnAgentNameListsItsSessions() {
     let board = Board(at: at, teams: [], loose: [
         session("pid:1", cwd: "/Users/me/api"),
         session("pid:2", agent: .codex, cwd: "/Users/me/web"),
         session("pid:3", agent: .codex, cwd: "/Users/me/cli"),
     ])
-    let codex = model(board, query: "Codex").agents
-    #expect(codex.map(\.agent) == [.codex])
-    #expect(codex[0].rows.count == 2)
-    let byFolder = model(board, query: "web").agents
-    #expect(byFolder.map(\.agent) == [.codex])
-    #expect(byFolder[0].rows.map(\.folder) == ["web"])
-}
-
-@Test func agentGroupCountsMyTurnLikeTheTeams() {
-    let board = Board(at: at, teams: [], loose: [
-        session("pid:1", myTurn: true),
-        session("pid:2", permission: true),
-        session("pid:3"),
-        session("pid:4", status: .busy),
-        session("pid:5", agent: .codex, status: .busy),
-    ])
-    let groups = model(board).agents
-    #expect(groups.map(\.myTurn) == [1, 0])
-    #expect(groups.map { myTurnText($0.myTurn) } == ["내 차례 1", nil])
-    #expect(groups[0].summary == "세션 4 · 작업 중 1 · 내 차례 1")
-    #expect(groups[1].summary == "세션 1 · 작업 중 1")
+    #expect(model(board, query: "Codex").singles.map(\.folder) == ["web", "cli"])
+    #expect(model(board, query: "claude").singles.map(\.folder) == ["api"])
+    #expect(model(board, query: "web").singles.map(\.folder) == ["web"])
 }
 
 @Test func searchFiltersLiveRowsAndHistory() {
@@ -137,12 +117,12 @@ private func model(_ board: Board, history: [HistorySession] = [], query: String
 
     let byTeam = model(board, history: hist, query: "ALPHA")
     #expect(byTeam.teams.map(\.name) == ["alpha"])
-    #expect(byTeam.agents.isEmpty)
+    #expect(byTeam.singles.isEmpty)
     #expect(byTeam.history.map(\.transcriptPath) == ["/t/1"])
 
     let byCwd = model(board, history: hist, query: "zebra")
     #expect(byCwd.teams.isEmpty)
-    #expect(byCwd.agents.flatMap(\.rows).map(\.folder) == ["zebra"])
+    #expect(byCwd.singles.map(\.folder) == ["zebra"])
     #expect(byCwd.history.map(\.transcriptPath) == ["/t/2"])
 
     #expect(model(board, history: hist, query: "feat/x").history.count == 1)
@@ -152,8 +132,7 @@ private func model(_ board: Board, history: [HistorySession] = [], query: String
 @Test func liveRowBranchComesFromMatchingHistory() {
     let board = Board(at: at, teams: [], loose: [session("pid:1", transcript: "/t/1")])
     let m = model(board, history: [history("x", branch: "feat/live", path: "/t/1", live: true)], query: "feat/live")
-    #expect(m.agents.count == 1)
-    #expect(m.agents[0].rows[0].matched?.branch == "feat/live")
+    #expect(m.singles.map(\.matched?.branch) == ["feat/live"])
 }
 
 @Test func historyLeavesOutSessionsListedAbove() {
@@ -166,7 +145,7 @@ private func model(_ board: Board, history: [HistorySession] = [], query: String
     #expect(model(board, history: hist).history.map(\.transcriptPath) == ["/t/2", "/t/4"])
     // a search that hides a running row still keeps its session out of history
     let searched = model(board, history: hist, query: "zebra")
-    #expect(searched.agents.isEmpty)
+    #expect(searched.singles.isEmpty)
     #expect(searched.history.isEmpty)
 }
 
@@ -266,13 +245,9 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     let menu = menuModel(board, history: [], home: "/Users/me")
 
     #expect(menu.teams.map(\.name) == side.teams.map(\.name))
-    // teams first, then the sidebar's agent groups in its order
-    #expect(menu.agents.map(\.agent) == side.agents.map(\.agent))
-    #expect(menu.agents.map(\.rows) == side.agents.map(\.rows))
-    #expect(menu.agents.map(\.agent) == [.claude, .codex])
-    #expect(menu.agents[0].rows.map(\.id) == [.live("pid:9#1"), .live("pid:8#1")])
-    #expect(menu.agents[0].myTurn == 1)
-    #expect(menu.agents[1].rows.map(\.id) == [.live("pid:7#1")])
+    #expect(menu.singles == side.singles)
+    #expect(menu.singles.first?.id == .live("pid:9#1"))
+    #expect(menu.singles.count == 3)
 }
 
 /// A single session outside a terminal is left out; every running team is listed, one with no terminal attached too
@@ -288,12 +263,10 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
                       loose: [session("pid:1", cwd: "/Users/me/open"), closed, closedCodex])
     let menu = menuModel(board, history: [], home: "/Users/me")
     #expect(menu.teams.map(\.name) == ["t", "u"])
-    // the codex group held only a closed session, so it is gone with its header
-    #expect(menu.agents.map(\.agent) == [.claude])
-    #expect(menu.agents[0].rows.map(\.folder) == ["open"])
+    #expect(menu.singles.map(\.folder) == ["open"])
     // the sidebar keeps all
     #expect(model(board).teams.map(\.name) == ["t", "u"])
-    #expect(model(board).agents.map { $0.rows.map(\.folder) } == [["open", "closed"], ["closed"]])
+    #expect(model(board).singles.map(\.folder) == ["open", "closed", "closed"])
 
     var allClosed = board
     allClosed.teams = [detachedTeam]
@@ -333,7 +306,7 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     #expect(w.title == "a")
     #expect(w.folder == "api")
     #expect(w.path == "~/src/api")
-    #expect(m.agents.map { $0.rows.map(\.folder) } == [["proj"], ["proj"]])
+    #expect(m.singles.map(\.folder) == ["proj", "proj"])
 }
 
 @Test func eachBadgeHasItsOwnIcon() {
@@ -364,7 +337,7 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     ])
     let hist = [history("fix ranking", workspace: "/Users/me/search", path: "/t/1", live: true),
                 history("  ", workspace: "/Users/me/search", path: "/t/2", live: true)]
-    let rows = model(board, history: hist).agents[0].rows
+    let rows = model(board, history: hist).singles
     #expect(Dictionary(uniqueKeysWithValues: rows.map { ($0.session.handle, $0.title) })
         == ["pid:1": "fix ranking", "pid:2": "search", "pid:3": "search"])
 }
@@ -377,7 +350,7 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     let hist = [history("fix ranking", workspace: "/Users/me/search", path: "/t/1", live: true),
                 history("add filters", workspace: "/Users/me/search", path: "/t/2", live: true)]
     let menu = menuModel(board, history: hist, home: "/Users/me")
-    #expect(Set(menu.agents[0].rows.map(\.title)) == ["fix ranking", "add filters"])
+    #expect(Set(menu.singles.map(\.title)) == ["fix ranking", "add filters"])
 }
 
 /// One count everywhere (T77): a team's header, its tooltip and its dropdown line count what the 내 차례 list shows
@@ -412,9 +385,9 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
                       loose: [session("pid:1", cwd: "/Users/me/search", transcript: "/t/1"), session("pid:2", cwd: "/Users/me/search")])
     let m = model(board, history: [history("fix ranking", workspace: "/Users/me/search", path: "/t/1", live: true)])
     #expect(Dictionary(uniqueKeysWithValues: m.teams[0].rows.map { ($0.title, $0.shownFolder) }) == ["api": nil, "b": "api"])
-    #expect(Dictionary(uniqueKeysWithValues: m.agents[0].rows.map { ($0.title, $0.shownFolder) })
+    #expect(Dictionary(uniqueKeysWithValues: m.singles.map { ($0.title, $0.shownFolder) })
         == ["fix ranking": "search", "search": nil])
-    #expect(m.agents[0].rows.allSatisfy { $0.path == "~/search" })
+    #expect(m.singles.allSatisfy { $0.path == "~/search" })
 }
 
 @Test func theQueueHoldsRowsWaitingOnMeLongestWaitFirst() {
@@ -429,8 +402,7 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     ])
     let q = model(board, query: "nothing matches this").queue
     #expect(q.map(\.title) == ["old", "api", "recent", "web"])
-    #expect(q.map(\.group.kind) == [.team, .agent(.claude), .team, .agent(.codex)])
-    #expect(q.map(\.group.name) == ["t", nil, "t", nil])
+    #expect(q.map(\.teamName) == ["t", nil, "t", nil])
 }
 
 @Test func aPermissionPromptShowsHowLongItHasWaited() {
@@ -442,7 +414,7 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     #expect(worker == .permission(minutes: 10))
     #expect(worker.elapsed == "10분")
     #expect(badgeLabel(worker) == "권한 요청 10분")
-    let loose = Dictionary(uniqueKeysWithValues: m.agents[0].rows.map { ($0.session.handle, $0.badge) })
+    let loose = Dictionary(uniqueKeysWithValues: m.singles.map { ($0.session.handle, $0.badge) })
     #expect(loose["pid:1"] == .permission(minutes: 180))
     #expect(loose["pid:1"]?.elapsed == "3시간")
     #expect(loose["pid:2"] == .permission(minutes: nil))
@@ -476,7 +448,7 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     let board = Board(at: at, teams: [team("t", [worker("a", session: session("pane:t:%1", transcript: "/t/a"))])],
                       loose: [session("pid:1", cwd: "/Users/me/web", myTurn: true)])
     let m = model(board, history: [history("a", path: "/t/a", live: true), history("old", path: "/t/old")])
-    let worker = m.teams[0].rows[0], loose = m.agents[0].rows[0]
+    let worker = m.teams[0].rows[0], loose = m.singles[0]
     #expect(rowMenuItems(worker.id, in: m) == [.focus, .diff, .copyPath, .copyResume])
     // no history entry reads this session's transcript: nothing to resume
     #expect(rowMenuItems(loose.id, in: m) == [.focus, .diff, .copyPath])
@@ -628,18 +600,6 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     #expect(h.current == Screen(.live("w\(ScreenHistory.limit + 19)")))
 }
 
-@Test func theRunningListHasOneMyTeamAreaAboveItsTeamsThenAgentAreas() {
-    let w = { (n: String, h: String) in worker(n, session: session(h, status: .busy)) }
-    let none = Board(at: at, teams: [], loose: [session("pane:x:%9", status: .busy)])
-    #expect(model(none).liveAreas == [.agent(.claude)])  // no team: no my-team area
-    let one = Board(at: at, teams: [team("a", [w("w", "pane:a:%1")])], loose: [])
-    #expect(model(one).liveAreas == [.team])
-    let many = Board(at: at, teams: [team("a", [w("w", "pane:a:%1")]), team("b", [w("v", "pane:b:%2")])],
-                     loose: [session("pane:x:%3", status: .busy), session("pane:y:%4", agent: .codex, status: .busy)])
-    #expect(model(many).liveAreas == [.team, .agent(.claude), .agent(.codex)])  // one my-team area, however many teams
-    #expect(model(many, query: "b").liveAreas == [.team])  // a search showing no agent session drops those areas
-}
-
 @Test func clickingATeamLineFoldsAndUnfoldsLikeItsDisclosure() {
     var o = OpenedTeams(stored: "")
     o.toggle("t", query: "")
@@ -788,6 +748,7 @@ private func liveRow(_ badge: RowBadge) -> LiveRow {
         let workerName = 2 + TeamHeader.workerInset(scale) + StatusIconView.size(.body, scale: scale) + 6
         #expect(abs(workerName - (TeamHeader.nameInset(scale) + 8)) < 0.001)
     }
+    #expect(TeamHeader.singleInset(1) == 44 - 8 - NSFont.preferredFont(forTextStyle: .body).pointSize, "a single terminal's name starts where a team's does")
     #expect(TeamHeader.workerInset(1) == 44 - NSFont.preferredFont(forTextStyle: .body).pointSize)
 }
 
@@ -884,9 +845,8 @@ private func teamHistory(_ id: String, team: String?, worker: String, at: String
 }
 
 /// T125: the menu bar menu leads with 내 차례, longest wait first as on the board, hidden at 0, each opening its row on
-/// the board as a 내 차례 card does; then the teams, which open the board, then each agent's sessions, which go to
-/// their terminal. A line is its title, its state in words
-/// and, under 내 차례, where it belongs.
+/// the board as a 내 차례 card does; then the teams, which open the board, then the single terminals, which go to
+/// their terminal. A line is its title, its state in words and, under 내 차례, where it belongs.
 @Test func theMenuBarMenuLeadsWithMyTurnLongestWaitFirst() {
     let board = Board(at: at, teams: [
         team("t", [worker("a", session: session("pane:t:%1", status: .busy)),
@@ -896,7 +856,7 @@ private func teamHistory(_ id: String, team: String?, worker: String, at: String
     let menu = menuModel(board, history: [], home: "/Users/me")
     #expect(menu.myTurn.map(\.id) == model(board).queue.map(\.id), "the board's 내 차례 list")
     let sections = menuSections(menu)
-    #expect(sections.map(\.title) == ["내 차례 2 · 보드에서 열기", "my-team · 보드에서 열기", "Claude · 내 차례 1", "Codex"])
+    #expect(sections.map(\.title) == ["내 차례 2 · 보드에서 열기", "my-team · 보드에서 열기", "단일 터미널 · 내 차례 1"])
 
     let mine = sections[0].lines
     #expect(mine.map(\.target) == [.board(.live("pid:9#1")), .board(.live("pane:t:%2#1"))], "the longer wait first, on the board")
@@ -906,8 +866,8 @@ private func teamHistory(_ id: String, team: String?, worker: String, at: String
     #expect(mine.map(\.symbol) == ["hand.raised.fill", nil], "a single session waits for the user; the worker's turn only ended (T200, T203)")
 
     #expect(sections[1].lines == [MenuItemLine(title: "t · 내 차례 1", symbol: "macwindow", target: .board(.live("pane:t:%2#1")))])
-    #expect(sections[3].lines.map(\.symbol) == ["ellipsis.circle"])
-    #expect(sections[3].lines[0].title.hasSuffix(" · 작업 중"))
+    #expect(sections[2].lines.map(\.symbol) == ["hand.raised.fill", "ellipsis.circle"])
+    #expect(sections[2].lines.map(\.title) == ["b · 답 기다림 20분", "a · 작업 중 · Codex"])
 }
 
 @Test func theMenuBarMenuHasNoMyTurnSectionAtZero() {
@@ -1062,14 +1022,16 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     #expect(goneReason(.dashboard) == nil)
 }
 
-/// T137: the lines the number keys go to, as the sidebar shows them: each team, then each single terminal, Claude
-/// Code's before Codex's; never a team's workers, and only what the search leaves.
+/// T137: the lines the number keys go to, as the sidebar shows them: each team, then each single terminal; never a
+/// team's workers, and only what the search leaves.
 @Test func theNumberKeysGoToTheTeamsThenTheSingleTerminals() {
     let board = Board(at: at, teams: [team("t1", [worker("a"), worker("b")]), team("t2", [worker("c")])], loose: [
-        session("pane:x:%9", agent: .codex, cwd: "/Users/me/codex-proj"),
-        session("pane:s:%8", cwd: "/Users/me/solo"),
+        session("pane:s:%8", cwd: "/Users/me/apps/solo"),
+        session("pane:x:%9", agent: .codex, cwd: "/Users/me/apps/codex-proj", myTurn: true),
     ])
-    #expect(numberedLines(model(board)).map(\.id) == [.team("t1"), .team("t2"), .live("pane:s:%8#1"), .live("pane:x:%9#1")])
+    #expect(numberedLines(model(board)).map(\.id) == [.team("t1"), .team("t2"), .live("pane:x:%9#1"), .live("pane:s:%8#1")])
+    #expect(teamArrowStep(up: false, selection: .team("t2"), model: model(board), expanded: { _ in false }) == .to(.live("pane:x:%9#1")), "↓ goes on in the same order")
+    #expect(boardModels(board: board, history: [], query: "apps/", filter: .claude, historyLimit: 0, home: "/Users/me").firstResult == .live("pane:x:%9#1"), "Return in the search too")
     #expect(numberedLines(model(board, query: "solo")).map(\.id) == [.live("pane:s:%8#1")])
 }
 

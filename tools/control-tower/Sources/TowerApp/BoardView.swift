@@ -312,52 +312,42 @@ struct BoardView: View {
     private func liveList(_ board: Board, _ model: SidebarModel) -> some View {
         List(selection: paneSelection(.live)) {
             DashboardRow().tag(RowID.dashboard)
-            if model.teams.isEmpty && model.agents.isEmpty {
+            if model.teams.isEmpty && model.singles.isEmpty {
                 Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "실행 중인 세션 없음" : "검색과 맞는 실행 중 세션 없음").foregroundStyle(.secondaryText)
             }
-            if model.liveAreas.contains(.team) || !tower.launches.teams.isEmpty {
-                // the area's head only: no rows, so nothing in it can be selected or double-clicked
-                Section {} header: {
-                    GroupHeader(tag: .team, count: nil, tooltip: "my-team 팀 \(model.teams.count)개")
-                }
-                // a team asked to start and not running yet holds a line at the top until the board sees it (T206 §2)
-                ForEach(tower.launches.teams, id: \.self) { name in
-                    Section {} header: { LaunchingTeamLine(team: name) }
-                }
-                ForEach(model.teams, id: \.name) { team in
-                    Section(isExpanded: teamExpanded(team.name)) {
-                        ForEach(team.rows, id: \.id) {
-                            LiveRowView(row: $0, change: rowChange($0, totals: tower.diffTotals.byKey, board: board, taskBoards: tower.taskBoardStatuses))
-                                .padding(.leading, TeamHeader.workerInset(scale.value)).tag($0.id)
+            // a team asked to start and not running yet holds a line at the top until the board sees it (T206 §2)
+            ForEach(tower.launches.teams, id: \.self) { name in
+                Section {} header: { LaunchingTeamLine(team: name) }
+            }
+            ForEach(model.teams, id: \.name) { team in
+                Section(isExpanded: teamExpanded(team.name)) {
+                    ForEach(team.rows, id: \.id) {
+                        LiveRowView(row: $0, change: rowChange($0, totals: tower.diffTotals.byKey, board: board, taskBoards: tower.taskBoardStatuses))
+                            .padding(.leading, TeamHeader.workerInset(scale.value)).tag($0.id)
+                    }
+                } header: {
+                    TeamHeader(team: team, expanded: opened.isExpanded(team.name, query: query),
+                               board: TaskBoardButtonState(counts: team.taskCounts, problem: tower.taskBoards[team.name]?.shownFailure.map {
+                                   let p = taskBoardProblem($0, bin: myTeamBin); return "\(p.title)\n\(p.detail)" }),
+                               openBoard: { openTaskBoard(team.name) }, toggle: { toggleTeam(team.name) },
+                               pick: {
+                                   pick(Screen(.team(team.name)))
+                                   typeInto(Screen(.team(team.name)))
+                               }, selected: selection == .team(team.name),
+                               shuttingDown: tower.shutdowns.running.contains(team.name),
+                               shutdown: { tower.askShutdown(team.name) })
+                    .contextMenu {
+                        if team.hasTaskBoard {
+                            Button("작업판 열기") { openTaskBoard(team.name) }
+                            Divider()
                         }
-                    } header: {
-                        TeamHeader(team: team, expanded: opened.isExpanded(team.name, query: query),
-                                   board: TaskBoardButtonState(counts: team.taskCounts, problem: tower.taskBoards[team.name]?.shownFailure.map {
-                                       let p = taskBoardProblem($0, bin: myTeamBin); return "\(p.title)\n\(p.detail)" }),
-                                   openBoard: { openTaskBoard(team.name) }, toggle: { toggleTeam(team.name) },
-                                   pick: {
-                                       pick(Screen(.team(team.name)))
-                                       typeInto(Screen(.team(team.name)))
-                                   }, selected: selection == .team(team.name),
-                                   shuttingDown: tower.shutdowns.running.contains(team.name),
-                                   shutdown: { tower.askShutdown(team.name) })
-                        .contextMenu {
-                            if team.hasTaskBoard {
-                                Button("작업판 열기") { openTaskBoard(team.name) }
-                                Divider()
-                            }
-                            Button("팀 종료…", role: .destructive) { tower.askShutdown(team.name) }
-                                .disabled(tower.shutdowns.running.contains(team.name))
-                        }
+                        Button("팀 종료…", role: .destructive) { tower.askShutdown(team.name) }
+                            .disabled(tower.shutdowns.running.contains(team.name))
                     }
                 }
             }
-            ForEach(model.agents, id: \.agent) { g in
-                Section {
-                    ForEach(g.rows, id: \.id) { LiveRowView(row: $0).tag($0.id) }
-                } header: {
-                    GroupHeader(tag: .agent(g.agent), count: myTurnText(g.myTurn), tooltip: g.summary)
-                }
+            Section {
+                ForEach(model.singles, id: \.id) { LiveRowView(row: $0).padding(.leading, TeamHeader.singleInset(scale.value)).tag($0.id) }
             }
         }
         .focused($listKeyboard, equals: .live)
@@ -626,27 +616,7 @@ struct ResizeUpDownCursor: NSViewRepresentable {
     }
 }
 
-/// An area's head, the sidebar's largest text: its label `.headline`, 내 차례 count `.callout`.
-/// Sizes, largest first: group header > live row title (`.body`) > history title, folder (`.callout`) > secondary lines
-/// (`.caption1`); paths are tooltips. The group summary is the tooltip.
-private struct GroupHeader: View {
-    /// The area's label: my-team, claude or codex.
-    let tag: LineKind
-    let count: String?
-    let tooltip: String
-
-    var body: some View {
-        HStack(spacing: 6) {
-            KindTag(kind: tag, style: .headline)
-            Spacer(minLength: 8)
-            if let count { Text(count).scaledFont(.callout).foregroundStyle(.secondaryText) }
-        }
-        .textCase(nil)
-        .help(tooltip)
-    }
-}
-
-/// A team under the my-team head, drawn as one folder line rather than a worker, without a band or an outline
+/// A team, drawn as one folder line rather than a worker, without a band or an outline
 /// (T124, MU10, MU13, T184): the fold chevron, the name, the task board button, the worker count, the decisions
 /// waiting, then each state's icon and number. When the name whole does not fit, the line gives way through the
 /// densities (`TeamLineDensity`): words become icons, then the worker count goes, then the working count. What is
@@ -675,11 +645,11 @@ struct TeamHeader: View {
 
     /// Where the team's name starts past the header cell's leading edge: outer inset 6, band inset 6, icon, spacing 6.
     static func nameInset(_ scale: CGFloat) -> CGFloat { 6 + 6 + iconWidth * scale + 6 }
-    /// A worker row's inset, so its name starts half a step (8) past the team's name: a row cell sits 2 points right
+    /// A single terminal row's inset, so its name starts where the team's does: a row cell sits 2 points right
     /// of a header cell in the sidebar style (R47), and the row's status icon and 6 points come before its name.
-    static func workerInset(_ scale: CGFloat) -> CGFloat {
-        nameInset(scale) + 8 - 2 - StatusIconView.size(.body, scale: scale) - 6
-    }
+    static func singleInset(_ scale: CGFloat) -> CGFloat { nameInset(scale) - 2 - StatusIconView.size(.body, scale: scale) - 6 }
+    /// A worker's name starts half a step (8) past its team's.
+    static func workerInset(_ scale: CGFloat) -> CGFloat { singleInset(scale) + 8 }
 
     /// The name's width at the board's font scale.
     static func nameWidth(_ name: String, scale: CGFloat) -> CGFloat {
@@ -831,6 +801,11 @@ struct LiveRowView: View {
         HStack(spacing: 6) {
             StatusIconView(badge: row.badge, style: .body, drawn: row.drawnIcon != nil)
             Text(row.title).scaledFont(.body).foregroundStyle(.primary).lineLimit(1).layoutPriority(1)
+            if row.isCodexSingle {
+                Text(agentName(.codex)).scaledFont(.caption1).foregroundStyle(.secondaryText)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .overlay(Capsule().strokeBorder(.secondaryText, lineWidth: 0.5)).fixedSize()
+            }
             if let folder = row.shownFolder {
                 Text(folder).scaledFont(.callout).foregroundStyle(.secondaryText).lineLimit(1)
             }

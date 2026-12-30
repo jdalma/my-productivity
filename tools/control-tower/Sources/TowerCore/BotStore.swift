@@ -85,10 +85,10 @@ extension BotState {
     public mutating func take(_ run: BotRun, notify: Bool) -> BotNotice? {
         switch run.outcome {
         case .report:
-            failures = 0
+            if !run.asked { failures = 0 }
             return notify ? run.report.map(BotNotice.report) : nil
         case .nothing, .quiet:
-            failures = 0
+            if !run.asked { failures = 0 }
             return nil
         case .skipped, .limited:
             return nil
@@ -188,7 +188,10 @@ public struct BotStore: Sendable {
         let draft = read("\(dir)/draft/collect.sh")
         let plansScript = try plan.map { data throws(BotProblem) in try botPlan(data).scriptTimeout != nil } ?? false
         let proposed = try content(instructions, plan, draft ?? (plansScript ? read("\(dir)/scripts/collect.sh") : nil))
-        if let plan = proposed.planned?.plan { _ = try botFolders(plan.readFolders + plan.writeFolders) }
+        if let plan = proposed.planned?.plan {
+            _ = try botFolders(plan.readFolders)
+            _ = try botFolders(plan.writeFolders, closed: [approvals])
+        }
         return proposed
     }
 
@@ -268,7 +271,13 @@ public struct BotStore: Sendable {
 
     public func add(_ run: BotRun, to id: String) throws {
         let line = String(decoding: try encoder.encode(run), as: UTF8.self)
-        let lines = (runLines(id) + [line[...]]).suffix(botRunsKept)
+        var lines = runLines(id) + [line[...]]
+        let dropped = lines.count - botRunsKept
+        if dropped > 0 {
+            // `quietMinutes` counts from the last report, however many runs came since
+            let last = lines.lastIndex { (try? decoder.decode(BotRun.self, from: Data($0.utf8)))?.outcome == .report }
+            lines = (last.map { $0 < dropped ? [lines[$0]] : [] } ?? []) + lines.dropFirst(dropped)
+        }
         try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: URL(fileURLWithPath: "\(folder(id))/runs.jsonl"), options: .atomic)
     }
 
@@ -282,14 +291,14 @@ public struct BotStore: Sendable {
         try? String(contentsOfFile: "\(folder(id))/reports/\(name)", encoding: .utf8)
     }
 
-    public func addReport(_ text: String, to id: String, at now: Date, calendar: Calendar = .current) throws -> String {
+    public func addReport(_ text: String, to id: String, at now: Date) throws -> String {
         let dir = "\(folder(id))/reports"
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let format = DateFormatter()
         format.locale = Locale(identifier: "en_US_POSIX")
-        format.timeZone = calendar.timeZone
+        // by local time a report written after a flight west would be older than those before it
+        format.timeZone = .gmt
         format.dateFormat = "yyyy-MM-dd-HHmmss"
-        // the clock comes to the same time twice when summer time ends
         var at = now
         while FileManager.default.fileExists(atPath: "\(dir)/\(format.string(from: at)).md") { at += 1 }
         let name = format.string(from: at) + ".md"

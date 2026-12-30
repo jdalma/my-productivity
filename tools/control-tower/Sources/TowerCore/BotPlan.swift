@@ -124,14 +124,19 @@ private func folders(_ name: String, in object: [String: Any]) throws(BotProblem
 }
 
 /// The folders in the disk's spelling: two spellings of a Hangul name are equal here. A link is refused: what it leads to
-/// can change after the approval.
-func botFolders(_ paths: [String]) throws(BotProblem) -> [String] {
+/// can change after the approval. So is one that holds a folder of `closed`: a script that may write above a folder can put
+/// another in its place.
+func botFolders(_ paths: [String], closed: [String] = []) throws(BotProblem) -> [String] {
+    let closed = closed.map { realPath($0) ?? $0 }
     var out: [String] = []
     for path in paths {
         guard let real = realPath(path),
               (try? URL(fileURLWithPath: real).resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         else { throw BotProblem("폴더가 없습니다: \(path)") }
         guard real == path else { throw BotProblem("\(path)는 다른 폴더를 가리킵니다. 실제 경로를 적어야 합니다: \(real)") }
+        guard !closed.contains(where: { isInside($0, real) }) else {
+            throw BotProblem("\(path)에는 앱의 승인 기록이 들어 있어 쓰기를 열 수 없습니다. 더 좁은 폴더를 적어야 합니다.")
+        }
         out.append(real)
     }
     return out

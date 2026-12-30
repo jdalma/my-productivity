@@ -64,7 +64,7 @@ public func runBot(_ planned: BotContent.Planned, instructions: String, draft: S
         let readFolders = try botFolders(planned.plan.readFolders)
         var output: String?
         if let script = planned.script, let timeout = planned.plan.scriptTimeout {
-            let sandbox = BotSandbox(writeFolders: try botFolders(planned.plan.writeFolders), protected: protected, draft: draft)
+            let sandbox = BotSandbox(writeFolders: try botFolders(planned.plan.writeFolders, closed: protected), protected: protected, draft: draft)
             switch try collect(script, timeout: timeout, in: sandbox, stop: stop) {
             case .success(let printed)?: output = printed
             case .failure(let end)?: return attempt(BotAnswer(end.result, tokens: 0))

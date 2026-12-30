@@ -157,6 +157,10 @@ func aFileChangedAfterItsApprovalNeedsANewOne(name: String) throws {
     try FileManager.default.createSymbolicLink(atPath: "\(home.path)/link", withDestinationPath: "\(home.path)/.control-tower")
     try home.write(id, "draft/plan.json", #"{"when": [{"everyMinutes": 5}], "script": 60, "report": "x", "writeFolders": ["\#(home.path)/link"]}"#)
     #expect(refusal()?.contains("\(home.path)/.control-tower") == true, "a link is refused with the folder it leads to")
+    for folder in [home.path, home.store.approvals] {
+        try home.write(id, "draft/plan.json", #"{"when": [{"everyMinutes": 5}], "script": 60, "report": "x", "writeFolders": ["\#(folder)"]}"#)
+        #expect(refusal()?.contains("승인 기록") == true, "\(folder) holds the approvals")
+    }
 }
 
 @Test func aDraftChangedAfterItWasShownIsNotApproved() throws {
@@ -211,6 +215,27 @@ func aFileChangedAfterItsApprovalNeedsANewOne(name: String) throws {
     #expect(again != names[100] && home.store.report(names[100], of: id) == "보고 100", "a report is never written over")
 }
 
+/// `quietMinutes` counts from the last report, and every quiet run since is a line.
+@Test func theLastReportsLineStaysHoweverManyRunsCameSince() throws {
+    let home = try Home()
+    let id = try approvedBot(home)
+    let report = #"{"at":"2026-01-01T00:00:00Z","outcome":"report","report":"a.md","seconds":1,"tokens":0,"asked":false}"#
+    let quiet = #"{"at":"2026-01-02T00:00:00Z","outcome":"quiet","seconds":1,"tokens":0,"asked":false}"#
+    try home.write(id, "runs.jsonl", ([report, report] + Array(repeating: quiet, count: 999)).joined(separator: "\n") + "\n")
+    for _ in 0..<2 { try home.store.add(BotRun(at: now, outcome: .quiet), to: id) }
+    #expect(home.store.runs(id).map(\.outcome) == [.report] + Array(repeating: .quiet, count: 1000))
+    try home.store.add(BotRun(at: now, outcome: .report, report: "b.md"), to: id)
+    let runs = home.store.runs(id)
+    #expect(runs.count == 1000 && runs.last?.report == "b.md" && runs.first?.outcome == .quiet)
+}
+
+/// In local time, a report written after a flight west would be older than those before it.
+@Test func aReportIsNamedByItsTimeInUTC() throws {
+    let home = try Home()
+    let id = try approvedBot(home)
+    #expect(try home.store.addReport("a", to: id, at: now) == "2026-12-30-030640.md")
+}
+
 // MARK: what a finished run changes
 
 private func run(_ outcome: BotRun.Outcome, asked: Bool = false) -> BotRun {
@@ -231,6 +256,9 @@ private func run(_ outcome: BotRun.Outcome, asked: Bool = false) -> BotRun {
     #expect(state.take(run(.skipped), notify: true) == nil)
     #expect(state.take(run(.failed, asked: true), notify: true) == nil, "the user is looking at it")
     #expect(state.failures == 3)
+    #expect(state.take(run(.nothing, asked: true), notify: true) == nil)
+    #expect(state.take(run(.report, asked: true), notify: true) == .report("a.md"))
+    #expect(state.failures == 3, "of the schedule's runs only")
     #expect(state.take(run(.nothing), notify: true) == nil)
     #expect(state.failures == 0)
 }

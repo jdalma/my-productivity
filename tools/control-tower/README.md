@@ -319,8 +319,8 @@ bots yet.
 | `bot.md` | goal and instructions; the user's first request as typed, until a draft replaces it |
 | `plan.json`, `scripts/collect.sh` | the approved plan and script |
 | `draft/bot.md`, `draft/plan.json`, `draft/collect.sh` | what waits for approval: the only files the bot writes. A file with no draft keeps the approved one |
-| `reports/<yyyy-MM-dd-HHmmss>.md` | the last 100 reports |
-| `runs.jsonl` | the last 1,000 runs: `report`, `nothing`, `quiet`, `skipped`, `limited` or `failed`, with time and tokens |
+| `reports/<yyyy-MM-dd-HHmmss>.md` | the last 100 reports, each named by its time in UTC |
+| `runs.jsonl` | the last 1,000 runs, and the last report's however old: `report`, `nothing`, `quiet`, `skipped`, `limited` or `failed`, with time and tokens |
 | `state.json` | shown name, pause, last conversation, failures in a row |
 
 An approval writes what the user saw, whatever the draft holds by then, and keeps the hashes of the three files in
@@ -348,14 +348,15 @@ does not run until it is approved again.
 
 A run:
 
-1. `/bin/bash` runs the script in `sandbox-exec`. Its current folder and `TMPDIR` are a folder made for this run and removed after it. A script that fails or takes too long is a failed run, and every process it started is ended. No output: nothing to tell, and `claude` is not started; what the script wrote as an error is kept in `runs.jsonl`.
+1. `/bin/bash` runs the script in `sandbox-exec`. Its current folder and `TMPDIR` are a folder made for this run and removed after it. A script that fails or takes too long is a failed run. The processes it started end with it, but for one that takes a process group of its own and whose parent ends at once: that one goes on. No output: nothing to tell, and `claude` is not started; what the script wrote as an error is kept in `runs.jsonl`.
 2. `claude -p` gets `bot.md`, `report`, the output and the last report, on its standard input. The output and the last report are marked as material, not instructions. It has no tool, or with `readFolders` Read, Grep and Glob in those folders.
 3. An answer that ends in `NO_REPLY` is nothing to tell. Any other is saved as the report.
 
 What the sandbox lets a script do, and what not:
 
 - It reads what the user can read, and uses the network. `gh`, `git log`, `docker ps`, `ps` and `top` work.
-- It writes only in the run's folder, in `writeFolders` and to `/dev/null`.
+- It writes only in the run's folder, in `writeFolders` and to `/dev/null`. A plan whose `writeFolders` hold the app's own approvals (the home folder, `~/Library`) is refused.
+- `mktemp` needs a path, as in `mktemp ./x.XXXXXX`: without one it takes the user's temporary folder, not `TMPDIR`, and fails.
 - It ends no process but its own children.
 - It cannot have another program do these for it: no socket on this Mac is open but Docker's and the one for looking up names (so no tmux server, and no ssh agent), and it opens no app, sends no Apple event and changes no `defaults`.
 - It reads and runs nothing in the bot's `draft/`: the bot could change that after the approval.
@@ -365,7 +366,7 @@ The schedule:
 
 - A day and time missed while the Mac slept or the app was closed is made up for within 12 hours, only the latest one. `everyMinutes` waits for its next turn.
 - A turn that comes while the bot's last run still goes is skipped.
-- Five failures in a row pause the schedule; Claude's usage limit does not count as one.
+- Five failures in a row pause the schedule; Claude's usage limit does not count as one, and a run the user asked for neither adds to the row nor ends it.
 - Pausing ends a run that goes and drops its result. Quitting the app ends it too.
 
 A test instance has its bots in its own home, runs their scripts in the sandbox and never starts `claude`: a fixed text is the report.

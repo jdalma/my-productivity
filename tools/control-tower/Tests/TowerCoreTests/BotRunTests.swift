@@ -279,11 +279,15 @@ func aRunStoppedWhileClaudeWritesEndsClaude() async throws {
     #expect(bench.text("other") == nil)
 }
 
-/// A folder of the plan that holds the approvals does not open them: a script could approve its own changes.
+/// A script that could change the approvals could approve itself. With a folder above theirs open it would put another in
+/// their place, whatever is closed below, so that plan is refused.
 @Test func theApprovalsStayClosedWhateverThePlanOpens() throws {
     let bench = try Bench()
-    _ = bench.run("cd \(bench.path); echo x > private/new; echo x > work/new", write: [bench.path])
-    #expect(bench.text("private/new") == nil)
+    #expect(failure(bench.run("echo x > \(bench.path)/work/new", write: [bench.path]))?.contains("승인 기록") == true)
+    #expect(bench.text("work/new") == nil, "the script did not run")
+    try FileManager.default.createDirectory(atPath: bench.path + "/private/inner", withIntermediateDirectories: false)
+    _ = bench.run("cd \(bench.path); echo x > private/inner/new; echo x > work/new", write: [bench.path + "/private/inner", bench.path + "/work"])
+    #expect(bench.text("private/inner/new") == nil)
     #expect(bench.text("work/new") == "x\n")
 }
 

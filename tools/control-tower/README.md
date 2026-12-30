@@ -2,7 +2,7 @@
 
 One view of every my-team worker and every Claude Code / Codex session on this Mac: who is waiting for you, for how long, and a click to jump to that tmux pane.
 
-Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a tmux session of its own runs `claude --resume <id>` or `codex resume <id>` in that session's directory, and the app's terminal shows it); starting a session or a team in the background (실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); and writing the `아주 자세히` version of a report, ticket or decision when they press that button. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session (only the tmux session of a resume that failed), and never reads a my-team mailbox in a way that consumes it.
+Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a tmux session of its own runs `claude --resume <id>` or `codex resume <id>` in that session's directory, and the app's terminal shows it); starting a session or a team in the background (실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); writing the `아주 자세히` version of a report, ticket or decision when they press that button; and running a bot the user approved (Bots, below): its script in a sandbox, then `claude` for a report, both kept in the bot's own folder. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session (only the tmux session of a resume that failed), and never reads a my-team mailbox in a way that consumes it.
 
 A Swift package for macOS 14+. `TowerCore` collects and judges, `TowerApp` is the menu bar app, and `tower-cli` prints the same data for scripts.
 
@@ -306,6 +306,69 @@ Double-clicking an ended session (or its ▶, or 이어서 실행) resumes it in
 A resume that ends in an error is reported with what its terminal showed, and its tmux session is removed. The app
 quitting leaves a resumed session running. A session running outside tmux cannot be shown in the app: end it, then
 resume it.
+
+## Bots
+
+A bot is one goal and one folder, `~/.control-tower/bots/<id>`. Its plan says when to run, its script collects, and
+`claude` writes a report from what the script printed. The app runs bots while it is open, one run at a time across all
+of them. The code is `BotPlan`, `BotStore` and `BotRun` in TowerCore, and `Bots` in TowerApp. There is no screen for
+bots yet.
+
+| File in the bot's folder | What it holds |
+|---|---|
+| `bot.md` | goal and instructions; the user's first request as typed, until a draft replaces it |
+| `plan.json`, `scripts/collect.sh` | the approved plan and script |
+| `draft/bot.md`, `draft/plan.json`, `draft/collect.sh` | what waits for approval: the only files the bot writes. A file with no draft keeps the approved one |
+| `reports/<yyyy-MM-dd-HHmmss>.md` | the last 100 reports |
+| `runs.jsonl` | the last 1,000 runs: `report`, `nothing`, `quiet`, `skipped`, `limited` or `failed`, with time and tokens |
+| `state.json` | shown name, pause, last conversation, failures in a row |
+
+An approval writes what the user saw, whatever the draft holds by then, and keeps the hashes of the three files in
+`~/Library/Application Support/ControlTower/bots/<id>.json`. A file changed any other way no longer matches, and the bot
+does not run until it is approved again.
+
+`plan.json` (a field the app does not know is refused, with the reason):
+
+```json
+{
+  "when": [{"days": ["mon", "tue", "wed", "thu", "fri"], "time": "09:00"}, {"everyMinutes": 5}],
+  "script": 60,
+  "readFolders": [],
+  "writeFolders": [],
+  "report": "what the report holds",
+  "notify": true,
+  "quietMinutes": 0
+}
+```
+
+- `when`, `report`: required. `days` are `sun` to `sat`; `everyMinutes` is 1 to 1440, on the clock (5: at :00, :05, …).
+- `script`: the seconds `collect.sh` may take, 1 to 3600, or `true` for 60. Without it the plan has no script, and `claude` is asked every time.
+- `readFolders`: what `claude` may read while it writes. `writeFolders`: where the script may write. Real absolute paths: no `~`, no links.
+- `quietMinutes`: the least time from one report to the next.
+
+A run:
+
+1. `/bin/bash` runs the script in `sandbox-exec`. Its current folder and `TMPDIR` are a folder made for this run and removed after it. A script that fails or takes too long is a failed run, and every process it started is ended. No output: nothing to tell, and `claude` is not started; what the script wrote as an error is kept in `runs.jsonl`.
+2. `claude -p` gets `bot.md`, `report`, the output and the last report, on its standard input. The output and the last report are marked as material, not instructions. It has no tool, or with `readFolders` Read, Grep and Glob in those folders.
+3. An answer that ends in `NO_REPLY` is nothing to tell. Any other is saved as the report.
+
+What the sandbox lets a script do, and what not:
+
+- It reads what the user can read, and uses the network. `gh`, `git log`, `docker ps`, `ps` and `top` work.
+- It writes only in the run's folder, in `writeFolders` and to `/dev/null`.
+- It ends no process but its own children.
+- It cannot have another program do these for it: no socket on this Mac is open but Docker's and the one for looking up names (so no tmux server, and no ssh agent), and it opens no app, sends no Apple event and changes no `defaults`.
+- It reads and runs nothing in the bot's `draft/`: the bot could change that after the approval.
+- It is not stopped from asking Docker or GitHub to change something. The user reads the script before approving it.
+
+The schedule:
+
+- A day and time missed while the Mac slept or the app was closed is made up for within 12 hours, only the latest one. `everyMinutes` waits for its next turn.
+- A turn that comes while the bot's last run still goes is skipped.
+- Five failures in a row pause the schedule; Claude's usage limit does not count as one.
+- Pausing ends a run that goes and drops its result. Quitting the app ends it too.
+
+A test instance has its bots in its own home, runs their scripts in the sandbox and never starts `claude`: a fixed text is the report.
 
 ## tower-cli
 

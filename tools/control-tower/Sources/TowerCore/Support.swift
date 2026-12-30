@@ -123,9 +123,12 @@ func asciiJSON(_ json: String) -> String {
 /// and has no other descriptor of the app's; its signals are the defaults, none blocked, and it leads a process
 /// group of its own, as a child of `Process` does. `exited` is called once, on a thread of its own, with what
 /// `Process.terminationStatus` would give: the exit status, or the number of the signal that ended it.
+/// `ending` is called just before, with the pid, while the ended child still holds it: until then the pid and its
+/// group are no other process's, so what the child left in its group can be signalled.
 /// Returns the pid. Throws when the program cannot be started.
 public func startProgram(_ exe: String, _ args: [String], env: [String: String], cwd: String? = nil,
                          stdin: Int32?, stdout: Int32?, stderr: Int32?,
+                         ending: (@Sendable (pid_t) -> Void)? = nil,
                          exited: @escaping @Sendable (Int32) -> Void) throws -> pid_t {
     var actions: posix_spawn_file_actions_t?
     posix_spawn_file_actions_init(&actions)
@@ -158,6 +161,11 @@ public func startProgram(_ exe: String, _ args: [String], env: [String: String],
     }
     let child = pid
     Thread {
+        if let ending {
+            var info = siginfo_t()
+            while waitid(P_PID, id_t(child), &info, WEXITED | WNOWAIT) == -1 && errno == EINTR {}
+            ending(child)
+        }
         var raw: Int32 = 0
         while waitpid(child, &raw, 0) == -1 && errno == EINTR {}
         let signal = raw & 0x7f

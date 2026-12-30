@@ -70,6 +70,8 @@ final class Tower {
     let diffTotals = WorkerDiffTotals()
     /// The dashboard's analysis and advice. The test instance never starts `claude`.
     let advisor = UsageAdvisor(defaults: .standard, store: UsageAdviceStore(), run: towerDryRun.map(dryAdviceRun) ?? claudeAdviceRun)
+    /// The test instance never starts `claude`, and its bots are in a home of its own.
+    let bots = Bots(store: BotStore(), run: towerDryRun.map(dryBotRun) ?? botRun)
 
     init() {
         notifier = Notifier(onClick: { [weak self] in self?.show($0) },
@@ -96,6 +98,12 @@ final class Tower {
             while true {
                 try? await Task.sleep(for: .seconds(5))
                 reloadTaskBoards()
+            }
+        }
+        Task {
+            while true {
+                bots.lineUpDue()
+                try? await Task.sleep(for: .seconds(5))
             }
         }
         Task {

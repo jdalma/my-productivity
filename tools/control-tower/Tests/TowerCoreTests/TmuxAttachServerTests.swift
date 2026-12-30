@@ -11,7 +11,7 @@ import TowerTestSupport
 // can kill it the way a killed app would.
 
 // TOWER_TEST_TMUX: another tmux to run these against (a newer one in a temp folder), the user's left as it is
-private let realTmux = ([ProcessInfo.processInfo.environment["TOWER_TEST_TMUX"]].compactMap { $0 }
+let realTmux = ([ProcessInfo.processInfo.environment["TOWER_TEST_TMUX"]].compactMap { $0 }
     + ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"])
     .first { FileManager.default.isExecutableFile(atPath: $0) }
 

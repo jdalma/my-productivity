@@ -2,6 +2,21 @@ import SwiftUI
 import TowerCore
 
 @main
+enum Program {
+    static func main() {
+        // `claude` runs this program before each write of a bot in the terminal: exit code 2 refuses the write
+        if let draft = botWriteGuardFolder(CommandLine.arguments) {
+            guard let refusal = botWriteRefusal(FileHandle.standardInput.readDataToEndOfFile(), draft: draft) else {
+                print(botWriteAllowed)
+                exit(0)
+            }
+            FileHandle.standardError.write(Data((refusal + "\n").utf8))
+            exit(2)
+        }
+        TowerApp.main()
+    }
+}
+
 struct TowerApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
     private var tower: Tower { delegate.tower }

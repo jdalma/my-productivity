@@ -72,6 +72,7 @@ final class Tower {
     let advisor = UsageAdvisor(defaults: .standard, store: UsageAdviceStore(), run: towerDryRun.map(dryAdviceRun) ?? claudeAdviceRun)
     /// The test instance never starts `claude`, and its bots are in a home of its own.
     let bots = Bots(store: BotStore(), run: towerDryRun.map(dryBotRun) ?? botRun)
+    @ObservationIgnored private(set) lazy var botTerminals = BotTerminals(store: bots.store)
 
     init() {
         notifier = Notifier(onClick: { [weak self] in self?.show($0) },
@@ -102,6 +103,7 @@ final class Tower {
         }
         Task {
             while true {
+                bots.look()
                 bots.lineUpDue()
                 try? await Task.sleep(for: .seconds(5))
             }
@@ -118,7 +120,8 @@ final class Tower {
                     try? await Task.sleep(for: .seconds(1))
                     continue
                 }
-                history = await Task.detached { await collectHistory(board: board) }.value
+                let store = bots.store
+                history = await Task.detached { store.withoutBots(await collectHistory(board: board)) }.value
                 historyRead = true
                 try? await Task.sleep(for: .seconds(15))
             }
@@ -129,7 +132,8 @@ final class Tower {
         // collect blocks for about a second; keep it off the main actor.
         let previous = board
         let snap = await Task.detached { await collectSnapshot(previous: previous) }.value
-        let next = snap.board
+        let (next, botSessions) = bots.store.withoutBots(snap.board)
+        botTerminals.note(botSessions)
         myTeamError = snap.myTeamError
         for s in newlyMyTurn(prev: board, next: next) {
             notifier?.post(s, title: displayTitle(s, in: next))
@@ -342,6 +346,12 @@ final class Tower {
         if isRunning(config.team) { return showTeam(config.team) }
         guard launches.begin(config.team, at: Date(), picks: screenPicks) else { return }
         startTeam(config.team, config: config.path)
+    }
+
+    func makeBot(name: String, request: String) throws {
+        let id = try bots.store.create(name: name, request: request)
+        bots.look()
+        boardSelectRequest = .bot(id)
     }
 
     /// The dev's screen opens once the board sees the session run.

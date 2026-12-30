@@ -221,6 +221,32 @@ struct BotsTests {
         #expect(b.store.approved(id)?.planned?.script == "uptime\n")
     }
 
+    @Test func onlyTheDraftTheCardShowsIsTriedOrApproved() async throws {
+        let b = Bench(), id = try b.bot("a"), script = "\(b.store.folder(id))/draft/collect.sh"
+        b.bots.look()
+        #expect(b.bots.cards[id]?.waiting == nil, "what waits is approved already")
+        try "date\n".write(toFile: script, atomically: true, encoding: .utf8)
+        b.bots.look()
+        let shown = try #require(b.bots.cards[id]?.waiting)
+        try "ps\n".write(toFile: script, atomically: true, encoding: .utf8)
+        #expect(!b.bots.tryOut(shown, of: id))
+        #expect(try !b.bots.approve(shown, for: id))
+        #expect(b.runs.started == 0 && b.bots.trials[id] == nil)
+        #expect(b.store.approved(id)?.planned?.script == "uptime\n")
+
+        let now = try #require(b.bots.cards[id]?.waiting)
+        #expect(now.planned?.script == "ps\n", "the card shows the new one at once")
+        #expect(b.bots.tryOut(now, of: id))
+        #expect(b.bots.trials[id] == BotTrial(content: now))
+        try await b.started(1)
+        b.runs.end(.report("시험"))
+        try await b.until("the trial never ended") { b.bots.trials[id]?.attempt != nil }
+        #expect(b.bots.trials[id]?.attempt?.result == .report("시험"))
+        #expect(try b.bots.approve(now, for: id))
+        #expect(b.store.approved(id)?.planned?.script == "ps\n")
+        #expect(b.bots.cards[id]?.waiting == nil && b.bots.trials[id] == nil)
+    }
+
     @Test func aTrialStoppedInTheLineAnswersNothing() async throws {
         let b = Bench(), other = try b.bot("a"), id = try b.bot("b", minutes: 1440)
         b.bots.lineUpDue()

@@ -30,6 +30,7 @@ public struct BotPlan: Equatable, Sendable {
     public var scriptTimeout: Int?
     public var readFolders: [String]
     public var writeFolders: [String]
+    public var docker = false
     public var report: String
     public var notify: Bool
     public var quietMinutes: Int
@@ -43,7 +44,7 @@ public func botPlan(_ data: Data) throws(BotProblem) -> BotPlan {
     guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
         throw BotProblem("plan.json을 JSON 객체로 읽지 못했습니다.")
     }
-    try onlyKeys(["when", "script", "readFolders", "writeFolders", "report", "notify", "quietMinutes"], in: object, of: "plan.json")
+    try onlyKeys(["when", "script", "readFolders", "writeFolders", "docker", "report", "notify", "quietMinutes"], in: object, of: "plan.json")
     guard let conditions = object["when"] as? [[String: Any]], !conditions.isEmpty else {
         throw BotProblem("when에는 실행 조건을 하나 이상 목록으로 적어야 합니다.")
     }
@@ -54,7 +55,7 @@ public func botPlan(_ data: Data) throws(BotProblem) -> BotPlan {
     }
     return BotPlan(when: when, scriptTimeout: try scriptTimeout(object["script"]),
                    readFolders: try folders("readFolders", in: object), writeFolders: try folders("writeFolders", in: object),
-                   report: report, notify: try notify(object["notify"]),
+                   docker: try flag("docker", in: object, default: false), report: report, notify: try flag("notify", in: object, default: true),
                    quietMinutes: try object["quietMinutes"].map { value throws(BotProblem) in
                        try whole(value, "quietMinutes", 0...10_080, "분")
                    } ?? 0)
@@ -100,9 +101,9 @@ private func scriptTimeout(_ value: Any?) throws(BotProblem) -> Int? {
     return try whole(value, "script", 1...3600, "초")
 }
 
-private func notify(_ value: Any?) throws(BotProblem) -> Bool {
-    guard let value else { return true }
-    guard let on = bool(value) else { throw BotProblem("notify에는 true나 false를 적어야 합니다.") }
+private func flag(_ name: String, in object: [String: Any], default standard: Bool) throws(BotProblem) -> Bool {
+    guard let value = object[name] else { return standard }
+    guard let on = bool(value) else { throw BotProblem("\(name)에는 true나 false를 적어야 합니다.") }
     return on
 }
 

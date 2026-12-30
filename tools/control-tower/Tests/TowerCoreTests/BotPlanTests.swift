@@ -11,15 +11,15 @@ private func reason(_ json: String) -> String? {
 @Test func aFullPlanIsRead() throws {
     let plan = try parse("""
     {"when": [{"days": ["mon", "fri"], "time": "09:05"}, {"everyMinutes": 5}], "script": 90,
-     "readFolders": ["/tmp/a"], "writeFolders": ["/tmp/b c"], "report": "머지된 PR", "notify": false, "quietMinutes": 60}
+     "readFolders": ["/tmp/a"], "writeFolders": ["/tmp/b c"], "docker": true, "report": "머지된 PR", "notify": false, "quietMinutes": 60}
     """)
     #expect(plan == BotPlan(when: [.at(days: [.mon, .fri], hour: 9, minute: 5), .every(minutes: 5)], scriptTimeout: 90,
-                            readFolders: ["/tmp/a"], writeFolders: ["/tmp/b c"], report: "머지된 PR", notify: false, quietMinutes: 60))
+                            readFolders: ["/tmp/a"], writeFolders: ["/tmp/b c"], docker: true, report: "머지된 PR", notify: false, quietMinutes: 60))
 }
 
 @Test func whatAPlanLeavesOutHasTheDefaults() throws {
     let plan = try parse(#"{"when": [{"everyMinutes": 1}], "report": "x"}"#)
-    #expect(plan == BotPlan(when: [.every(minutes: 1)], scriptTimeout: nil, readFolders: [], writeFolders: [], report: "x",
+    #expect(plan == BotPlan(when: [.every(minutes: 1)], scriptTimeout: nil, readFolders: [], writeFolders: [], docker: false, report: "x",
                             notify: true, quietMinutes: 0))
     #expect(try parse(#"{"when": [{"everyMinutes": 1}], "report": "x", "script": true}"#).scriptTimeout == 60)
     #expect(try parse(#"{"when": [{"everyMinutes": 1}], "report": "x", "script": false}"#).scriptTimeout == nil)
@@ -45,6 +45,7 @@ private func reason(_ json: String) -> String? {
     (#"{"when": [{"everyMinutes": 5}], "report": "x", "script": 0}"#, "script"),
     (#"{"when": [{"everyMinutes": 5}], "report": "x", "script": "60"}"#, "script"),
     (#"{"when": [{"everyMinutes": 5}], "report": "x", "notify": 1}"#, "notify"),
+    (#"{"when": [{"everyMinutes": 5}], "report": "x", "docker": "yes"}"#, "docker"),
     (#"{"when": [{"everyMinutes": 5}], "report": "x", "quietMinutes": -1}"#, "quietMinutes"),
     (#"{"when": [{"everyMinutes": 5}], "report": "x", "quietMinute": 60}"#, "quietMinute"),
     (#"{"when": [{"everyMinutes": 5}], "report": "x", "readFolders": "/tmp"}"#, "readFolders"),

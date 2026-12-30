@@ -64,7 +64,8 @@ public func runBot(_ planned: BotContent.Planned, instructions: String, draft: S
         let readFolders = try botFolders(planned.plan.readFolders)
         var output: String?
         if let script = planned.script, let timeout = planned.plan.scriptTimeout {
-            let sandbox = BotSandbox(writeFolders: try botFolders(planned.plan.writeFolders, closed: protected), protected: protected, draft: draft)
+            let sandbox = BotSandbox(writeFolders: try botFolders(planned.plan.writeFolders, closed: protected), protected: protected, draft: draft,
+                                     docker: planned.plan.docker)
             switch try collect(script, timeout: timeout, in: sandbox, stop: stop) {
             case .success(let printed)?: output = printed
             case .failure(let end)?: return attempt(BotAnswer(end.result, tokens: 0))
@@ -123,15 +124,16 @@ struct BotSandbox {
     var protected: [String]
     /// Closed whole: an approved script that read or ran a draft would do what no one approved.
     var draft: String
+    var docker = false
 
     /// `sandbox-exec`'s arguments. Later rules win over earlier ones.
     /// - `kill` reaches the script itself and its own children, no other process.
     /// - `ps` and `top` are setuid, which no sandbox runs: they alone are run outside it.
     /// - A program outside the sandbox could do for the script what the script may not. The ways to one that were found
     ///   are closed: a socket on this Mac (a tmux server's), opening an app, another app's Apple events, the settings
-    ///   server, a launchd job. Docker's stays open for the bots that read from it, though a container can write what the
-    ///   script may not: the user reads the script first.
-    func arguments(work: String) -> [String] {
+    ///   server, a launchd job. Docker's is open only to a plan that asks for it, which its card warns of: a container can
+    ///   write what the script may not.
+    func arguments(work: String, dockerSockets: [String] = dockerSockets()) -> [String] {
         // paths go in as parameters: the profile is a program, and a path in its text could add to it
         let real = { (path: String) in realPath(path) ?? path }
         var parameters = ["WORK=\(work)", "DRAFT=\(real(draft))"]
@@ -156,7 +158,7 @@ struct BotSandbox {
         (deny process-exec* (subpath (param "DRAFT")))
         (deny network-outbound (remote unix-socket))
         (allow network-outbound (literal "/private/var/run/mDNSResponder"))
-        \(each(dockerSockets(), "DOCKER") { "(allow network-outbound (literal \($0)))" })
+        \(each(docker ? dockerSockets : [], "DOCKER") { "(allow network-outbound (literal \($0)))" })
         (deny lsopen)
         (deny appleevent-send)
         (deny user-preference-write)
@@ -166,7 +168,7 @@ struct BotSandbox {
     }
 }
 
-private func dockerSockets() -> [String] {
+func dockerSockets() -> [String] {
     [homeDirectory() + "/.docker/run/docker.sock", "/var/run/docker.sock"].compactMap(realPath)
 }
 

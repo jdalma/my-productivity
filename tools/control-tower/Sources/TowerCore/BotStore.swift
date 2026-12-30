@@ -23,6 +23,8 @@ public struct BotState: Codable, Equatable, Sendable {
     public var paused = false
     /// The id of the last conversation in the bot's terminal.
     public var conversation: String?
+    /// The hash of `bot.md` as that conversation was last opened with it.
+    public var told: String?
     /// Scheduled runs that failed in a row; one the user asked for does not count.
     public var failures = 0
     /// The schedule's times up to here are run for or passed over.
@@ -106,7 +108,7 @@ let botRunsKept = 1000
 let botReportsKept = 100
 
 public struct BotStore: Sendable {
-    let root: String
+    public let root: String
     public let approvals: String
 
     public init(home: String = homeDirectory()) {

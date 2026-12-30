@@ -325,6 +325,16 @@ func aRunStoppedWhileClaudeWritesEndsClaude() async throws {
     #expect(request.contains("start\n") && !request.contains(" ran\n"))
 }
 
+@Test func onlyAPlanThatAsksForDockerReachesIt() {
+    let socket = "/x/docker.sock"
+    func opened(_ docker: Bool) -> Bool {
+        BotSandbox(writeFolders: [], protected: [], draft: "/d", docker: docker).arguments(work: "/w", dockerSockets: [socket])
+            .contains { $0.hasSuffix("=" + socket) }
+    }
+    #expect(opened(true))
+    #expect(!opened(false))
+}
+
 /// tmux runs a command in its server, outside the sandbox: a script that reached one could write and end what it likes.
 /// The server is the test's own, named by its socket in every command.
 @Test(.enabled(if: realTmux != nil), .timeLimit(.minutes(testPatienceMinutes)))

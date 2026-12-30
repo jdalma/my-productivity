@@ -2,7 +2,7 @@
 
 One view of every my-team worker and every Claude Code / Codex session on this Mac: who is waiting for you, for how long, and a click to jump to that tmux pane.
 
-Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a tmux session of its own runs `claude --resume <id>` or `codex resume <id>` in that session's directory, and the app's terminal shows it); starting a session or a team in the background (실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); writing the `아주 자세히` version of a report, ticket or decision when they press that button; and running a bot the user approved (Bots, below): its script in a sandbox, then `claude` for a report, both kept in the bot's own folder. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session (only the tmux session of a resume that failed), and never reads a my-team mailbox in a way that consumes it.
+Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a tmux session of its own runs `claude --resume <id>` or `codex resume <id>` in that session's directory, and the app's terminal shows it); starting a session or a team in the background (실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); writing the `아주 자세히` version of a report, ticket or decision when they press that button; starting a bot's `claude` in a tmux session of its own when they open the bot's screen; and running a bot the user approved, or trying out its draft when they press 시험 실행 (Bots, below): its script in a sandbox, then `claude` for a report, both kept in the bot's own folder. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session (only the tmux session of a resume, or of a bot, that failed), and never reads a my-team mailbox in a way that consumes it.
 
 A Swift package for macOS 14+. `TowerCore` collects and judges, `TowerApp` is the menu bar app, and `tower-cli` prints the same data for scripts.
 
@@ -32,7 +32,7 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
 
 - Menu bar: an icon, plus N while N sessions are waiting for you. Collects every 5 s.
 - Dropdown: the waiting sessions; click one to jump to it. Open Board (⌘B), Settings (⌘,), Quit (⌘Q).
-- Board window: the sidebar's running list shows the my-team teams, then the single terminals (Claude Code and Codex
+- Board window: the sidebar's running list shows the bots, the my-team teams, then the single terminals (Claude Code and Codex
   sessions outside any team). A team's line has a chevron that opens its workers; a single terminal's has none, and
   its name starts where a team's does. A Codex single terminal carries a small `Codex` label. Within the teams, and
   within the single terminals whatever their agent, what waits for you comes first. ⌘1 to ⌘9, ↑ and ↓, Return in the
@@ -311,14 +311,31 @@ resume it.
 
 A bot is one goal and one folder, `~/.control-tower/bots/<id>`. Its plan says when to run, its script collects, and
 `claude` writes a report from what the script printed. The app runs bots while it is open, one run at a time across all
-of them. The code is `BotPlan`, `BotStore` and `BotRun` in TowerCore, and `Bots` in TowerApp. There is no screen for
-bots yet.
+of them. The code is `BotPlan`, `BotStore`, `BotRun`, `BotTerminal` and `BotCard` in TowerCore, and `Bots`,
+`BotTerminals` and `BotScreen` in TowerApp.
+
+`+` beside "bot" in the sidebar makes one from a name and a request, and opens its screen:
+
+- **Terminal** (left): the bot, a `claude` in a tmux session of its own (`tower-bot-<id>`) in the bot's folder. It starts on the request, asks what is not clear and writes a draft. The session goes on while another screen is shown and after the app quits. Opened again, it goes on with the last conversation, or starts a new one when Claude Code has deleted that. When `bot.md` changed since, its first message says to read it again.
+- **Plan** (right): what the draft would run, every field in words and the whole script, with the changed lines marked when a plan is approved already. 시험 실행 runs the draft once and shows the report without keeping it; 승인 puts it in place. Both take exactly the text shown: when the draft is another by the press, the card shows the new one and nothing else happens. `writeFolders` and `docker` have a warning. A draft the app cannot take shows why, and the bot finds the same words in `draft/error.txt`.
+- **Reports** (right): the runs, newest first; a report opens in place. Runs in a row that came to the same are one line. 지금 실행 runs the approved plan once.
+
+A bot's terminal session is on this screen only: not among the single terminals, in 내 차례, in the notifications or in the past sessions.
+
+What the bot in the terminal may do:
+
+- It writes in `draft/` without asking, with Claude Code's file tools. Before each such write `claude` runs this app's program as a hook (`TowerApp --bot-write-guard <draft>`), which follows every link and refuses a file anywhere else. When the hook cannot run, the write is refused.
+- It runs a few lookups without asking: `uptime`, `sysctl`, `vm_stat`, `docker ps`, `docker stats`, and the `gh` commands that list or show (`botLookups`), besides what Claude Code itself takes as read-only. Any other command, and a shell command that writes a file, asks the user in the terminal. One that writes over the bot's own files (`bot.md`, `scripts/`, …) is refused.
+- It has none of the user's own Claude Code setup: no `~/.claude/CLAUDE.md`, permission rules, hooks, plugins or MCP servers. An allow rule there would widen what it may do.
+- The first time in each bot's folder Claude Code asks whether to trust it.
 
 | File in the bot's folder | What it holds |
 |---|---|
 | `bot.md` | goal and instructions; the user's first request as typed, until a draft replaces it |
 | `plan.json`, `scripts/collect.sh` | the approved plan and script |
+| `CLAUDE.md` | the rules every bot has, and the format of a draft. The app writes it anew each time the terminal opens |
 | `draft/bot.md`, `draft/plan.json`, `draft/collect.sh` | what waits for approval: the only files the bot writes. A file with no draft keeps the approved one |
+| `draft/error.txt` | why the app cannot take the draft; gone when it can |
 | `reports/<yyyy-MM-dd-HHmmss>.md` | the last 100 reports, each named by its time in UTC |
 | `runs.jsonl` | the last 1,000 runs, and the last report's however old: `report`, `nothing`, `quiet`, `skipped`, `limited` or `failed`, with time and tokens |
 | `state.json` | shown name, pause, last conversation, failures in a row |
@@ -335,6 +352,7 @@ does not run until it is approved again.
   "script": 60,
   "readFolders": [],
   "writeFolders": [],
+  "docker": false,
   "report": "what the report holds",
   "notify": true,
   "quietMinutes": 0
@@ -344,6 +362,7 @@ does not run until it is approved again.
 - `when`, `report`: required. `days` are `sun` to `sat`; `everyMinutes` is 1 to 1440, on the clock (5: at :00, :05, …).
 - `script`: the seconds `collect.sh` may take, 1 to 3600, or `true` for 60. Without it the plan has no script, and `claude` is asked every time.
 - `readFolders`: what `claude` may read while it writes. `writeFolders`: where the script may write. Real absolute paths: no `~`, no links.
+- `docker`: whether the script may talk to Docker. A container can write files on this Mac that the script may not.
 - `quietMinutes`: the least time from one report to the next.
 
 A run:
@@ -354,13 +373,13 @@ A run:
 
 What the sandbox lets a script do, and what not:
 
-- It reads what the user can read, and uses the network. `gh`, `git log`, `docker ps`, `ps` and `top` work.
+- It reads what the user can read, and uses the network. `gh`, `git log`, `ps` and `top` work, and `docker ps` with `docker`.
 - It writes only in the run's folder, in `writeFolders` and to `/dev/null`. A plan whose `writeFolders` hold the app's own approvals (the home folder, `~/Library`) is refused.
 - `mktemp` needs a path, as in `mktemp ./x.XXXXXX`: without one it takes the user's temporary folder, not `TMPDIR`, and fails.
 - It ends no process but its own children.
-- It cannot have another program do these for it: no socket on this Mac is open but Docker's and the one for looking up names (so no tmux server, and no ssh agent), and it opens no app, sends no Apple event and changes no `defaults`.
+- It cannot have another program do these for it: no socket on this Mac is open but the one for looking up names, and Docker's with `docker` (so no tmux server, and no ssh agent), and it opens no app, sends no Apple event and changes no `defaults`.
 - It reads and runs nothing in the bot's `draft/`: the bot could change that after the approval.
-- It is not stopped from asking Docker or GitHub to change something. The user reads the script before approving it.
+- It is not stopped from asking GitHub, or Docker with `docker`, to change something. The user reads the script before approving it.
 
 The schedule:
 

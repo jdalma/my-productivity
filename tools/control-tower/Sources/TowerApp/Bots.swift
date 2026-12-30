@@ -14,6 +14,18 @@ struct BotRequest: Sendable {
     let stop: BotStop
 }
 
+struct BotLine: Equatable {
+    let id: String
+    let name: String
+    let paused: Bool
+}
+
+/// No `attempt` while it runs.
+struct BotTrial: Equatable {
+    let content: BotContent
+    var attempt: BotAttempt?
+}
+
 /// Runs the bots while the app is open: each when its plan says, one at a time, and what the user asks for in between.
 /// The files are the store's; this holds only the line of runs, which ends with the app.
 @MainActor @Observable
@@ -35,6 +47,9 @@ final class Bots {
 
     private var current: Job?
     private var line: [Job] = []
+    private(set) var list: [BotLine] = []
+    private(set) var cards: [String: BotCard] = [:]
+    private(set) var trials: [String: BotTrial] = [:]
     /// When each bot was last found due. Saved only as its run ends, so a run the app quit in is made again.
     @ObservationIgnored private var handled: [String: Date] = [:]
     @ObservationIgnored private var quit: NSObjectProtocol?
@@ -59,6 +74,19 @@ final class Bots {
     /// The bot whose run is going, a trial included.
     var running: String? { current?.id }
     var waiting: [String] { line.map(\.id) }
+
+    /// A draft's problem is told to its bot here, whatever screen is open.
+    func look() {
+        let ids = store.ids()
+        let lines = ids.map { (id: String) -> BotLine in
+            let state = store.state(id)
+            return BotLine(id: id, name: state.name, paused: state.paused)
+        }
+        let found = lines.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let read = Dictionary(uniqueKeysWithValues: ids.map { ($0, store.card($0)) })
+        if found != list { list = found }
+        if read != cards { cards = read }
+    }
 
     // MARK: the schedule
 
@@ -89,6 +117,32 @@ final class Bots {
         guard !isBusy(id) else { return }
         line.append(Job(id: id, kind: .asked))
         startNext()
+    }
+
+    /// False when the draft is another by now: the card shows that one, and nothing runs.
+    func tryOut(_ shown: BotContent, of id: String) -> Bool {
+        guard isWaiting(shown, id) else { return false }
+        trials[id] = BotTrial(content: shown)
+        Task {
+            let attempt = await trial(shown, of: id)
+            guard trials[id]?.content == shown else { return }
+            trials[id] = attempt.map { BotTrial(content: shown, attempt: $0) }
+        }
+        return true
+    }
+
+    /// False as with `tryOut`.
+    func approve(_ shown: BotContent, for id: String) throws -> Bool {
+        guard isWaiting(shown, id) else { return false }
+        try store.approve(shown, for: id, at: now())
+        trials[id] = nil
+        look()
+        return true
+    }
+
+    private func isWaiting(_ shown: BotContent, _ id: String) -> Bool {
+        look()
+        return cards[id]?.waiting == shown
     }
 
     /// Runs `content`, approved or not, next in the line, and only gives back what came of it; nil when

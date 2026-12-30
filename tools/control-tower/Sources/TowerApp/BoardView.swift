@@ -18,6 +18,7 @@ struct BoardView: View {
     @State private var keyboardScreen: Screen?
     @State private var keyboardRequests = 0
     @State private var askingSession = false
+    @State private var askingBot = false
     /// Bumped to put the keyboard in the search field.
     @State private var searchFocus = 0
     /// The sidebar list that has the keyboard.
@@ -156,7 +157,7 @@ struct BoardView: View {
 
     private func readModels(_ board: Board) -> BoardModels {
         boardModels(board: board, history: tower.history, query: query, filter: filter, historyLimit: historyLimit, home: home,
-                    taskBoards: tower.taskBoardStatuses)
+                    taskBoards: tower.taskBoardStatuses, bots: tower.bots.list)
     }
 
     private var firstResult: RowID? { tower.board.flatMap { readModels($0).firstResult } }
@@ -240,7 +241,7 @@ struct BoardView: View {
         switch id {
         case .live: model.liveRows.first { $0.id == id }?.session.cwd
         case .history(let path): (model.history + tower.history).first { $0.transcriptPath == path }?.workspace
-        case .dashboard, .team: nil
+        case .dashboard, .bot, .team: nil
         }
     }
 
@@ -283,7 +284,7 @@ struct BoardView: View {
             DetailView(board: board, model: models.unsearched, history: tower.history, selection: selection,
                        starting: tower.launches.teams, repick: repicks,
                        keyboard: keyboardScreen == nav.current ? keyboardRequests : 0, home: home,
-                       taskBoards: tower.taskBoards, resumes: tower.resumes.targets, ide: ide,
+                       taskBoards: tower.taskBoards, resumes: tower.resumes.targets, bots: tower.bots, botTerminals: tower.botTerminals, ide: ide,
                        openTask: { openTaskBoard($0.team, task: $0.task) },
                        openBoard: { openTaskBoard($0) }, openPane: { pane in
                            // F1 to F12 in a team's terminal: the worker of that pane, in the board as it is now
@@ -312,6 +313,19 @@ struct BoardView: View {
     private func liveList(_ board: Board, _ model: SidebarModel) -> some View {
         List(selection: paneSelection(.live)) {
             DashboardRow().tag(RowID.dashboard)
+            Section {
+                ForEach(model.bots, id: \.id) { bot in
+                    Label(bot.name, systemImage: "clock.badge.checkmark").scaledFont(.body).lineLimit(1).tag(RowID.bot(bot.id))
+                }
+            } header: {
+                HStack {
+                    Text("bot").scaledFont(.callout, weight: .semibold)
+                    Spacer()
+                    Button("새 bot", systemImage: "plus") { askingBot = true }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .help("새 bot: 되풀이해서 알고 싶은 것을 정기 보고서로 받습니다")
+                }
+            }
             if model.teams.isEmpty && model.singles.isEmpty {
                 Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "실행 중인 세션 없음" : "검색과 맞는 실행 중 세션 없음").foregroundStyle(.secondaryText)
             }
@@ -350,6 +364,7 @@ struct BoardView: View {
                 ForEach(model.singles, id: \.id) { LiveRowView(row: $0).padding(.leading, TeamHeader.singleInset(scale.value)).tag($0.id) }
             }
         }
+        .sheet(isPresented: $askingBot) { NewBotSheet(make: tower.makeBot) }
         .focused($listKeyboard, equals: .live)
         .contextMenu(forSelectionType: RowID.self) { rowMenu($0, model) } primaryAction: { rowAction($0, model) }
         .onKeyPress(.rightArrow) { arrow(unfold: true, model) }
@@ -568,7 +583,7 @@ struct BoardView: View {
         switch id {
         case .history(let path): model.history.first { $0.transcriptPath == path } ?? tower.history.first { $0.transcriptPath == path }
         case .live: model.liveRows.first { $0.id == id }?.matched
-        case .dashboard, .team: nil
+        case .dashboard, .bot, .team: nil
         }
     }
 }
@@ -896,6 +911,8 @@ private struct DetailView: View {
     let taskBoards: [String: TaskBoardState]
     /// The terminals of the history rows being resumed, by transcript path.
     let resumes: [String: AttachTarget]
+    let bots: Bots
+    let botTerminals: BotTerminals
     let ide: IdeState
     /// Opens the task's team's task board window on it.
     let openTask: (TaskRef) -> Void
@@ -916,6 +933,10 @@ private struct DetailView: View {
                     if let row = model.liveRows.first(where: { $0.id == selection }) { live(row) } else { gone }
                 case .history(let path):
                     if let h = (model.history + history).first(where: { $0.transcriptPath == path }) { past(h) } else { empty }
+                case .bot(let id):
+                    if let bot = bots.list.first(where: { $0.id == id }) {
+                        BotScreen(bot: bot, bots: bots, terminals: botTerminals, repick: repick, keyboard: keyboard).id(id)
+                    } else { gone }
                 case .dashboard:
                     dashboard
                 }
@@ -1121,7 +1142,7 @@ private struct ActiveWorkerLabel: View {
 }
 
 /// A tmux window under a detail's head. Its terminal stays while the selection moves within one group.
-private struct TerminalArea: View {
+struct TerminalArea: View {
     let target: AttachTarget
     /// A team's or a worker's: the pane F1 to F12 picks, to show its worker's screen.
     var picked: ((String) -> Void)?

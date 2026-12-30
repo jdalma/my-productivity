@@ -96,7 +96,8 @@ func isAlive(_ pid: Int) -> Bool {
     kill(pid_t(pid), 0) == 0 || errno == EPERM
 }
 
-private func findTranscript(projectsDir: String, cwd: String, sessionId: String, exists: (String) -> Bool) -> String? {
+func findTranscript(projectsDir: String, cwd: String, sessionId: String,
+                    exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> String? {
     let file = "\(sessionId).jsonl"
     let primary = "\(projectsDir)/\(transcriptDirName(cwd))/\(file)"
     if exists(primary) { return primary }

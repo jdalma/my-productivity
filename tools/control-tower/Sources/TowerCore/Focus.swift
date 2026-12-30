@@ -114,17 +114,21 @@ public func resumeSessionName(_ s: HistorySession, at now: Date = Date()) -> Str
     "\(s.agent.rawValue)-\(s.id.prefix(8))-\(String(Int(now.timeIntervalSince1970), radix: 36))"
 }
 
-/// The argv that resumes the session in a tmux session `name` of its own, in its workspace, with no client: the app's
-/// terminal attaches to it. Run it with claude's folder on PATH (`myTeamEnvironment`): tmux gives a new session's
-/// program its client's PATH, not `-e`'s. The program is run as it is, no shell between. A resume that fails keeps its
-/// pane, so its reason can be read (`readResume`), until `keepNoFailedPane`.
+/// `planSession` for resuming the session in its workspace.
 /// nil for a live session (resuming would start a second process on it) or one without a workspace.
 public func planResume(_ s: HistorySession, name: String, bins: [AgentKind: String] = resumeBins,
                        tmux: [String] = towerTmux) -> [String]? {
     guard !s.live, !s.workspace.isEmpty, let program = s.resumeCommand.first else { return nil }
+    return planSession([bins[s.agent] ?? program] + s.resumeCommand.dropFirst(), name: name, cwd: s.workspace, tmux: tmux)
+}
+
+/// The argv that runs `program` in a tmux session `name` of its own, with no client: the app's terminal attaches to it.
+/// Run it with claude's folder on PATH (`myTeamEnvironment`): tmux gives a new session's program its client's PATH, not
+/// `-e`'s. The program is run as it is, no shell between. One that fails keeps its pane, so its reason can be read
+/// (`readResume`), until `keepNoFailedPane`.
+public func planSession(_ program: [String], name: String, cwd: String, tmux: [String] = towerTmux) -> [String] {
     // tmux reads `-c` as a format, where `##` is a `#`
-    return tmux + ["new-session", "-d", "-s", name, "-c", s.workspace.replacingOccurrences(of: "#", with: "##"),
-                   bins[s.agent] ?? program] + s.resumeCommand.dropFirst()
+    tmux + ["new-session", "-d", "-s", name, "-c", cwd.replacingOccurrences(of: "#", with: "##")] + program
         + [";", "set-option", "-w", "-t", "=\(name):", "remain-on-exit", "failed"]
 }
 

@@ -1066,6 +1066,22 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     #expect(teamArrowStep(up: false, selection: .team("t2"), model: teamsOnly, expanded: { $0 != "t2" }) == .stay)
 }
 
+@Test func aBotIsALineAboveTheTeams() {
+    let board = Board(at: at, teams: [team("t1", [worker("a")])], loose: [])
+    func shown(_ query: String) -> BoardModels {
+        boardModels(board: board, history: [], query: query, filter: .claude, historyLimit: 0, home: "/Users/me",
+                    bots: [BotLine(id: "b1", name: "아침 보고", paused: false), BotLine(id: "b2", name: "PR 감시", paused: true)])
+    }
+    let m = shown("").list
+    #expect(m.bots.map(\.id) == ["b1", "b2"])
+    func step(_ up: Bool, _ from: RowID) -> TeamArrowStep { teamArrowStep(up: up, selection: from, model: m, expanded: { _ in false }) }
+    #expect(step(false, .bot("b2")) == .to(.team("t1")) && step(true, .team("t1")) == .to(.bot("b2")))
+    #expect(step(false, .dashboard) == .list, "the list's own keys go from line to line")
+    #expect(shown("아침").list.bots.map(\.id) == ["b1"])
+    #expect(shown("아침").firstResult == .bot("b1"))
+    #expect(goneReason(.bot("b1")) != nil)
+}
+
 /// The user's request: a team's line counts no worker waiting for an answer; each worker's line still shows ✋, and
 /// 내 차례 still counts it.
 @Test func aTeamLineLeavesOutTheWorkersWaitingForAnAnswer() {

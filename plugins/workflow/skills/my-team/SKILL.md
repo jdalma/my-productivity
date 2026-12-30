@@ -139,6 +139,7 @@ my-team은 기본이 **peer-to-peer 모델**이다 (task lifecycle은 작업판 
 
 - **sub-agent**: CLI에 sub-agent가 있으면 리뷰 요청 하나를 sub-agent 하나에 준다. sub-agent는 티켓과 diff를 대조하고 check를 다시 돌린다. 큐에 요청이 둘 이상이면(결과에 `hint`가 붙는다) 차례로 판정하지 말고 요청마다 sub-agent를 동시에 띄운다. 작은 변경(문서, 한두 줄)은 직접 읽어도 된다.
 - **판정은 본인 것**: verdict에 적는 것(rerun, must 지적마다의 repro)은 기록하기 전에 직접 돌린다.
+- **rerun의 범위**: 제출이 고친 파일의 테스트와 그 파일을 쓰는 쪽의 테스트를 돌린다. 담당이 `check`에 고른 범위가 좁지 않은지 먼저 보고, 빠진 테스트가 있으면 rerun에 넣는다. 전체 테스트는 1~2분 안에 끝날 때 돌리고, 티켓이나 공지가 reviewer에게 맡겼으면 승인하기 전에 한 번 돌린다. 티켓이나 공지가 범위를 다르게 적으면 그것을 따른다.
 - **rerun은 사본에서**: 본인 것이든 sub-agent 것이든 rerun은 제출된 commit의 사본에서 돌린다. 워커나 다른 sub-agent가 쓰는 working tree에서는 돌리지 않는다. 한 tree에서 두 check가 돌면 서로 덮어쓰고, 그 tree에서 checkout하면 주인 워커의 파일이 바뀐다.
   ```bash
   my-team api review-copy --input '{"commit":"<commit>","install":true}' --json   # path에 사본, npm ci까지
@@ -146,6 +147,7 @@ my-team은 기본이 **peer-to-peer 모델**이다 (task lifecycle은 작업판 
 - **사본에는 .git이 없다**: git 저장소가 있어야 하는 check는 그 이유만으로 실패할 수 있다. 그런 실패는 rerun의 `excused`에 `{"name":"…","why":"no .git in the review copy"}`로 적고 landing의 결함으로 세지 않는다.
 - **문서 task의 판정**: 보고서의 인용(파일:줄, 명령, 수치의 출처) 가운데 몇 곳을 직접 다시 열거나 다시 돌린다. rerun의 `cmd`에 다시 연 인용이나 돌린 명령을, `result`에 연 곳의 수와 맞은 곳의 수를 적는다(예: "인용 8곳 중 8곳 일치"). 몇 곳을 열지는 reviewer가 정하고, 0곳이면 0곳이라고 적는다.
 - **my-team 자체를 바꾸는 landing**: 실행 중인 팀의 board가 아니라 임시 폴더의 board 사본에서 확인한다(AGENTS.md Team Board의 다른 버전 규칙).
+- **정리**: 리뷰가 끝나면 그 리뷰에 띄운 컨테이너와 프로세스를 지운다. sub-agent가 띄운 것도 지운다.
 - 위 내용을 sub-agent마다 brief에 그대로 적는다.
 
 ## 팀 공통 지식 (`knowledge`)

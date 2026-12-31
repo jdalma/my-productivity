@@ -314,12 +314,15 @@ private struct CodeLines: View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if changes { Text(line.kind == .added ? "+" : line.kind == .removed ? "−" : " ").accessibilityLabel(spoken(line.kind)) }
+                    if changes { Text(line.kind == .added ? "+" : line.kind == .removed ? "−" : " ") }
                     Text(line.text.isEmpty ? " " : line.text).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 8).padding(.vertical, 1)
                 .background(line.kind == .added ? DiffColors.addedLine : line.kind == .removed ? DiffColors.removedLine : .clear)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(spoken(line))
+                .accessibilityAddTraits(.isStaticText)
             }
         }
         .scaledFont(.callout, design: .monospaced)
@@ -332,11 +335,11 @@ private struct CodeLines: View {
 
     private var changes: Bool { lines.contains { $0.kind != .context } }
 
-    private func spoken(_ kind: DiffLine.Kind) -> String {
-        switch kind {
-        case .added: "더한 줄"
-        case .removed: "뺀 줄"
-        case .context, .hunk: ""
+    private func spoken(_ line: DiffLine) -> String {
+        switch line.kind {
+        case .added: "더한 줄, " + line.text
+        case .removed: "뺀 줄, " + line.text
+        case .context, .hunk: line.text
         }
     }
 }

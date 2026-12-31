@@ -375,11 +375,12 @@ func aSessionOfTheUsersThatHasTheNameOfTheAppsIsNotAttachedToAndStays() throws {
     }
 }
 
-/// Attached twice: the second finds the app's session there.
-@Test(.enabled(if: realTmux != nil), arguments: ["it's; a $x \"b\"", "a,b}c", "a#b"])
-func aSessionIsShownWhateverItsNameHolds(name: String) throws {
+/// `format`: what tmux makes the name of. Attached twice: the second finds the app's session there.
+@Test(.enabled(if: realTmux != nil), arguments: ["it's; a $x \"b\"", "a,b}c", "a#b", "C##Samples", "a####b", "a##{b}", "a#[b]", "a##[b]"])
+func aSessionIsShownWhateverItsNameHolds(format: String) throws {
     try withServer { server in
-        let window = try server.run(["new-session", "-d", "-P", "-F", "#{window_id}", "-s", name, "cat"])
+        let window = try server.run(["new-session", "-d", "-P", "-F", "#{window_id}", "-s", format, "cat"])
+        let name = try server.run(["display-message", "-p", "-t", window, "#{session_name}"])
         let shown = AttachTarget(session: name, window: window, pane: nil, othersAttached: false)
         let first = try Pty(attachCommand(shown, tmux: server.tmux), cols: 120, rows: 40)
         defer { first.end() }
@@ -388,6 +389,23 @@ func aSessionIsShownWhateverItsNameHolds(name: String) throws {
         defer { second.end() }
         try eventually("both are attached") { server.clients().count == 2 || !second.process.isRunning }
         #expect(server.clients() == [shown.groupName, shown.groupName])
+        for client in [first, second] { client.end() }
+        try eventually("the app has left") { server.clients().isEmpty && !server.sessions().contains(shown.groupName) }
+        #expect(Set(server.sessions()) == ["team", name])
+    }
+}
+
+/// `destroy-unattached` is not on yet when the client cannot attach.
+@Test(.enabled(if: realTmux != nil))
+func aWindowOfAnotherSessionIsNotAttachedToAndLeavesNoSessionOfTheApps() throws {
+    try withServer { server in
+        let window = try server.run(["new-session", "-d", "-P", "-F", "#{window_id}", "-s", "elsewhere", "cat"])
+        let moved = AttachTarget(session: "team", window: window, pane: nil, othersAttached: false)
+        let pty = try Pty(attachCommand(moved, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client ends or attaches") { !pty.process.isRunning || !server.clients().isEmpty }
+        #expect(!pty.process.isRunning)
+        #expect(Set(server.sessions()) == ["team", "elsewhere"])
     }
 }
 

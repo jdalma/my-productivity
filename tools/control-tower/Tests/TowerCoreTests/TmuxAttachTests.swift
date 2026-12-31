@@ -22,7 +22,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 @Test func aTeamRowAttachesItsWholeWindowWithoutChoosingAPane() {
     let t = AttachTarget(session: "my-team-x", window: "@5", pane: nil, othersAttached: false)
     #expect(attachCommand(t, tmux: tmux) == tmux + [
-        "-u", "has-session", "-t", "=my-team-x", ";", "has-session", "-t", "@5", ";",
+        "-u", "has-session", "-t", "=my-team-x:@5", ";",
         "if-shell", "-F", "-t", "=my-team-x-ct:", "#{==:#{session_name},my-team-x-ct}", "", "'new-session' '-d' '-t' '=my-team-x' '-s' 'my-team-x-ct'", ";",
         "attach-session", "-t", "=my-team-x-ct:@5", ";",
         "set-option", "destroy-unattached", "on", ";", "set-option", "mouse", "on", ";", "set-option", "status", "off", ";",
@@ -33,7 +33,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 @Test func aWorkerRowAlsoMakesItsPaneActive() {
     let t = AttachTarget(session: "my-team-x", window: "@5", pane: "%7", othersAttached: false)
     #expect(attachCommand(t, tmux: tmux).suffix(4) == [";", "select-pane", "-t", "%7"])
-    #expect(attachCommand(t, tmux: tmux).dropFirst(8).prefix(3) == ["has-session", "-t", "%7"], "asked for before the client attaches")
+    #expect(attachCommand(t, tmux: tmux).dropFirst(tmux.count + 5).prefix(3) == ["has-session", "-t", "%7"], "asked for before the client attaches")
 }
 
 @Test func aSingleSessionAttachesItsWindow() throws {
@@ -55,7 +55,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     let t = AttachTarget(session: "a.b:c 한글", window: "@1", pane: "%2", othersAttached: false)
     #expect(t.groupName == "a_b_c 한글-ct")
     let argv = attachCommand(t, tmux: tmux)
-    #expect(argv.contains("=a.b:c 한글") && argv.contains("=a_b_c 한글-ct:@1"))
+    #expect(argv.contains("=a.b:c 한글:@1") && argv.contains("=a_b_c 한글-ct:@1"))
     #expect(argv.contains("'new-session' '-d' '-t' '=a.b:c 한글' '-s' 'a_b_c 한글-ct'"), "tmux reads this one as a command line")
     #expect(argv.filter { $0 == ";" }.count == 8)
 }

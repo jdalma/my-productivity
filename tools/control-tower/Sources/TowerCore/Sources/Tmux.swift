@@ -77,10 +77,9 @@ func listPanes(tmux prefix: [String] = towerTmux,
 }
 
 /// The app's terminal session (`AttachTarget.groupName`) shares its group's panes, so tmux lists each of them twice.
-/// Its line goes; a `ct-` session whose panes are its own stays.
 func withoutAppGroups(_ panes: [Pane]) -> [Pane] {
-    let elsewhere = Set(panes.filter { !$0.session.hasPrefix("ct-") }.map(\.pane))
-    return panes.filter { !($0.session.hasPrefix("ct-") && elsewhere.contains($0.pane)) }
+    let sessions = Dictionary(grouping: panes, by: \.pane).mapValues { Set($0.map(\.session)) }
+    return panes.filter { sessions[$0.pane, default: []].isDisjoint(with: sessionsShown(by: $0.session)) }
 }
 
 public func listClients() -> [TmuxClient] {

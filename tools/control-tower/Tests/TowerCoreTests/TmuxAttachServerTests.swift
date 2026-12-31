@@ -27,12 +27,12 @@ private struct Server {
     }
 
     func sessions() -> [String] {
-        let r = try? runCommand(tmux + ["list-sessions", "-F", "#{session_name}"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+        let r = try? runCommand(tmux + ["-u", "list-sessions", "-F", "#{session_name}"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
         return r?.stdout.split(whereSeparator: \.isNewline).map(String.init) ?? []
     }
 
     func clients() -> [String] {
-        let r = try? runCommand(tmux + ["list-clients", "-F", "#{client_session}"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
+        let r = try? runCommand(tmux + ["-u", "list-clients", "-F", "#{client_session}"], timeout: 10, unset: ["TMUX", "TMUX_PANE"])
         return r?.stdout.split(whereSeparator: \.isNewline).map(String.init) ?? []
     }
 }
@@ -184,10 +184,10 @@ func theAppsClientIsAttachedThroughItsOwnSessionAndLeavesNothingBehind() throws 
     try withServer { server in
         let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
-        #expect(Set(server.sessions()) == ["team", "ct-team"])
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
+        #expect(Set(server.sessions()) == ["team", "team-ct"])
         pty.end()
-        try eventually("ct-team is gone") { server.sessions() == ["team"] }
+        try eventually("team-ct is gone") { server.sessions() == ["team"] }
     }
 }
 
@@ -196,9 +196,38 @@ func aKilledAppLeavesNoSessionOfItsOwn() throws {
     try withServer { server in
         let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
         pty.kill9()
-        try eventually("ct-team is gone") { server.sessions() == ["team"] }
+        try eventually("team-ct is gone") { server.sessions() == ["team"] }
+    }
+}
+
+enum SessionEnd: CaseIterable { case exits, killPane, killWindow, killSession, killAppsSession, appLeaves }
+
+/// No Hangul: `Process` hands it over taken apart.
+@Test(.enabled(if: realTmux != nil), arguments: ["my-team-x", "app", "日誌 x"], SessionEnd.allCases)
+func aSessionThatEndsWhileTheAppShowsItLeavesTheOthersRunning(name: String, end: SessionEnd) throws {
+    try withServer { server in
+        try server.run(["-u", "new-session", "-d", "-s", name, "cat"])
+        let ids = try server.run(["list-panes", "-t", "=\(name):", "-F", "#{window_id} #{pane_id}"]).split(separator: " ").map(String.init)
+        let shown = AttachTarget(session: name, window: ids[0], pane: nil, othersAttached: false)
+        let pty = try Pty(attachCommand(shown, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the app is attached") { server.clients() == [shown.groupName] }
+        switch end {
+        case .exits: pty.type("\u{04}")
+        case .killPane: try server.run(["kill-pane", "-t", ids[1]])
+        case .killWindow: try server.run(["kill-window", "-t", ids[0]])
+        case .killSession:
+            try server.run(["-u", "kill-session", "-t", "=" + name])
+            #expect(Set(server.sessions()) == ["team", shown.groupName], "the app shows it until it leaves")
+            pty.end()
+        case .killAppsSession: try server.run(["-u", "kill-session", "-t", "=" + shown.groupName])
+        case .appLeaves: pty.end()
+        }
+        let left: Set = [.killAppsSession, .appLeaves].contains(end) ? ["team", name] : ["team"]
+        try eventually("the session or the server is gone") { server.sessions().isEmpty || Set(server.sessions()) == left }
+        #expect(Set(server.sessions()) == left)
     }
 }
 
@@ -219,7 +248,7 @@ func aWindowPickedIsShownOnceTheClientHasDrawn(overrides: String?) throws {
             let r = try runCommand(c, timeout: 10, unset: ["TMUX", "TMUX_PANE"])
             #expect(r.status == 0, "\(r.stderr)")
         }
-        #expect(try server.run(["display-message", "-p", "-t", "ct-team", "#{window_id}"]) == other.window)
+        #expect(try server.run(["display-message", "-p", "-t", "team-ct", "#{window_id}"]) == other.window)
         #expect(overrides == nil || !pty.screen.contains("\u{1b}[?1049h"))
     }
 }
@@ -234,7 +263,7 @@ func aPaneOrWindowThatIsGoneIsNotAttachedTo() throws {
         for gone in [pane, window] {
             let pty = try Pty(attachCommand(gone, tmux: server.tmux), cols: 120, rows: 40)
             defer { pty.end() }
-            try eventually("the client ends or attaches") { !pty.process.isRunning || server.clients() == ["ct-team"] }
+            try eventually("the client ends or attaches") { !pty.process.isRunning || server.clients() == ["team-ct"] }
             #expect(!pty.process.isRunning && pty.process.terminationStatus == 1, "\(gone.pane ?? gone.window)")
         }
         #expect(server.sessions() == ["team"])
@@ -248,7 +277,7 @@ func whatIsTypedGoesToTheWorkersPane() throws {
         worker.pane = "%2"
         let pty = try Pty(attachCommand(worker, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
         pty.type("echo t111-ok\r")
         try eventually("the typed line is in %2") { try server.run(["capture-pane", "-p", "-t", "%2"]).contains("t111-ok") }
         #expect(!(try server.run(["capture-pane", "-p", "-t", "%0"]).contains("t111-ok")))
@@ -260,9 +289,9 @@ func anotherPaneOfTheSameGroupIsSelectedFromOutsideTheClient() throws {
     try withServer { server in
         let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
         try server.run(selectPaneCommand("%1", tmux: []))
-        #expect(try server.run(["display-message", "-p", "-t", "ct-team", "#{pane_id}"]) == "%1")
+        #expect(try server.run(["display-message", "-p", "-t", "team-ct", "#{pane_id}"]) == "%1")
     }
 }
 
@@ -279,7 +308,7 @@ func anAppClientThatIgnoresSizeLeavesTheOtherClientsWindowAsItIs() throws {
         ignoring.othersAttached = true
         let app = try Pty(attachCommand(ignoring, tmux: server.tmux), cols: 150, rows: 45)
         defer { app.end() }
-        try eventually("the app is attached") { server.clients().contains("ct-team") }
+        try eventually("the app is attached") { server.clients().contains("team-ct") }
         // the app asks tmux for its own size, as it does when it types
         app.type(" ")
         Thread.sleep(forTimeInterval: 0.5)
@@ -307,9 +336,9 @@ func theSizeCommandSwitchesIgnoreSizeOnAnAttachedClient() throws {
     try withServer { server in
         let app = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { app.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
-        let tty = try #require(appClientTTY(group: "ct-team", tmux: server.tmux))
-        let flags = { try server.run(["list-clients", "-t", "ct-team", "-F", "#{client_flags}"]) }
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
+        let tty = try #require(appClientTTY(group: "team-ct", tmux: server.tmux))
+        let flags = { try server.run(["list-clients", "-t", "team-ct", "-F", "#{client_flags}"]) }
         try server.run(sizeCommand(clientTTY: tty, ignore: true, tmux: []))
         #expect(try flags().contains("ignore-size"))
         try server.run(sizeCommand(clientTTY: tty, ignore: false, tmux: []))
@@ -321,11 +350,12 @@ func theSizeCommandSwitchesIgnoreSizeOnAnAttachedClient() throws {
 func aStaleSessionOfTheAppIsFoundByTheFormatTheAppReads() throws {
     try withServer { server in
         // a grouped session nobody is attached to: what a killed app that never got to clean up leaves
-        try server.run(["new-session", "-d", "-t", "team", "-s", "ct-team"])
-        #expect(readStaleGroupSessions(tmux: server.tmux) == ["ct-team"])
+        for left in ["team-ct", "ct-team"] { try server.run(["new-session", "-d", "-t", "team", "-s", left]) }
+        #expect(Set(readStaleGroupSessions(tmux: server.tmux)) == ["team-ct", "ct-team"], "this version's and an older one's")
+        try server.run(["kill-session", "-t", "=ct-team"])
         let app = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { app.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
         #expect(readStaleGroupSessions(tmux: server.tmux).isEmpty, "a session with a client is in use")
     }
 }
@@ -350,8 +380,8 @@ func onlyTheAppsSessionTakesTheMouse() throws {
         try server.run(["set-option", "-g", "mouse", "off"])
         let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
-        #expect(try server.run(["show-options", "-v", "-t", "ct-team", "mouse"]) == "on")
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
+        #expect(try server.run(["show-options", "-v", "-t", "team-ct", "mouse"]) == "on")
         #expect(try server.run(["show-options", "-t", "team", "mouse"]).isEmpty, "team keeps the global value")
         #expect(try server.run(["show-options", "-gv", "mouse"]) == "off")
     }
@@ -362,8 +392,8 @@ func onlyTheAppsSessionHidesTheStatusBar() throws {
     try withServer { server in
         let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
-        #expect(try server.run(["show-options", "-v", "-t", "ct-team", "status"]) == "off")
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
+        #expect(try server.run(["show-options", "-v", "-t", "team-ct", "status"]) == "off")
         #expect(try server.run(["show-options", "-t", "team", "status"]).isEmpty, "team keeps the global value")
         #expect(try server.run(["show-options", "-gv", "status"]) == "on")
         // the line the status bar took goes to the window
@@ -380,7 +410,7 @@ func aClickOnAPaneInTheAppSelectsItAndTheWindowsLayoutStays() throws {
     try withServer { server in
         let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
         #expect(try zoomed(server) == "0 %2")
         // where each pane is and how large: `window_layout` also says which pane is active (tmux 3.8), so it
         // changes with a selection that moves nothing
@@ -390,7 +420,7 @@ func aClickOnAPaneInTheAppSelectsItAndTheWindowsLayoutStays() throws {
         pty.type("\u{1b}[<0;5;2M\u{1b}[<0;5;2m")   // a left click on the top pane, %0
         try eventually("%0 is selected, not zoomed") { try zoomed(server) == "0 %0" }
         #expect(try places() == before)
-        #expect(try server.run(["show-hooks", "-t", "ct-team"]).isEmpty, "the app's session has no hook")
+        #expect(try server.run(["show-hooks", "-t", "team-ct"]).isEmpty, "the app's session has no hook")
         #expect(try server.run(["show-hooks", "-t", "team"]).isEmpty, "team keeps its hooks")
         try server.run(zoomPaneCommand("%1", tmux: []))
         #expect(try zoomed(server) == "1 %1", "F1 to F12 and a worker's line still zoom")
@@ -404,13 +434,13 @@ func attachingAgainTakesAwayTheHookAnOlderVersionSet() throws {
     try withServer { server in
         let first = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { first.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
-        try server.run(["set-hook", "-t", "ct-team", "after-select-pane",
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
+        try server.run(["set-hook", "-t", "team-ct", "after-select-pane",
                         "if-shell -F '#{?mouse_pane,#{?window_zoomed_flag,0,1},0}' 'resize-pane -Z'"])
-        #expect(try server.run(["show-hooks", "-t", "ct-team"]).contains("after-select-pane"))
+        #expect(try server.run(["show-hooks", "-t", "team-ct"]).contains("after-select-pane"))
         let second = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { second.end() }
-        try eventually("the hook is gone") { try server.run(["show-hooks", "-t", "ct-team"]).isEmpty }
+        try eventually("the hook is gone") { try server.run(["show-hooks", "-t", "team-ct"]).isEmpty }
         second.type("\u{1b}[<0;5;2M\u{1b}[<0;5;2m")
         try eventually("%0 is selected, not zoomed") { try zoomed(server) == "0 %0" }
     }
@@ -421,9 +451,9 @@ func aNumberedPaneIsZoomedFromOutsideTheClient() throws {
     try withServer { server in
         let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
         for p in ["%1", "%2"] { try server.run(["set-option", "-p", "-t", p, "@worker_name", "w" + p]) }
-        let panes = numberedPanes(try server.run(["list-panes", "-t", "ct-team:@0", "-F", numberedPanesFormat]))
+        let panes = numberedPanes(try server.run(["list-panes", "-t", "team-ct:@0", "-F", numberedPanesFormat]))
         try #require(panes == ["%1", "%2"], "the panes are stacked and %0 has no worker name")
         try server.run(zoomPaneCommand(panes[1], tmux: []))
         #expect(try zoomed(server) == "1 %2")
@@ -439,9 +469,9 @@ func aPaneChosenOutsideTheAppIsNotZoomed() throws {
         worker.pane = "%1"
         let pty = try Pty(attachCommand(worker, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
         #expect(try zoomed(server) == "0 %1", "the worker row's own pane is chosen, not zoomed")
-        // tmux takes ct-team as the session of a pane named by its id, as my-team's select-pane does
+        // tmux takes team-ct as the session of a pane named by its id, as my-team's select-pane does
         try server.run(selectPaneCommand("%0", tmux: []))
         Thread.sleep(forTimeInterval: 0.3)
         #expect(try zoomed(server) == "0 %0")
@@ -473,7 +503,7 @@ func aTeamsLinePickedAgainUndoesAZoomMadeSince() throws {
         whole.zoom = false
         let pty = try Pty(attachCommand(whole, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
-        try eventually("the client is on ct-team") { server.clients() == ["ct-team"] }
+        try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
         try server.run(zoomPaneCommand("%0", tmux: []))   // as F1 in the terminal does
         #expect(try zoomed(server) == "1 %0")
         for c in zoomCommands(whole, tmux: server.tmux) { _ = try runCommand(c, timeout: 10, unset: ["TMUX", "TMUX_PANE"]) }
@@ -673,7 +703,7 @@ func aResumeRunsInTheWorkspaceWithTheAppsPathAndTheAppAttachesToIt() throws {
         }
         let pty = try Pty(attachCommand(target, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
-        eventually("the app is attached") { server.clients() == ["ct-claude-x"] }
+        eventually("the app is attached") { server.clients() == ["claude-x-ct"] }
         #expect(readResume("claude-x", tmux: server.tmux) == .running(target), "the app's own session in the group changes nothing")
     }
 }

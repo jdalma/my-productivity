@@ -22,10 +22,10 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 @Test func aTeamRowAttachesItsWholeWindowWithoutChoosingAPane() {
     let t = AttachTarget(session: "my-team-x", window: "@5", pane: nil, othersAttached: false)
     #expect(attachCommand(t, tmux: tmux) == tmux + [
-        "-u", "has-session", "-t", "=my-team-x", ";", "has-session", "-t", "@5", ";", "new-session", "-A", "-t", "=my-team-x", "-s", "ct-my-team-x", ";",
+        "-u", "has-session", "-t", "=my-team-x", ";", "has-session", "-t", "@5", ";", "new-session", "-A", "-t", "=my-team-x", "-s", "my-team-x-ct", ";",
         "set-option", "destroy-unattached", "on", ";", "set-option", "mouse", "on", ";", "set-option", "status", "off", ";",
         "set-hook", "-u", "after-select-pane", ";",
-        "select-window", "-t", "ct-my-team-x:@5",
+        "select-window", "-t", "my-team-x-ct:@5",
     ])
 }
 
@@ -38,7 +38,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 @Test func aSingleSessionAttachesItsWindow() throws {
     let t = try #require(attachTarget(loose: session("%3", window: "@2", in: "solo")))
     #expect(t == AttachTarget(session: "solo", window: "@2", pane: nil, othersAttached: true))
-    #expect(attachCommand(t, tmux: tmux).contains("ct-solo:@2"))
+    #expect(attachCommand(t, tmux: tmux).contains("solo-ct:@2"))
 }
 
 @Test func theAppKeepsOutOfTheWindowSizeOnlyWhileAnotherClientIsAttached() {
@@ -52,10 +52,10 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 
 @Test func aNameWithSeparatorsSpacesOrHangulStaysOneArgument() {
     let t = AttachTarget(session: "a.b:c 한글", window: "@1", pane: "%2", othersAttached: false)
-    #expect(t.groupName == "ct-a_b_c 한글")
+    #expect(t.groupName == "a_b_c 한글-ct")
     let argv = attachCommand(t, tmux: tmux)
     #expect(argv.filter { $0 == "=a.b:c 한글" }.count == 2, "the session to check and group with is named as it is")
-    #expect(argv.contains("ct-a_b_c 한글") && argv.contains("ct-a_b_c 한글:@1"))
+    #expect(argv.contains("a_b_c 한글-ct") && argv.contains("a_b_c 한글-ct:@1"))
     #expect(argv.filter { $0 == ";" }.count == 8)
 }
 
@@ -68,17 +68,16 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 }
 
 @Test func onlyTheAppsOwnGroupedSessionsNobodyIsOnAreStale() {
-    let out = [
-        "ct-a\t0\t1",   // stale
-        "ct-b\t1\t1",   // in use
-        "ct-c\t0\t0",   // not grouped: not ours to remove
-        "team\t0\t1",   // a group's first session
-        "my-ct-d\t0\t1",
-        "ct-한글 e\t0\t1",
-        "garbage",
-    ].joined(separator: "\n")
-    #expect(staleGroupSessions(out) == ["ct-a", "ct-한글 e"])
+    let stale = ["a-ct\t0\ta", "두 번째-ct\t0\tteam", "ct-한글 e\t0\t한글 e"]
+    let inUse = ["b-ct\t1\tb"], shown = ["team\t0\tteam", "두 번째\t0\tteam"]
+    #expect(staleGroupSessions((shown + stale + inUse + ["garbage"]).joined(separator: "\n")) == ["a-ct", "두 번째-ct", "ct-한글 e"])
     #expect(staleGroupSessions("").isEmpty)
+}
+
+@Test func aSessionTheUserNamedLikeTheAppsIsNotStale() {
+    let ungrouped = ["mine\t0\t", "mine-ct\t0\t"], inAnotherGroup = ["team\t0\tteam", "mine-ct\t0\tteam", "ct-mine\t0\tteam", "my-ct-d\t0\tteam"]
+    #expect(staleGroupSessions(ungrouped.joined(separator: "\n")).isEmpty)
+    #expect(staleGroupSessions((["mine\t0\t"] + inAnotherGroup).joined(separator: "\n")).isEmpty)
 }
 
 @Test func aTeamAttachesTheWindowOfAWorkerThatIsInTmux() throws {
@@ -104,7 +103,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     let tmux = ["tmux"]
     let a = AttachTarget(session: "user", window: "@1", pane: nil, othersAttached: true)
     let b = AttachTarget(session: "user", window: "@2", pane: nil, othersAttached: true)
-    #expect(followCommands(from: a, to: b, tmux: tmux) == [["tmux", "select-window", "-t", "ct-user:@2"]])
+    #expect(followCommands(from: a, to: b, tmux: tmux) == [["tmux", "select-window", "-t", "user-ct:@2"]])
 }
 
 @Test func followingAnotherPaneOfTheSameWindowSelectsOnlyThePane() {
@@ -129,11 +128,11 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 }
 
 @Test func thePanesOfTheAppsGroupedSessionAreReadUnderTheUsersSessionOnly() {
-    // tmux lists a grouped session's panes again; "0" sorts before "ct-0", so a join keeping the last would read ct-0
-    let text = ["0\t@0\t%0\t11\t0\t\tzsh\t/tmp", "ct-0\t@0\t%0\t11\t0\t\tzsh\t/tmp",
-                "ct-mine\t@1\t%1\t12\t0\t\tzsh\t/tmp"].joined(separator: "\n")
+    // tmux lists a grouped session's panes again; "0" sorts before "0-ct", so a join keeping the last would read 0-ct
+    let text = ["0\t@0\t%0", "0-ct\t@0\t%0", "ct-0\t@0\t%0",
+                "ct-mine\t@1\t%1", "mine-ct\t@2\t%2", "mine-ct-ct\t@2\t%2"].map { $0 + "\t11\t0\t\tzsh\t/tmp" }.joined(separator: "\n")
     let panes = withoutAppGroups(parsePanes(text))
-    #expect(panes.map(\.session) == ["0", "ct-mine"])
+    #expect(panes.map(\.session) == ["0", "ct-mine", "mine-ct"], "a session the user named so stays, shown by the app or not")
 }
 
 // A my-team window as `list-panes -F numberedPanesFormat` gives it: a monitor pane %0 with no worker name on the
@@ -189,8 +188,8 @@ private func listPanes(_ names: [(String, String)], layout: String = teamLayout)
         "if-shell", "-F", "-t", "%7", "#{window_zoomed_flag}", "", "resize-pane -Z -t %7"])
     let whole = try #require(attachTarget(team: t))
     #expect(whole.zoom == false)
-    #expect(attachCommand(whole, tmux: tmux).suffix(7) == [";", "if-shell", "-F", "-t", "ct-my-team-x:@5", "#{window_zoomed_flag}",
-                                                         "resize-pane -Z -t ct-my-team-x:@5"])
+    #expect(attachCommand(whole, tmux: tmux).suffix(7) == [";", "if-shell", "-F", "-t", "my-team-x-ct:@5", "#{window_zoomed_flag}",
+                                                         "resize-pane -Z -t my-team-x-ct:@5"])
     let solo = try #require(attachTarget(loose: session("%3", window: "@2", in: "solo")))
     #expect(solo.zoom == nil)
     #expect(!attachCommand(solo, tmux: tmux).contains("#{window_zoomed_flag}"), "a single session's zoom is the user's")
@@ -203,15 +202,15 @@ private func listPanes(_ names: [(String, String)], layout: String = teamLayout)
     #expect(followCommands(from: team, to: a, tmux: ["tmux"]) == [zoomPaneCommand("%1", tmux: ["tmux"])])
     #expect(followCommands(from: a, to: b, tmux: ["tmux"]) == [zoomPaneCommand("%2", tmux: ["tmux"])])
     #expect(followCommands(from: b, to: team, tmux: ["tmux"]) == [unzoomCommand("@1", tmux: ["tmux"])])
-    #expect(unzoomCommand("ct-s:@1", tmux: ["tmux"]) == ["tmux", "if-shell", "-F", "-t", "ct-s:@1", "#{window_zoomed_flag}",
-                                                         "resize-pane -Z -t ct-s:@1"])
+    #expect(unzoomCommand("s-ct:@1", tmux: ["tmux"]) == ["tmux", "if-shell", "-F", "-t", "s-ct:@1", "#{window_zoomed_flag}",
+                                                         "resize-pane -Z -t s-ct:@1"])
 }
 
 @Test func theTeamScreenNamesTheWorkerWhosePaneIsActive() {
     let t = team([session("%6"), session("%7")])
     #expect(activeWorkerName("%7", in: t) == "w")
     #expect(activeWorkerName("%9", in: t) == nil, "a pane of no worker, my-team's monitor")
-    #expect(activePaneCommand("ct-x:@5", tmux: tmux) == tmux + ["display-message", "-p", "-t", "ct-x:@5", "#{pane_id}"])
+    #expect(activePaneCommand("x-ct:@5", tmux: tmux) == tmux + ["display-message", "-p", "-t", "x-ct:@5", "#{pane_id}"])
 }
 
 /// Two teams in one user session share a group: the other team's window shows every pane too.
@@ -219,7 +218,7 @@ private func listPanes(_ names: [(String, String)], layout: String = teamLayout)
     let a = AttachTarget(session: "s", window: "@1", pane: nil, othersAttached: false, zoom: false)
     let b = AttachTarget(session: "s", window: "@2", pane: nil, othersAttached: false, zoom: false)
     #expect(followCommands(from: a, to: b, tmux: ["tmux"])
-        == [["tmux", "select-window", "-t", "ct-s:@2"], unzoomCommand("@2", tmux: ["tmux"])])
+        == [["tmux", "select-window", "-t", "s-ct:@2"], unzoomCommand("@2", tmux: ["tmux"])])
 }
 
 /// The line of the screen shown, picked again, asks for its zoom again: a pane zoomed with the mouse since is undone.

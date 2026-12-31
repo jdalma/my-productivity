@@ -188,7 +188,7 @@ TowerApp 주요 파일 역할:
 
 **AttachTerminal / TmuxAttach (board 상세의 tmux 창)**
 
-- `attachCommand`가 대상 세션과 묶인 앱 전용 grouped session(`ct-<session>`)을 `new-session -A -t =<session> -s <group>`으로 만들거나 붙는다. 다른 클라이언트가 붙어 있으면 `-f ignore-size`를 붙인다 (`ct/TowerCore/TmuxAttach.swift:56-63`). 앱 세션에만 `mouse on`, `status off`, `destroy-unattached on`을 건다.
+- `attachCommand`가 대상 세션과 묶인 앱 전용 grouped session(`<session>-ct`)을 `if-shell`과 `new-session -d -t =<session> -s <group>`으로 없을 때만 만들고, `attach-session -t =<group>:<window>`로 붙는다. 같은 이름의 세션을 사용자가 따로 쓰고 있으면 그 세션에는 그 창이 없으므로 붙지 않는다. 다른 클라이언트가 붙어 있으면 `-f ignore-size`를 붙인다 (`ct/TowerCore/TmuxAttach.swift:56-63`). 앱 세션에만 `mouse on`, `status off`, `destroy-unattached on`을 건다.
 - `AttachSession`이 그 명령을 SwiftTerm `LocalProcessTerminalView`의 프로세스로 띄운다 (`ct/TowerApp/AttachTerminal.swift:87`, `:117`). 터미널이 키보드를 가진 동안 사용자가 친 키는 이 tmux 클라이언트로 가서 pane에 들어간다 (`AttachTerminal.swift:9-10`, `:323-342`). 즉 이 경로는 pane에 쓴다 (6장 1번 참조).
 - 상세 화면의 `TerminalArea`가 `AttachTerminal(target:)`을 붙이고, group 이름이 바뀌면 새 클라이언트를 만든다 (`ct/TowerApp/BoardView.swift:1041`, `:1052`).
 

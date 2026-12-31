@@ -66,16 +66,29 @@ private func deps(
 
 /// tmux names the session of the client in front: a Claude started while the app's terminal shows its pane records the
 /// app's own session of the group.
-@Test func aClaudeThatRecordedTheAppsOwnSessionIsInThePanesSession() throws {
+@Test(arguments: ["my-team-demo-team-abc-ct", "ct-my-team-demo-team-abc"])
+func aClaudeThatRecordedTheAppsOwnSessionIsInThePanesSession(recorded: String) throws {
     var i = try input()
     let n = try #require(i.claude.firstIndex { $0.pid == 101 })
-    i.claude[n].tmux?.session = "ct-my-team-demo-team-abc"
+    i.claude[n].tmux?.session = recorded
     let w = worker(board(i), "alpha")
     #expect(w.pid == 101)
     #expect(w.tmux?.session == "my-team-demo-team-abc")
     // the same with no team: a single session
     i.teams = []
     #expect(board(i).loose.first { $0.pid == 101 }?.handle == "pane:my-team-demo-team-abc:%1")
+}
+
+@Test func aClaudeInAUsersSessionNamedLikeTheAppsIsInTheSessionItRecorded() throws {
+    var i = try input()
+    i.teams = []
+    let n = try #require(i.claude.firstIndex { $0.pid == 101 })
+    let pane = try #require(i.panes.firstIndex { $0.pane == "%1" })
+    var shared = i.panes[pane]
+    shared.session = "my-team-demo-team-abc-ct"
+    i.panes.insert(shared, at: pane)
+    i.claude[n].tmux?.session = shared.session
+    #expect(board(i).loose.first { $0.pid == 101 }?.tmux?.session == shared.session)
 }
 
 @Test func workerMatchedByCodexViaAncestorShellPid() throws {

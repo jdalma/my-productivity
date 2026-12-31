@@ -186,6 +186,8 @@ func theAppsClientIsAttachedThroughItsOwnSessionAndLeavesNothingBehind() throws 
         defer { pty.end() }
         try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
         #expect(Set(server.sessions()) == ["team", "team-ct"])
+        try eventually("the window is drawn") { pty.screen.contains("\u{1b}[?1049h") }
+        #expect(!pty.screen.contains("@control-tower"), "what the attach command asks tmux is not on the screen")
         pty.end()
         try eventually("team-ct is gone") { server.sessions() == ["team"] }
     }
@@ -349,34 +351,64 @@ func theSizeCommandSwitchesIgnoreSizeOnAnAttachedClient() throws {
 @Test(.enabled(if: realTmux != nil))
 func aStaleSessionOfTheAppIsFoundByTheFormatTheAppReads() throws {
     try withServer { server in
-        // a grouped session nobody is attached to: what a killed app that never got to clean up leaves
-        for left in ["team-ct", "ct-team"] { try server.run(["new-session", "-d", "-t", "team", "-s", left]) }
-        #expect(Set(readStaleGroupSessions(tmux: server.tmux)) == ["team-ct", "ct-team"], "this version's and an older one's")
-        try server.run(["kill-session", "-t", "=ct-team"])
+        for left in ["ct-team", "team-ct"] { try server.run(["new-session", "-d", "-t", "team", "-s", left]) }
+        #expect(readStaleGroupSessions(tmux: server.tmux) == ["ct-team"], "an older version's; without the mark team-ct is the user's")
+        for left in ["ct-team", "team-ct"] { try server.run(["kill-session", "-t", "=" + left]) }
         let app = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { app.end() }
         try eventually("the client is on team-ct") { server.clients() == ["team-ct"] }
         #expect(readStaleGroupSessions(tmux: server.tmux).isEmpty, "a session with a client is in use")
+        try server.run(["set-option", "-t", "team-ct", "destroy-unattached", "off"])
+        app.end()
+        try eventually("nobody is on team-ct") { server.clients().isEmpty }
+        #expect(readStaleGroupSessions(tmux: server.tmux) == ["team-ct"])
     }
 }
 
-@Test(.enabled(if: realTmux != nil))
-func aSessionOfTheUsersThatHasTheNameOfTheAppsIsNotAttachedToAndStays() throws {
+enum UsersSession: CaseIterable { case apart, linked, grouped }
+
+@Test(.enabled(if: realTmux != nil), arguments: UsersSession.allCases)
+func aSessionOfTheUsersThatHasTheNameOfTheAppsIsNotAttachedToAndStays(kind: UsersSession) throws {
     try withServer { server in
-        try server.run(["new-session", "-d", "-s", team.groupName, "cat"])
+        switch kind {
+        case .apart: try server.run(["new-session", "-d", "-s", team.groupName, "cat"])
+        case .linked:
+            try server.run(["new-session", "-d", "-s", team.groupName, "cat"])
+            try server.run(["link-window", "-s", team.window, "-t", "=\(team.groupName):5"])
+        case .grouped: try server.run(["new-session", "-d", "-t", "team", "-s", team.groupName])
+        }
+        let panes = { try server.run(["list-panes", "-a", "-F", "#{session_name} #{window_id} #{pane_id} #{pane_pid} #{pane_dead}"]) }
+        let before = try panes()
         let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
         defer { pty.end() }
         try eventually("the client ends or attaches") { !pty.process.isRunning || !server.clients().isEmpty }
         #expect(!pty.process.isRunning && pty.process.terminationStatus == 1)
         pty.end()
         try eventually("no client is left") { server.clients().isEmpty }
-        #expect(Set(server.sessions()) == ["team", team.groupName])
+        #expect(try panes() == before)
         #expect(try server.run(["show-options", "-t", team.groupName]).isEmpty)
+        #expect(readStaleGroupSessions(tmux: server.tmux).isEmpty)
+    }
+}
+
+@Test(.enabled(if: realTmux != nil))
+func theBoardReadsAUsersSessionThatSharesAWindowAndNotTheAppsOwn() throws {
+    try withServer { server in
+        try server.run(["new-session", "-d", "-s", "user", "cat"])
+        try server.run(["new-session", "-d", "-s", "team-ct", "cat"])
+        try server.run(["link-window", "-s", "@0", "-t", "=team-ct:5"])
+        let user = AttachTarget(session: "user", window: "@1", pane: nil, othersAttached: false)
+        let app = try Pty(attachCommand(user, tmux: server.tmux), cols: 120, rows: 40)
+        defer { app.end() }
+        try eventually("the app is attached") { server.clients() == ["user-ct"] }
+        let panes = try #require(listPanes(tmux: server.tmux))
+        #expect(Set(panes.map { "\($0.session) \($0.pane)" })
+            == ["team %0", "team %1", "team %2", "team-ct %0", "team-ct %1", "team-ct %2", "team-ct %4", "user %3"])
     }
 }
 
 /// `format`: what tmux makes the name of. Attached twice: the second finds the app's session there.
-@Test(.enabled(if: realTmux != nil), arguments: ["it's; a $x \"b\"", "a,b}c", "a#b", "C##Samples", "a####b", "a##{b}", "a#[b]", "a##[b]"])
+@Test(.enabled(if: realTmux != nil), arguments: ["it's; a $x \"b\"", "a,b}c", "a#b", "C##Samples", "a####b", "a##{b}", "a#[b]", "a##[b]", "a\\b %H"])
 func aSessionIsShownWhateverItsNameHolds(format: String) throws {
     try withServer { server in
         let window = try server.run(["new-session", "-d", "-P", "-F", "#{window_id}", "-s", format, "cat"])

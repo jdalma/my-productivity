@@ -79,6 +79,18 @@ func aClaudeThatRecordedTheAppsOwnSessionIsInThePanesSession(recorded: String) t
     #expect(board(i).loose.first { $0.pid == 101 }?.handle == "pane:my-team-demo-team-abc:%1")
 }
 
+@Test func aClaudeInAUsersSessionNamedLikeTheAppsIsInTheSessionItRecorded() throws {
+    var i = try input()
+    i.teams = []
+    let n = try #require(i.claude.firstIndex { $0.pid == 101 })
+    let pane = try #require(i.panes.firstIndex { $0.pane == "%1" })
+    var shared = i.panes[pane]
+    shared.session = "my-team-demo-team-abc-ct"
+    i.panes.insert(shared, at: pane)
+    i.claude[n].tmux?.session = shared.session
+    #expect(board(i).loose.first { $0.pid == 101 }?.tmux?.session == shared.session)
+}
+
 @Test func workerMatchedByCodexViaAncestorShellPid() throws {
     let b = try board()
     let w = worker(b, "beta")

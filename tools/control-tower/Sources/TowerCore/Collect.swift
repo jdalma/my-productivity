@@ -88,6 +88,7 @@ func join(teams: [TeamSeed], panes: [Pane], claude: [ClaudeRecord], codex: [Code
     let paneById = Dictionary(panes.map { ($0.pane, $0) }, uniquingKeysWith: { $1 })
     let paneByPid = Dictionary(panes.map { ($0.pid, $0) }, uniquingKeysWith: { $1 })
     let workerKey = { (session: String, pane: String) in "\(session)\t\(pane)" }
+    let listed = Set(panes.map { workerKey($0.session, $0.pane) })
     let workerKeys = Set(teams.flatMap { t in t.workers.map { workerKey(t.sessionName, $0.paneId) } })
     var matched: [String: (agent: AgentKind, proc: Proc, tmux: TmuxRef)] = [:]
     var loose: [Session] = []
@@ -125,8 +126,10 @@ func join(teams: [TeamSeed], panes: [Pane], claude: [ClaudeRecord], codex: [Code
         // Claude Code records its pane in `tmux`, but not always (T111): without it, the ancestors, as for Codex;
         // a Claude started inside another Claude is that one's child, not the pane's worker
         let pane = c.tmux.map { paneById[$0.pane] } ?? paneAbove(c.pid, inside: claudePids)
-        // one started while the app's terminal shows its pane records the app's own session, not the pane's
-        let recorded = c.tmux.flatMap { !sessionsShown(by: $0.session).isEmpty && pane != nil ? nil : $0 }
+        // one started while the app's terminal shows its pane records the app's own session, which `panes` leaves out
+        let recorded = c.tmux.flatMap { t in
+            (t.session.hasSuffix("-ct") || t.session.hasPrefix("ct-")) && pane != nil && !listed.contains(workerKey(t.session, t.pane)) ? nil : t
+        }
         let tmux = recorded ?? pane.map(tmuxOf)
         let title = pane?.title.nonEmpty ?? c.name.nonEmpty ?? ""
         let proc = Proc(pid: c.pid, cwd: c.cwd, startedAt: c.startedAt, status: c.status, since: c.since,

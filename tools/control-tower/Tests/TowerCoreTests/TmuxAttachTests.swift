@@ -23,7 +23,9 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     let t = AttachTarget(session: "my-team-x", window: "@5", pane: nil, othersAttached: false)
     #expect(attachCommand(t, tmux: tmux) == tmux + [
         "-u", "has-session", "-t", "=my-team-x:@5", ";",
-        "if-shell", "-F", "-t", "=my-team-x-ct:", "#{==:#{session_name},my-team-x-ct}", "", "'new-session' '-d' '-t' '=my-team-x' '-s' 'my-team-x-ct'", ";",
+        "if-shell", "-F", "-t", "=my-team-x-ct:", "#{==:#{session_name},my-team-x-ct}", "",
+        "'new-session' '-d' '-t' '=my-team-x' '-s' 'my-team-x-ct' ; 'set-option' '-t' '=my-team-x-ct:' '@control-tower' '1'", ";",
+        "show-options", "-t", "=my-team-x-ct:", "@control-tower", ";",
         "attach-session", "-t", "=my-team-x-ct:@5", ";",
         "set-option", "destroy-unattached", "on", ";", "set-option", "mouse", "on", ";", "set-option", "status", "off", ";",
         "set-hook", "-u", "after-select-pane",
@@ -54,10 +56,15 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 @Test func aNameWithSeparatorsSpacesOrHangulStaysOneArgument() {
     let t = AttachTarget(session: "a.b:c 한글", window: "@1", pane: "%2", othersAttached: false)
     #expect(t.groupName == "a_b_c 한글-ct")
+    for name in ["a.b", "a:b", "a#b", "a\\b", "a}b", "~"] {
+        let group = AttachTarget(session: name, window: "@1", pane: nil, othersAttached: false).groupName
+        #expect(name.utf8.lexicographicallyPrecedes(group.utf8), "\(group) sorts before \(name): tmux 3.6a would crash")
+    }
     let argv = attachCommand(t, tmux: tmux)
     #expect(argv.contains("=a.b:c 한글:@1") && argv.contains("=a_b_c 한글-ct:@1"))
-    #expect(argv.contains("'new-session' '-d' '-t' '=a.b:c 한글' '-s' 'a_b_c 한글-ct'"), "tmux reads this one as a command line")
-    #expect(argv.filter { $0 == ";" }.count == 8)
+    #expect(argv.contains("'new-session' '-d' '-t' '=a.b:c 한글' '-s' 'a_b_c 한글-ct' ; 'set-option' '-t' '=a_b_c 한글-ct:' '@control-tower' '1'"),
+            "tmux reads this one as a command line")
+    #expect(argv.filter { $0 == ";" }.count == 9)
 }
 
 @Test func theCommandsAfterAttachingAreArgvToo() {
@@ -69,16 +76,17 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 }
 
 @Test func onlyTheAppsOwnGroupedSessionsNobodyIsOnAreStale() {
-    let stale = ["a-ct\t0\ta", "두 번째-ct\t0\tteam", "ct-한글 e\t0\t한글 e"]
-    let inUse = ["b-ct\t1\tb"], shown = ["team\t0\tteam", "두 번째\t0\tteam"]
+    let stale = ["a-ct\t0\ta\t1", "두 번째-ct\t0\tteam\t1", "ct-한글 e\t0\t한글 e\t"]
+    let inUse = ["b-ct\t1\tb\t1"], shown = ["team\t0\tteam\t", "두 번째\t0\tteam\t"]
     #expect(staleGroupSessions((shown + stale + inUse + ["garbage"]).joined(separator: "\n")) == ["a-ct", "두 번째-ct", "ct-한글 e"])
     #expect(staleGroupSessions("").isEmpty)
 }
 
 @Test func aSessionTheUserNamedLikeTheAppsIsNotStale() {
-    let ungrouped = ["mine\t0\t", "mine-ct\t0\t"], inAnotherGroup = ["team\t0\tteam", "mine-ct\t0\tteam", "ct-mine\t0\tteam", "my-ct-d\t0\tteam"]
-    #expect(staleGroupSessions(ungrouped.joined(separator: "\n")).isEmpty)
-    #expect(staleGroupSessions((["mine\t0\t"] + inAnotherGroup).joined(separator: "\n")).isEmpty)
+    let alone = ["mine\t0\t\t", "ct-mine\t0\t\t"], inAnotherGroup = ["team\t0\tteam\t", "ct-mine\t0\tteam\t", "my-ct-d\t0\tteam\t"]
+    #expect(staleGroupSessions(alone.joined(separator: "\n")).isEmpty)
+    #expect(staleGroupSessions((["mine\t0\t\t"] + inAnotherGroup).joined(separator: "\n")).isEmpty)
+    #expect(staleGroupSessions("mine\t0\tmine\t\nmine-ct\t0\tmine\t").isEmpty, "in the same group, without the app's mark")
 }
 
 @Test func aTeamAttachesTheWindowOfAWorkerThatIsInTmux() throws {
@@ -130,10 +138,12 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 
 @Test func thePanesOfTheAppsGroupedSessionAreReadUnderTheUsersSessionOnly() {
     // tmux lists a grouped session's panes again; "0" sorts before "0-ct", so a join keeping the last would read 0-ct
-    let text = ["0\t@0\t%0", "0-ct\t@0\t%0", "ct-0\t@0\t%0",
-                "ct-mine\t@1\t%1", "mine-ct\t@2\t%2", "mine-ct-ct\t@2\t%2"].map { $0 + "\t11\t0\t\tzsh\t/tmp" }.joined(separator: "\n")
+    let text = [("0\t@0\t%0", ""), ("0-ct\t@0\t%0", "1"), ("ct-0\t@0\t%0", ""), ("ct-mine\t@1\t%1", ""), ("mine-ct\t@2\t%2", ""),
+                ("mine-ct-ct\t@2\t%2", "1"), ("both\t@3\t%3", ""), ("both-ct\t@3\t%3", ""), ("gone-ct\t@4\t%4", "1")]
+        .map { "\($0)\t11\t0\t0\tL\t\t\($1)\tzsh\t/tmp" }.joined(separator: "\n")
     let panes = withoutAppGroups(parsePanes(text))
-    #expect(panes.map(\.session) == ["0", "ct-mine", "mine-ct"], "a session the user named so stays, shown by the app or not")
+    #expect(panes.map(\.session) == ["0", "ct-mine", "mine-ct", "both", "both-ct", "gone-ct"],
+            "a session the user named so stays, and the app's own when no other has the pane")
 }
 
 // A my-team window as `list-panes -F numberedPanesFormat` gives it: a monitor pane %0 with no worker name on the

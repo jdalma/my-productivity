@@ -23,19 +23,22 @@ public struct AttachTarget: Hashable, Sendable {
     }
 
     /// The app's own session in the group. tmux turns `.` and `:` in a name into `_` and reads them in a target as
-    /// separators, so they are replaced here to keep the name the one the app asks for.
+    /// separators, doubles a `\`, and reads a `#` in a new session's name as a format, so they are replaced here to keep
+    /// the name the one the app asks for.
     /// It sorts after `session`, whatever that is: when a session's last window closes while a client is on another of its
-    /// group that sorts before it, tmux 3.6a crashes, and every session on the server ends.
+    /// group that sorts before it, tmux 3.6a crashes, and every session on the server ends. `_` sorts after what it replaces.
     public var groupName: String {
-        String(session.map { ".:".contains($0) ? "_" : $0 }) + "-ct"
+        String(session.map { ".:\\#".contains($0) ? "_" : $0 }) + "-ct"
     }
 }
 
-/// The sessions that one named `name` shows if it is the app's own (`AttachTarget.groupName`), which the name alone does
-/// not tell. A version of the app that named it `ct-<session>` may have left one, and a running Claude keeps the name it
-/// started under.
-func sessionsShown(by name: String) -> [String] {
-    (name.hasSuffix("-ct") ? [String(name.dropLast(3))] : []) + (name.hasPrefix("ct-") ? [String(name.dropFirst(3))] : [])
+/// The session option that says the app made a session. The name does not: the user may have given one the same.
+let appMark = "@control-tower"
+
+/// The session that one named `name` shows if a version of the app that named its own `ct-<session>` made it: that one
+/// set no mark.
+func sessionShownUnmarked(by name: String) -> String? {
+    name.hasPrefix("ct-") ? String(name.dropFirst(3)) : nil
 }
 
 /// The team's whole window: nil when none of its workers is in tmux.
@@ -59,8 +62,9 @@ public func attachTarget(loose session: Session) -> AttachTarget? {
 /// first because `new-session -t` with no such session makes a new group of that name and attaches to an empty shell,
 /// and asks for the window in it and the pane too: with the pane gone, tmux would attach all the same and show another
 /// one, and a session just made for a window that is not there would stay.
-/// Not `new-session -A`: a session of the user's may have the app's name, and `destroy-unattached` would end it. That
-/// one has no such window, so `attach-session` refuses it. With no session of that name `if-shell` reads the format from
+/// Not `new-session -A`: a session of the user's may have the app's name, and `destroy-unattached` would end it.
+/// `show-options` fails on one without the app's mark, before anything is done to it; what it prints of the app's own
+/// does not reach the terminal of a client that attaches. With no session of that name `if-shell` reads the format from
 /// the session of another client, so it compares the name.
 /// With `othersAttached` the app's client keeps out of the window's size, so the other client's layout stays.
 /// `set-option` and `set-hook` without `-t` set the session just attached to: the mouse is on and the status bar off for the
@@ -68,19 +72,17 @@ public func attachTarget(loose session: Session) -> AttachTarget? {
 /// selected and takes the keys, and the window's layout stays: the app's session has no `after-select-pane` hook.
 /// `set-hook -u` takes away the one an app that zoomed a clicked pane set on a session still attached to.
 public func attachCommand(_ t: AttachTarget, tmux: [String] = towerTmux) -> [String] {
-    let own = "=\(t.groupName):", make = shellCommandLine(["new-session", "-d", "-t", "=" + t.session, "-s", inFormat(t.groupName)])
+    let own = "=\(t.groupName):", name = t.groupName.replacing(#/[,}]/#) { "#\($0.output)" }
+    let make = [["new-session", "-d", "-t", "=" + t.session, "-s", t.groupName], ["set-option", "-t", own, appMark, "1"]]
+        .map(shellCommandLine).joined(separator: " ; ")
     return tmux + ["-u", "has-session", "-t", "=\(t.session):\(t.window)", ";"] + (t.pane.map { ["has-session", "-t", $0, ";"] } ?? [])
-        + ["if-shell", "-F", "-t", own, "#{==:#{session_name},\(inFormat(t.groupName))}", "", make, ";", "attach-session"]
+        + ["if-shell", "-F", "-t", own, "#{==:#{session_name},\(name)}", "", make, ";",
+           "show-options", "-t", own, appMark, ";", "attach-session"]
         + (t.othersAttached ? ["-f", "ignore-size"] : [])
         + ["-t", own + t.window, ";", "set-option", "destroy-unattached", "on",
            ";", "set-option", "mouse", "on", ";", "set-option", "status", "off", ";", "set-hook", "-u", "after-select-pane"]
         + (t.pane.map { [";", "select-pane", "-t", $0] } ?? [])
         + zoomArguments(t)
-}
-
-/// `text` where tmux reads a format. It leaves `#[`, and `#`s before one, as they are: a style.
-private func inFormat(_ text: String) -> String {
-    text.replacing(#/#+(?![#\[])|[,}]/#) { $0.output.map { "#\($0)" }.joined() }
 }
 
 /// The zoom `t` asks for, after its pane is selected, as `;`-joined arguments of one tmux command line.
@@ -198,16 +200,16 @@ public func attachDryRun(_ env: [String: String] = ProcessInfo.processInfo.envir
     env["TOWER_TMUX_SOCKET"].nonEmpty == nil ? dryRunLog(env) : nil
 }
 
-public let listGroupSessionsFormat = "#{session_name}\t#{session_attached}\t#{session_group}"
+public let listGroupSessionsFormat = "#{session_name}\t#{session_attached}\t#{session_group}\t#{\(appMark)}"
 
 /// The app's sessions nobody is attached to, left by an app that did not get to clean up.
 /// `output` is `list-sessions -F listGroupSessionsFormat`.
 public func staleGroupSessions(_ output: String) -> [String] {
     let sessions = output.split(whereSeparator: \.isNewline).map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
-        .filter { $0.count == 3 }
+        .filter { $0.count == 4 }
     let groups = Dictionary(sessions.map { ($0[0], $0[2]) }, uniquingKeysWith: { $1 })
     return sessions.filter { s in
-        s[1] == "0" && !s[2].isEmpty && sessionsShown(by: s[0]).contains { $0 == s[2] || groups[$0] == s[2] }
+        s[1] == "0" && (!s[3].isEmpty || !s[2].isEmpty && sessionShownUnmarked(by: s[0]).map { $0 == s[2] || groups[$0] == s[2] } == true)
     }.map { $0[0] }
 }
 

@@ -109,23 +109,23 @@ private func procArgsBuffer(exec: String, argv: [String], env: [String], apple: 
 
 // MARK: - tmux
 
-@Test func paneFormatHasThe10FieldsAndNoPaneCurrentCommand() {
-    #expect(paneFormat.split(separator: "\t").count == 10)
+@Test func paneFormatHasThe11FieldsAndNoPaneCurrentCommand() {
+    #expect(paneFormat.split(separator: "\t").count == 11)
     #expect(!paneFormat.contains("pane_current_command"))
 }
 
 /// T134: where a pane is drawn, for the sidebar's order: its window's index and the window's layout.
 @Test func parsePanesReadsTheWindowIndexAndLayout() {
-    let p = parsePanes("s\t@1\t%1\t1\t0\t2\tab12,80x24,0,0,1\tw\ttitle\t/x\n")[0]
+    let p = parsePanes("s\t@1\t%1\t1\t0\t2\tab12,80x24,0,0,1\tw\t\ttitle\t/x\n")[0]
     #expect(p.windowIndex == 2 && p.layout == "ab12,80x24,0,0,1")
     #expect(p.workerName == "w" && p.title == "title" && p.cwd == "/x")
 }
 
 @Test func parsePanesParsesHostAndWorkerPanes() {
     let text = [
-        "my-team-demo-mvtepzfv\t@5\t%40\t4101\t0\t0\tL5\t\t✳ 워커 온보딩\t/Users/me/demo",
-        "my-team-demo-mvtepzfv\t@5\t%42\t4102\t0\t0\tL5\tapi-dev\t⠂ build the api\t/Users/me/demo/api",
-        "scratch\t@9\t%77\t4200\t1\t3\tL9\t\tzsh\t/tmp",
+        "my-team-demo-mvtepzfv\t@5\t%40\t4101\t0\t0\tL5\t\t\t✳ 워커 온보딩\t/Users/me/demo",
+        "my-team-demo-mvtepzfv\t@5\t%42\t4102\t0\t0\tL5\tapi-dev\t\t⠂ build the api\t/Users/me/demo/api",
+        "scratch\t@9\t%77\t4200\t1\t3\tL9\t\t\tzsh\t/tmp",
         "",
     ].joined(separator: "\n")
     #expect(parsePanes(text) == [
@@ -136,7 +136,7 @@ private func procArgsBuffer(exec: String, argv: [String], env: [String], apple: 
 }
 
 @Test func parsePanesKeepsATabInsideTheTitle() {
-    let p = parsePanes("s\t@1\t%1\t1\t0\t0\tL\tw\ta\tb\t/x\n")[0]
+    let p = parsePanes("s\t@1\t%1\t1\t0\t0\tL\tw\t\ta\tb\t/x\n")[0]
     #expect(p.title == "a\tb")
     #expect(p.cwd == "/x")
 }

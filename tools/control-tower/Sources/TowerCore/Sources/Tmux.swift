@@ -4,7 +4,7 @@ import Foundation
 
 let paneFormat = [
     "#{session_name}", "#{window_id}", "#{pane_id}", "#{pane_pid}", "#{pane_dead}", "#{window_index}", "#{window_layout}",
-    "#{@worker_name}", "#{pane_title}", "#{pane_current_path}",
+    "#{@worker_name}", "#{\(appMark)}", "#{pane_title}", "#{pane_current_path}",
 ].joined(separator: "\t")
 
 let clientFormat = "#{client_session}\t#{client_pid}\t#{client_tty}"
@@ -19,6 +19,7 @@ struct Pane: Decodable, Hashable {
     var windowIndex: Int?
     var layout: String?
     var workerName: String?
+    var appMark: String?
     var title: String
     var cwd: String
 }
@@ -45,9 +46,9 @@ func parsePanes(_ text: String) -> [Pane] {
         let at = { (i: Int) in i < f.count ? f[i] : "" }
         return Pane(
             session: at(0), window: at(1), pane: at(2), pid: Int(at(3)) ?? 0, dead: at(4) == "1",
-            windowIndex: Int(at(5)), layout: at(6).nonEmpty, workerName: at(7).nonEmpty,
+            windowIndex: Int(at(5)), layout: at(6).nonEmpty, workerName: at(7).nonEmpty, appMark: at(8).nonEmpty,
             // title is the only free-text field; rejoin in case it contains a tab
-            title: f.count > 9 ? f[8..<(f.count - 1)].joined(separator: "\t") : "",
+            title: f.count > 10 ? f[9..<(f.count - 1)].joined(separator: "\t") : "",
             cwd: f.last ?? ""
         )
     }
@@ -76,10 +77,14 @@ func listPanes(tmux prefix: [String] = towerTmux,
     return noPanes.contains { r.stderr.contains($0) } ? [] : nil
 }
 
-/// The app's terminal session (`AttachTarget.groupName`) shares its group's panes, so tmux lists each of them twice.
+/// The app's terminal session (`AttachTarget.groupName`) shares its group's panes, so tmux lists each of them twice. It is
+/// the only one that lists them once the user's session is killed.
 func withoutAppGroups(_ panes: [Pane]) -> [Pane] {
-    let sessions = Dictionary(grouping: panes, by: \.pane).mapValues { Set($0.map(\.session)) }
-    return panes.filter { sessions[$0.pane, default: []].isDisjoint(with: sessionsShown(by: $0.session)) }
+    let users = Dictionary(grouping: panes.filter { $0.appMark == nil }, by: \.pane).mapValues { Set($0.map(\.session)) }
+    return panes.filter {
+        guard let users = users[$0.pane] else { return true }
+        return $0.appMark == nil && !(sessionShownUnmarked(by: $0.session).map(users.contains) ?? false)
+    }
 }
 
 public func listClients() -> [TmuxClient] {

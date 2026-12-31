@@ -216,12 +216,12 @@ private struct FakeTmux {
               -u) while [ -e starting ]; do sleep 0.02; done
                   case "$*" in *@9*) gone ;; esac
                   : > attached; echo attached >> log; stty raw -echo; printf '\\033[?1049h'; exec cat > typed ;;
-              list-panes) case "$3" in ct-*) gone ;; esac; cat panes 2>/dev/null || gone ;;
+              list-panes) case "$3" in *-ct*) gone ;; esac; cat panes 2>/dev/null || gone ;;
               *) echo "$*" >> log; [ ! -e refuse ] || gone
                   case "$*" in
                     *@9*) gone ;;
                     *%9*) while [ -e answering ]; do sleep 0.02; done; gone ;;
-                    *ct-*) [ -e attached ] || gone ;;
+                    *-ct*) [ -e attached ] || gone ;;
                   esac ;;
             esac
             """.write(toFile: dir + "/tmux", atomically: true, encoding: .utf8)
@@ -387,8 +387,8 @@ func theLastWindowPickedWhileTheClientStartsIsShownOnceItIsAttached(zoom: Bool?)
     try await Task.sleep(for: .milliseconds(100))   // time for a command sent too early
     #expect(tmux.log == "", "the client's own command line would show its window over the one picked")
     try tmux.clear("starting")
-    try await wait("the last window") { tmux.log.contains(zoom == nil ? "select-window -t ct-team:@2\n" : "resize-pane -Z -t @2\n") }
-    #expect(tmux.log.hasPrefix("attached\nselect-window -t ct-team:@2\n"))
+    try await wait("the last window") { tmux.log.contains(zoom == nil ? "select-window -t team-ct:@2\n" : "resize-pane -Z -t @2\n") }
+    #expect(tmux.log.hasPrefix("attached\nselect-window -t team-ct:@2\n"))
     #expect(a.link.gone == nil)
 }
 

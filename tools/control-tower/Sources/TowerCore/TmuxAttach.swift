@@ -24,9 +24,18 @@ public struct AttachTarget: Hashable, Sendable {
 
     /// The app's own session in the group. tmux turns `.` and `:` in a name into `_` and reads them in a target as
     /// separators, so they are replaced here to keep the name the one the app asks for.
+    /// It sorts after `session`, whatever that is: when a session's last window closes while a client is on another of its
+    /// group that sorts before it, tmux 3.6a crashes, and every session on the server ends.
     public var groupName: String {
-        "ct-" + String(session.map { ".:".contains($0) ? "_" : $0 })
+        String(session.map { ".:".contains($0) ? "_" : $0 }) + "-ct"
     }
+}
+
+/// The sessions that one named `name` shows if it is the app's own (`AttachTarget.groupName`), which the name alone does
+/// not tell. A version of the app that named it `ct-<session>` may have left one, and a running Claude keeps the name it
+/// started under.
+func sessionsShown(by name: String) -> [String] {
+    (name.hasSuffix("-ct") ? [String(name.dropLast(3))] : []) + (name.hasPrefix("ct-") ? [String(name.dropFirst(3))] : [])
 }
 
 /// The team's whole window: nil when none of its workers is in tmux.
@@ -49,20 +58,26 @@ public func attachTarget(loose session: Session) -> AttachTarget? {
 /// asks for that session exactly: tmux would otherwise take another whose name starts with it. `has-session` goes
 /// first because `new-session -t` with no such session makes a new group of that name and attaches to an empty shell,
 /// and asks for the pane or window too: with it gone, tmux would attach all the same and show another one.
+/// Not `new-session -A`: a session of the user's may have the app's name, and `destroy-unattached` would end it. That
+/// one has no such window, so `attach-session` refuses it. With no session of that name `if-shell` reads the format from
+/// the session of another client, so it compares the name.
 /// With `othersAttached` the app's client keeps out of the window's size, so the other client's layout stays.
-/// `set-option` and `set-hook` without `-t` set the session just made: the mouse is on and the status bar off for the
+/// `set-option` and `set-hook` without `-t` set the session just attached to: the mouse is on and the status bar off for the
 /// app's session alone; the user's session and global options and hooks stay as they are. A pane the user clicks is
 /// selected and takes the keys, and the window's layout stays: the app's session has no `after-select-pane` hook.
 /// `set-hook -u` takes away the one an app that zoomed a clicked pane set on a session still attached to.
 public func attachCommand(_ t: AttachTarget, tmux: [String] = towerTmux) -> [String] {
-    tmux + ["-u", "has-session", "-t", "=" + t.session, ";", "has-session", "-t", t.pane ?? t.window, ";", "new-session", "-A"]
+    let own = "=\(t.groupName):", make = shellCommandLine(["new-session", "-d", "-t", "=" + t.session, "-s", t.groupName])
+    return tmux + ["-u", "has-session", "-t", "=" + t.session, ";", "has-session", "-t", t.pane ?? t.window,
+                   ";", "if-shell", "-F", "-t", own, "#{==:#{session_name},\(inFormat(t.groupName))}", "", make, ";", "attach-session"]
         + (t.othersAttached ? ["-f", "ignore-size"] : [])
-        + ["-t", "=" + t.session, "-s", t.groupName, ";", "set-option", "destroy-unattached", "on",
-           ";", "set-option", "mouse", "on", ";", "set-option", "status", "off",
-           ";", "set-hook", "-u", "after-select-pane", ";", "select-window", "-t", "\(t.groupName):\(t.window)"]
+        + ["-t", own + t.window, ";", "set-option", "destroy-unattached", "on",
+           ";", "set-option", "mouse", "on", ";", "set-option", "status", "off", ";", "set-hook", "-u", "after-select-pane"]
         + (t.pane.map { [";", "select-pane", "-t", $0] } ?? [])
         + zoomArguments(t)
 }
+
+private func inFormat(_ text: String) -> String { text.map { "#,}".contains($0) ? "#\($0)" : String($0) }.joined() }
 
 /// The zoom `t` asks for, after its pane is selected, as `;`-joined arguments of one tmux command line.
 private func zoomArguments(_ t: AttachTarget) -> [String] {
@@ -88,7 +103,7 @@ public func unzoomCommand(_ window: String, tmux: [String] = towerTmux) -> [Stri
     tmux + ["if-shell", "-F", "-t", window, "#{window_zoomed_flag}", "resize-pane -Z -t \(window)"]
 }
 
-/// The active pane of `window` (the app's grouped session's `ct-<session>:@N`), which F1 to F12, a click and a worker's
+/// The active pane of `window` (the app's grouped session's `<session>-ct:@N`), which F1 to F12, a click and a worker's
 /// line change.
 public func activePaneCommand(_ window: String, tmux: [String] = towerTmux) -> [String] {
     tmux + ["display-message", "-p", "-t", window, "#{pane_id}"]
@@ -179,15 +194,17 @@ public func attachDryRun(_ env: [String: String] = ProcessInfo.processInfo.envir
     env["TOWER_TMUX_SOCKET"].nonEmpty == nil ? dryRunLog(env) : nil
 }
 
-public let listGroupSessionsFormat = "#{session_name}\t#{session_attached}\t#{session_grouped}"
+public let listGroupSessionsFormat = "#{session_name}\t#{session_attached}\t#{session_group}"
 
 /// The app's sessions nobody is attached to, left by an app that did not get to clean up.
 /// `output` is `list-sessions -F listGroupSessionsFormat`.
 public func staleGroupSessions(_ output: String) -> [String] {
-    output.split(whereSeparator: \.isNewline).compactMap { line in
-        let f = line.split(separator: "\t", omittingEmptySubsequences: false)
-        return f.count == 3 && f[0].hasPrefix("ct-") && f[1] == "0" && f[2] == "1" ? String(f[0]) : nil
-    }
+    let sessions = output.split(whereSeparator: \.isNewline).map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
+        .filter { $0.count == 3 }
+    let groups = Dictionary(sessions.map { ($0[0], $0[2]) }, uniquingKeysWith: { $1 })
+    return sessions.filter { s in
+        s[1] == "0" && !s[2].isEmpty && sessionsShown(by: s[0]).contains { $0 == s[2] || groups[$0] == s[2] }
+    }.map { $0[0] }
 }
 
 /// The tty of the app's own client on its grouped session, which `sizeCommand` names; nil when it is not attached.

@@ -63,7 +63,7 @@ sequenceDiagram
 | 11. 작업판 | `api board-*` 쓰기 → board.db → events.jsonl `board` 줄 → `[board] <ref> <action>` 메일 (`mt/board/core/service.js:137-148`, `mt/board/compose.js:56`, `:71`) | control-tower: manifest에 `board` 키가 있는 **살아 있는** 팀만 `board-status` 호출 (`ct/TowerCore/TaskBoard.swift:321-325`, `ct/TowerCore/Collect.swift:183`). 창이 다 닫히면 15초 주기 (`ct/TowerApp/Tower.swift:127-131`, `:345-347`) |
 | 12. my-turn·알림 | - | control-tower: `(wait && spool == 0) || permission prompt` (`ct/TowerCore/Status.swift:7-8`), false→true 전이만 알림 (`ct/TowerApp/Tower.swift:99-101`) |
 | 13. 더블클릭 | - | 행 메뉴 첫 항목 `.focus` (`ct/TowerApp/BoardView.swift:222`, `:259-268`) → `planFocus`: attached면 `select-window`+`select-pane`+Ghostty, detached면 Ghostty 새 창에서 `tmux attach` (`ct/TowerCore/Focus.swift:70-92`). Ghostty 탭 좁히기 (`ct/TowerApp/Tower.swift:176-189`) |
-| 14. 상세 terminal | control-tower: 앱 전용 grouped session에 `new-session -A -t =<session>`으로 붙는 tmux 클라이언트. 입력은 그 클라이언트로 간다 (`ct/TowerCore/TmuxAttach.swift:56-63`, `ct/TowerApp/AttachTerminal.swift:9-10`) | 상세 화면 `AttachTerminal(target:)` (`ct/TowerApp/BoardView.swift:1052`) |
+| 14. 상세 terminal | control-tower: 앱 전용 grouped session(`<session>-ct`)에 붙는 tmux 클라이언트. 입력은 그 클라이언트로 간다 (`ct/TowerCore/TmuxAttach.swift:56-63`, `ct/TowerApp/AttachTerminal.swift:9-10`) | 상세 화면 `AttachTerminal(target:)` (`ct/TowerApp/BoardView.swift:1052`) |
 
 control-tower의 '새 팀 만들기'는 직접 start하지 않는다. Ghostty에서 claude를 띄워 `~/teams/<team>.json`을 쓰고 `my-team start --config`를 실행하라는 prompt를 넣을 뿐이다 (`ct/TowerApp/TeamLaunch.swift:160-173`).
 

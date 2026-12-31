@@ -351,7 +351,6 @@ func theSizeCommandSwitchesIgnoreSizeOnAnAttachedClient() throws {
 @Test(.enabled(if: realTmux != nil))
 func aStaleSessionOfTheAppIsFoundByTheFormatTheAppReads() throws {
     try withServer { server in
-        // a grouped session nobody is attached to: what a killed app that never got to clean up leaves
         for left in ["ct-team", "team-ct"] { try server.run(["new-session", "-d", "-t", "team", "-s", left]) }
         #expect(readStaleGroupSessions(tmux: server.tmux) == ["ct-team"], "an older version's; without the mark team-ct is the user's")
         for left in ["ct-team", "team-ct"] { try server.run(["kill-session", "-t", "=" + left]) }
@@ -409,7 +408,7 @@ func theBoardReadsAUsersSessionThatSharesAWindowAndNotTheAppsOwn() throws {
 }
 
 /// `format`: what tmux makes the name of. Attached twice: the second finds the app's session there.
-@Test(.enabled(if: realTmux != nil), arguments: ["it's; a $x \"b\"", "a,b}c", "a#b", "C##Samples", "a####b", "a##{b}", "a#[b]", "a##[b]"])
+@Test(.enabled(if: realTmux != nil), arguments: ["it's; a $x \"b\"", "a,b}c", "a#b", "C##Samples", "a####b", "a##{b}", "a#[b]", "a##[b]", "a\\b %H"])
 func aSessionIsShownWhateverItsNameHolds(format: String) throws {
     try withServer { server in
         let window = try server.run(["new-session", "-d", "-P", "-F", "#{window_id}", "-s", format, "cat"])
@@ -428,7 +427,6 @@ func aSessionIsShownWhateverItsNameHolds(format: String) throws {
     }
 }
 
-/// `destroy-unattached` is not on yet when the client cannot attach.
 @Test(.enabled(if: realTmux != nil))
 func aWindowOfAnotherSessionIsNotAttachedToAndLeavesNoSessionOfTheApps() throws {
     try withServer { server in

@@ -79,7 +79,6 @@ func aClaudeThatRecordedTheAppsOwnSessionIsInThePanesSession(recorded: String) t
     #expect(board(i).loose.first { $0.pid == 101 }?.handle == "pane:my-team-demo-team-abc:%1")
 }
 
-/// A session of the user's own may be named like the app's and share the pane.
 @Test func aClaudeInAUsersSessionNamedLikeTheAppsIsInTheSessionItRecorded() throws {
     var i = try input()
     i.teams = []

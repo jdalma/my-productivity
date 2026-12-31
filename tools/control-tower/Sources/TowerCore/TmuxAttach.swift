@@ -23,11 +23,12 @@ public struct AttachTarget: Hashable, Sendable {
     }
 
     /// The app's own session in the group. tmux turns `.` and `:` in a name into `_` and reads them in a target as
-    /// separators, so they are replaced here to keep the name the one the app asks for.
+    /// separators, doubles a `\`, and reads a `#` in a new session's name as a format, so they are replaced here to keep
+    /// the name the one the app asks for.
     /// It sorts after `session`, whatever that is: when a session's last window closes while a client is on another of its
-    /// group that sorts before it, tmux 3.6a crashes, and every session on the server ends.
+    /// group that sorts before it, tmux 3.6a crashes, and every session on the server ends. `_` sorts after what it replaces.
     public var groupName: String {
-        String(session.map { ".:".contains($0) ? "_" : $0 }) + "-ct"
+        String(session.map { ".:\\#".contains($0) ? "_" : $0 }) + "-ct"
     }
 }
 
@@ -63,30 +64,25 @@ public func attachTarget(loose session: Session) -> AttachTarget? {
 /// one, and a session just made for a window that is not there would stay.
 /// Not `new-session -A`: a session of the user's may have the app's name, and `destroy-unattached` would end it.
 /// `show-options` fails on one without the app's mark, before anything is done to it; what it prints of the app's own
-/// never reaches the terminal, as the client is attached by then. With no session of that name `if-shell` reads the
-/// format from the session of another client, so it compares the name.
+/// does not reach the terminal of a client that attaches. With no session of that name `if-shell` reads the format from
+/// the session of another client, so it compares the name.
 /// With `othersAttached` the app's client keeps out of the window's size, so the other client's layout stays.
 /// `set-option` and `set-hook` without `-t` set the session just attached to: the mouse is on and the status bar off for the
 /// app's session alone; the user's session and global options and hooks stay as they are. A pane the user clicks is
 /// selected and takes the keys, and the window's layout stays: the app's session has no `after-select-pane` hook.
 /// `set-hook -u` takes away the one an app that zoomed a clicked pane set on a session still attached to.
 public func attachCommand(_ t: AttachTarget, tmux: [String] = towerTmux) -> [String] {
-    let own = "=\(t.groupName):"
-    let make = [["new-session", "-d", "-t", "=" + t.session, "-s", inFormat(t.groupName)], ["set-option", "-t", own, appMark, "1"]]
+    let own = "=\(t.groupName):", name = t.groupName.replacing(#/[,}]/#) { "#\($0.output)" }
+    let make = [["new-session", "-d", "-t", "=" + t.session, "-s", t.groupName], ["set-option", "-t", own, appMark, "1"]]
         .map(shellCommandLine).joined(separator: " ; ")
     return tmux + ["-u", "has-session", "-t", "=\(t.session):\(t.window)", ";"] + (t.pane.map { ["has-session", "-t", $0, ";"] } ?? [])
-        + ["if-shell", "-F", "-t", own, "#{==:#{session_name},\(inFormat(t.groupName))}", "", make, ";",
+        + ["if-shell", "-F", "-t", own, "#{==:#{session_name},\(name)}", "", make, ";",
            "show-options", "-t", own, appMark, ";", "attach-session"]
         + (t.othersAttached ? ["-f", "ignore-size"] : [])
         + ["-t", own + t.window, ";", "set-option", "destroy-unattached", "on",
            ";", "set-option", "mouse", "on", ";", "set-option", "status", "off", ";", "set-hook", "-u", "after-select-pane"]
         + (t.pane.map { [";", "select-pane", "-t", $0] } ?? [])
         + zoomArguments(t)
-}
-
-/// `text` where tmux reads a format. It leaves `#[`, and `#`s before one, as they are: a style.
-private func inFormat(_ text: String) -> String {
-    text.replacing(#/#+(?![#\[])|[,}]/#) { $0.output.map { "#\($0)" }.joined() }
 }
 
 /// The zoom `t` asks for, after its pane is selected, as `;`-joined arguments of one tmux command line.

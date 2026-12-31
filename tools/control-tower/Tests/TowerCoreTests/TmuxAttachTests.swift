@@ -56,6 +56,10 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 @Test func aNameWithSeparatorsSpacesOrHangulStaysOneArgument() {
     let t = AttachTarget(session: "a.b:c 한글", window: "@1", pane: "%2", othersAttached: false)
     #expect(t.groupName == "a_b_c 한글-ct")
+    for name in ["a.b", "a:b", "a#b", "a\\b", "a}b", "~"] {
+        let group = AttachTarget(session: name, window: "@1", pane: nil, othersAttached: false).groupName
+        #expect(name.utf8.lexicographicallyPrecedes(group.utf8), "\(group) sorts before \(name): tmux 3.6a would crash")
+    }
     let argv = attachCommand(t, tmux: tmux)
     #expect(argv.contains("=a.b:c 한글:@1") && argv.contains("=a_b_c 한글-ct:@1"))
     #expect(argv.contains("'new-session' '-d' '-t' '=a.b:c 한글' '-s' 'a_b_c 한글-ct' ; 'set-option' '-t' '=a_b_c 한글-ct:' '@control-tower' '1'"),

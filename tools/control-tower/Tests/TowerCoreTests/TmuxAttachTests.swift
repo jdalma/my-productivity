@@ -22,10 +22,11 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 @Test func aTeamRowAttachesItsWholeWindowWithoutChoosingAPane() {
     let t = AttachTarget(session: "my-team-x", window: "@5", pane: nil, othersAttached: false)
     #expect(attachCommand(t, tmux: tmux) == tmux + [
-        "-u", "has-session", "-t", "=my-team-x", ";", "has-session", "-t", "@5", ";", "new-session", "-A", "-t", "=my-team-x", "-s", "my-team-x-ct", ";",
+        "-u", "has-session", "-t", "=my-team-x", ";", "has-session", "-t", "@5", ";",
+        "if-shell", "-F", "-t", "=my-team-x-ct:", "#{==:#{session_name},my-team-x-ct}", "", "'new-session' '-d' '-t' '=my-team-x' '-s' 'my-team-x-ct'", ";",
+        "attach-session", "-t", "=my-team-x-ct:@5", ";",
         "set-option", "destroy-unattached", "on", ";", "set-option", "mouse", "on", ";", "set-option", "status", "off", ";",
-        "set-hook", "-u", "after-select-pane", ";",
-        "select-window", "-t", "my-team-x-ct:@5",
+        "set-hook", "-u", "after-select-pane",
     ])
 }
 
@@ -38,7 +39,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
 @Test func aSingleSessionAttachesItsWindow() throws {
     let t = try #require(attachTarget(loose: session("%3", window: "@2", in: "solo")))
     #expect(t == AttachTarget(session: "solo", window: "@2", pane: nil, othersAttached: true))
-    #expect(attachCommand(t, tmux: tmux).contains("solo-ct:@2"))
+    #expect(attachCommand(t, tmux: tmux).contains("=solo-ct:@2"))
 }
 
 @Test func theAppKeepsOutOfTheWindowSizeOnlyWhileAnotherClientIsAttached() {
@@ -46,7 +47,7 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
         attachCommand(AttachTarget(session: "s", window: "@1", pane: nil, othersAttached: others), tmux: tmux)
     }
     #expect(argv(true).contains("ignore-size"))
-    #expect(argv(true).firstIndex(of: "-f") == argv(true).firstIndex(of: "new-session").map { $0 + 2 })
+    #expect(argv(true).firstIndex(of: "-f") == argv(true).firstIndex(of: "attach-session").map { $0 + 1 })
     #expect(!argv(false).contains("-f") && !argv(false).contains("ignore-size"))
 }
 
@@ -54,8 +55,8 @@ private func team(_ workers: [Session], attached: Bool = true) -> Team {
     let t = AttachTarget(session: "a.b:c 한글", window: "@1", pane: "%2", othersAttached: false)
     #expect(t.groupName == "a_b_c 한글-ct")
     let argv = attachCommand(t, tmux: tmux)
-    #expect(argv.filter { $0 == "=a.b:c 한글" }.count == 2, "the session to check and group with is named as it is")
-    #expect(argv.contains("a_b_c 한글-ct") && argv.contains("a_b_c 한글-ct:@1"))
+    #expect(argv.contains("=a.b:c 한글") && argv.contains("=a_b_c 한글-ct:@1"))
+    #expect(argv.contains("'new-session' '-d' '-t' '=a.b:c 한글' '-s' 'a_b_c 한글-ct'"), "tmux reads this one as a command line")
     #expect(argv.filter { $0 == ";" }.count == 8)
 }
 

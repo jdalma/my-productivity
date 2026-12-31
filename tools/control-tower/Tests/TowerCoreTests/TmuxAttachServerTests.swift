@@ -361,6 +361,37 @@ func aStaleSessionOfTheAppIsFoundByTheFormatTheAppReads() throws {
 }
 
 @Test(.enabled(if: realTmux != nil))
+func aSessionOfTheUsersThatHasTheNameOfTheAppsIsNotAttachedToAndStays() throws {
+    try withServer { server in
+        try server.run(["new-session", "-d", "-s", team.groupName, "cat"])
+        let pty = try Pty(attachCommand(team, tmux: server.tmux), cols: 120, rows: 40)
+        defer { pty.end() }
+        try eventually("the client ends or attaches") { !pty.process.isRunning || !server.clients().isEmpty }
+        #expect(!pty.process.isRunning && pty.process.terminationStatus == 1)
+        pty.end()
+        try eventually("no client is left") { server.clients().isEmpty }
+        #expect(Set(server.sessions()) == ["team", team.groupName])
+        #expect(try server.run(["show-options", "-t", team.groupName]).isEmpty)
+    }
+}
+
+/// Attached twice: the second finds the app's session there.
+@Test(.enabled(if: realTmux != nil), arguments: ["it's; a $x \"b\"", "a,b}c", "a#b"])
+func aSessionIsShownWhateverItsNameHolds(name: String) throws {
+    try withServer { server in
+        let window = try server.run(["new-session", "-d", "-P", "-F", "#{window_id}", "-s", name, "cat"])
+        let shown = AttachTarget(session: name, window: window, pane: nil, othersAttached: false)
+        let first = try Pty(attachCommand(shown, tmux: server.tmux), cols: 120, rows: 40)
+        defer { first.end() }
+        try eventually("the app is attached") { server.clients() == [shown.groupName] || !first.process.isRunning }
+        let second = try Pty(attachCommand(shown, tmux: server.tmux), cols: 120, rows: 40)
+        defer { second.end() }
+        try eventually("both are attached") { server.clients().count == 2 || !second.process.isRunning }
+        #expect(server.clients() == [shown.groupName, shown.groupName])
+    }
+}
+
+@Test(.enabled(if: realTmux != nil))
 func aSessionThatIsGoneIsNotAttachedAndLeavesNoSessionOfItsOwn() throws {
     try withServer { server in
         let gone = AttachTarget(session: "te", window: "@0", pane: nil, othersAttached: false)

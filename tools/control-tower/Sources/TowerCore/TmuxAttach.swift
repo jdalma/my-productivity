@@ -58,20 +58,26 @@ public func attachTarget(loose session: Session) -> AttachTarget? {
 /// asks for that session exactly: tmux would otherwise take another whose name starts with it. `has-session` goes
 /// first because `new-session -t` with no such session makes a new group of that name and attaches to an empty shell,
 /// and asks for the pane or window too: with it gone, tmux would attach all the same and show another one.
+/// Not `new-session -A`: a session of the user's may have the app's name, and `destroy-unattached` would end it. That
+/// one has no such window, so `attach-session` refuses it. With no session of that name `if-shell` reads the format from
+/// the session of another client, so it compares the name.
 /// With `othersAttached` the app's client keeps out of the window's size, so the other client's layout stays.
-/// `set-option` and `set-hook` without `-t` set the session just made: the mouse is on and the status bar off for the
+/// `set-option` and `set-hook` without `-t` set the session just attached to: the mouse is on and the status bar off for the
 /// app's session alone; the user's session and global options and hooks stay as they are. A pane the user clicks is
 /// selected and takes the keys, and the window's layout stays: the app's session has no `after-select-pane` hook.
 /// `set-hook -u` takes away the one an app that zoomed a clicked pane set on a session still attached to.
 public func attachCommand(_ t: AttachTarget, tmux: [String] = towerTmux) -> [String] {
-    tmux + ["-u", "has-session", "-t", "=" + t.session, ";", "has-session", "-t", t.pane ?? t.window, ";", "new-session", "-A"]
+    let own = "=\(t.groupName):", make = shellCommandLine(["new-session", "-d", "-t", "=" + t.session, "-s", t.groupName])
+    return tmux + ["-u", "has-session", "-t", "=" + t.session, ";", "has-session", "-t", t.pane ?? t.window,
+                   ";", "if-shell", "-F", "-t", own, "#{==:#{session_name},\(inFormat(t.groupName))}", "", make, ";", "attach-session"]
         + (t.othersAttached ? ["-f", "ignore-size"] : [])
-        + ["-t", "=" + t.session, "-s", t.groupName, ";", "set-option", "destroy-unattached", "on",
-           ";", "set-option", "mouse", "on", ";", "set-option", "status", "off",
-           ";", "set-hook", "-u", "after-select-pane", ";", "select-window", "-t", "\(t.groupName):\(t.window)"]
+        + ["-t", own + t.window, ";", "set-option", "destroy-unattached", "on",
+           ";", "set-option", "mouse", "on", ";", "set-option", "status", "off", ";", "set-hook", "-u", "after-select-pane"]
         + (t.pane.map { [";", "select-pane", "-t", $0] } ?? [])
         + zoomArguments(t)
 }
+
+private func inFormat(_ text: String) -> String { text.map { "#,}".contains($0) ? "#\($0)" : String($0) }.joined() }
 
 /// The zoom `t` asks for, after its pane is selected, as `;`-joined arguments of one tmux command line.
 private func zoomArguments(_ t: AttachTarget) -> [String] {

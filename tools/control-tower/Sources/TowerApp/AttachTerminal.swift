@@ -266,7 +266,9 @@ final class AttachSession: NSObject, LocalProcessTerminalViewDelegate {
         if exitCode != 0, let target, target != shown, let view = source as? AttachTerminalView { return start(in: view, target) }
         switch exitCode {
         case 0: link.gone = "tmux 클라이언트가 떨어졌습니다."
-        case let code?: link.gone = "터미널이 붙지 못했습니다(tmux 종료 코드 \(code)). tmux 서버나 세션, pane이 없을 수 있습니다."
+        case let code?:
+            link.gone = "터미널이 붙지 못했습니다(tmux 종료 코드 \(code)). tmux 서버나 세션, pane이 없을 수 있습니다."
+                + (shown.map { " 앱이 만들 세션의 이름(\($0.groupName))을 다른 세션이 쓰고 있을 수도 있습니다." } ?? "")
         case nil: link.gone = "tmux 클라이언트가 신호로 끝났습니다."
         }
     }

@@ -23,7 +23,7 @@ public struct BotState: Codable, Equatable, Sendable {
     public var paused = false
     /// The id of the last conversation in the bot's terminal.
     public var conversation: String?
-    /// The hash of `bot.md` as that conversation was last opened with it.
+    /// The hash of `bot.md` as that conversation was last opened with it; nil when the app did not open it.
     public var told: String?
     /// Scheduled runs that failed in a row; one the user asked for does not count.
     public var failures = 0

@@ -19,6 +19,7 @@ private func marked(_ lines: [DiffLine]) -> [String] {
 @Test func aCharacterThatShowsNothingIsSpelledOut() {
     #expect(marked(changedLines(from: nil, to: "uptime\r\n# ok \u{202E}x\t.")) == [" uptime<U+000D>", " # ok <U+202E>x\t."])
     #expect(marked(changedLines(from: nil, to: "a\u{2028}rm")) == [" a<U+2028>rm"])
+    #expect(marked(changedLines(from: nil, to: "a\u{3164}b\u{115F}\u{FE0F}\u{E0101} 한글")) == [" a<U+3164>b<U+115F><U+FE0F><U+E0101> 한글"])
 }
 
 private func plan(_ fields: String) throws -> BotPlan {

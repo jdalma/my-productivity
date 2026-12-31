@@ -114,7 +114,6 @@ public func resumeSessionName(_ s: HistorySession, at now: Date = Date()) -> Str
     "\(s.agent.rawValue)-\(s.id.prefix(8))-\(String(Int(now.timeIntervalSince1970), radix: 36))"
 }
 
-/// `planSession` for resuming the session in its workspace.
 /// nil for a live session (resuming would start a second process on it) or one without a workspace.
 public func planResume(_ s: HistorySession, name: String, bins: [AgentKind: String] = resumeBins,
                        tmux: [String] = towerTmux) -> [String]? {

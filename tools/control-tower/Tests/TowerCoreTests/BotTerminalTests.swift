@@ -3,8 +3,6 @@ import Testing
 @testable import TowerCore
 import TowerTestSupport
 
-// No test here starts `claude`.
-
 private final class Home {
     let path: String
     let store: BotStore
@@ -230,4 +228,18 @@ private func session(_ cwd: String, tmux: String = "s", transcript: String? = ni
     #expect(home.store.state(home.id).conversation != next, "a session the app did not start is not the bot's")
     try home.store.noteConversation(of: session(home.folder, tmux: botSessionName(home.id), transcript: "/p/\(next).jsonl"))
     #expect(home.store.state(home.id).conversation == next)
+}
+
+@Test func aConversationTheUserWentOnToIsToldToReadTheRulesWhenOpenedAgain() throws {
+    let home = try Home()
+    let first = try home.open()
+    try home.store.opened(first, of: home.id)
+    let next = UUID().uuidString.lowercased()
+    try home.store.noteConversation(of: session(home.folder, tmux: botSessionName(home.id), transcript: "/p/\(next).jsonl"))
+    try home.keepTranscript(next)
+    let again = try home.open()
+    #expect(again.conversation == next)
+    #expect(again.arguments.last == first.arguments.last, "`/clear` leaves nothing of what it was told")
+    try home.store.opened(again, of: home.id)
+    #expect(try home.open().arguments.last == next, "told once")
 }

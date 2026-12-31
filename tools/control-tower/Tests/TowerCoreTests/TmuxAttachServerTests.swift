@@ -395,7 +395,6 @@ func aSessionIsShownWhateverItsNameHolds(format: String) throws {
     }
 }
 
-/// `destroy-unattached` is not on yet when the client cannot attach.
 @Test(.enabled(if: realTmux != nil))
 func aWindowOfAnotherSessionIsNotAttachedToAndLeavesNoSessionOfTheApps() throws {
     try withServer { server in

@@ -71,7 +71,8 @@ private func lines(_ text: String) -> [String] {
 private func spelledOut(_ line: String) -> String {
     line.unicodeScalars.reduce(into: "") { out, c in
         switch c.properties.generalCategory {
-        case .control where c != "\t", .format, .lineSeparator, .paragraphSeparator: out += String(format: "<U+%04X>", c.value)
+        case _ where c.properties.isDefaultIgnorableCodePoint,
+             .control where c != "\t", .format, .lineSeparator, .paragraphSeparator: out += String(format: "<U+%04X>", c.value)
         default: out.unicodeScalars.append(c)
         }
     }

@@ -2,7 +2,6 @@ import Foundation
 import Observation
 import TowerCore
 
-/// The bots' terminals: each bot's `claude` in a tmux session of its own, which goes on while another screen is shown.
 @MainActor @Observable
 final class BotTerminals {
     enum State: Equatable {
@@ -29,7 +28,6 @@ final class BotTerminals {
         self.dryRun = dryRun
     }
 
-    /// Shows the bot's running terminal, or starts one on its last conversation; a `fresh` one starts a new conversation.
     func open(_ id: String, fresh: Bool = false) async {
         guard starting.insert(id).inserted else { return }
         defer { starting.remove(id) }

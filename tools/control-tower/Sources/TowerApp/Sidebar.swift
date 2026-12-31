@@ -7,7 +7,6 @@ import TowerCore
 enum RowID: Hashable {
     /// The sidebar's first line: the usage dashboard.
     case dashboard
-    /// `BotLine.id`.
     case bot(String)
     /// A team's own line (name): its whole tmux window.
     case team(String)

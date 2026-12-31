@@ -1,8 +1,5 @@
 import Foundation
 
-// The bot in the terminal: `claude` in the bot's folder, in a tmux session of its own. It talks the goal over with the
-// user and drafts a plan. It writes in `draft/` and nowhere else, and asks the user before any command but a lookup.
-
 /// By its bytes, as tmux compares names: the disk may give a Hangul name back taken apart.
 public func botSessionName(_ id: String) -> String { "tower-bot-" + id.precomposedStringWithCanonicalMapping }
 
@@ -35,7 +32,7 @@ extension BotStore {
         }
         let conversation = last ?? UUID().uuidString.lowercased()
         // `claude` started this way does not load `CLAUDE.md` by itself
-        let say = last == nil ? "CLAUDE.md의 규칙과 bot.md에 적은 제 요구를 먼저 읽고, 이 폴더에 이미 있는 계획과 보고서도 읽은 뒤 시작하세요."
+        let say = last == nil || state.told == nil ? "CLAUDE.md의 규칙과 bot.md에 적은 제 요구를 먼저 읽고, 이 폴더에 이미 있는 계획과 보고서도 읽은 뒤 시작하세요."
             : state.told == told ? nil : "bot.md가 바뀌었습니다. 다시 읽고 바뀐 지침을 따르세요."
         // not `user`: an allow rule in the user's own settings would widen what the bot does without asking
         return BotOpening(arguments: ["--permission-mode", "manual", "--setting-sources", "project", "--strict-mcp-config",
@@ -51,13 +48,15 @@ extension BotStore {
         try save(state, for: id)
     }
 
-    /// `/clear` and `/resume` in the terminal go on to another conversation, which is then the last one.
+    /// `/clear` and `/resume` in the terminal go on to another conversation, which is then the last one. It may have read
+    /// neither the rules nor `bot.md`.
     public func noteConversation(of session: Session) throws {
         guard let id = bot(at: session.cwd), session.tmux?.session == botSessionName(id), let transcript = session.transcript else { return }
         var state = state(id)
         let conversation = URL(fileURLWithPath: transcript).deletingPathExtension().lastPathComponent
         guard state.conversation != conversation else { return }
         state.conversation = conversation
+        state.told = nil
         try save(state, for: id)
     }
 

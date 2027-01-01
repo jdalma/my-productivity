@@ -258,3 +258,44 @@ private func session(_ cwd: String, tmux: String = "s", transcript: String? = ni
     try home.store.opened(again, of: home.id)
     #expect(try home.open().arguments.last == next, "told once")
 }
+
+// MARK: ended when it is not used
+
+@Test func aTerminalEndsHalfAnHourAfterItsScreenWasLeftAndItsLastWords() {
+    let start = Date(timeIntervalSince1970: 1_798_600_000)
+    func isIdle(left: Double = 0, since: Double? = 0, at minutes: Double, _ change: (inout Session) -> Void = { _ in }) -> Bool {
+        var s = session("/b")
+        s.since = since.map { isoString(ms: Int64((start.timeIntervalSince1970 + $0 * 60) * 1000)) }
+        change(&s)
+        return botTerminalIsIdle(s, leftAt: start.addingTimeInterval(left * 60), now: start.addingTimeInterval(minutes * 60), after: 30 * 60)
+    }
+    #expect(!isIdle(at: 29.9))
+    #expect(isIdle(at: 30), "a question asked in words does not keep it: it is the last thing said when it is opened again")
+    #expect(!isIdle(left: 10, at: 39.9) && isIdle(left: 10, at: 40), "counted from when its screen was left")
+    #expect(!isIdle(since: 10, at: 39.9) && isIdle(since: 10, at: 40), "and from its last answer")
+    #expect(!isIdle(at: 90) { $0.status = .busy })
+    #expect(!isIdle(at: 90) { $0.backgroundCommand = true })
+    #expect(!isIdle(at: 90) { $0.permissionPrompt = true })
+    #expect(!isIdle(at: 90) { $0.dialogOpen = true })
+    #expect(!isIdle(at: 90) { $0.status = .unknown })
+    #expect(!isIdle(since: nil, at: 90), "what does not say when it last spoke stays")
+}
+
+@Test(arguments: ["permission prompt", "input needed", "dialog open", nil])
+func aSessionSaysThatADialogIsOpenWhicheverItIs(waitingFor: String?) throws {
+    var fields: [String: Any] = ["pid": 1, "cwd": "/b", "status": "waiting"]
+    fields["waitingFor"] = waitingFor
+    func record(_ fields: [String: Any]) throws -> ClaudeRecord {
+        let json = try JSONDecoder().decode(SessionJson.self, from: JSONSerialization.data(withJSONObject: fields))
+        return try #require(fromSessionJson(json, isAlive: { _ in true }, projectsDir: "/none"))
+    }
+    #expect(try record(fields).dialogOpen)
+    #expect(try !record(["pid": 1, "cwd": "/b", "status": "idle"]).dialogOpen)
+}
+
+@Test func noBotsSessionHasTheNameOfTheOneTheAppShowsAnotherBotIn() {
+    for id in ["foo", "foo-ct", "foo-bot", "foo-bot-ct", "a b"] {
+        let shown = AttachTarget(session: botSessionName(id), window: "@1", pane: nil, othersAttached: false).groupName
+        #expect(!["foo", "foo-ct", "foo-bot", "foo-bot-ct", "a b"].map(botSessionName).contains(shown), "\(id)")
+    }
+}

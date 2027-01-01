@@ -279,3 +279,49 @@ private func run(_ outcome: BotRun.Outcome, asked: Bool = false) -> BotRun {
     always.quietMinutes = 0
     #expect(!always.isQuiet(after: runs, at: now))
 }
+
+// MARK: renamed and deleted
+
+@Test func aBotIsRenamedOnTheScreenOnly() throws {
+    let home = try Home()
+    let id = try approvedBot(home)
+    try home.store.rename(id, to: " 부하 감시 ")
+    #expect(home.store.state(id).name == "부하 감시" && home.store.ids() == [id])
+    #expect(home.store.approved(id) != nil, "nothing to approve again")
+    #expect(reason { try home.store.rename(id, to: "  ") } != nil)
+    #expect(home.store.state(id).name == "부하 감시")
+}
+
+@Test func aDeletedBotTakenBackFromTheTrashWaitsForAnApproval() throws {
+    let home = try Home()
+    let id = try approvedBot(home), trash = home.path + "/trash"
+    _ = try home.store.addReport("# 보고", to: id, at: now)
+    try home.store.delete(id) { try FileManager.default.moveItem(atPath: $0.path, toPath: trash) }
+    #expect(home.store.ids().isEmpty && FileManager.default.fileExists(atPath: trash + "/plan.json"))
+
+    try FileManager.default.moveItem(atPath: trash, toPath: home.store.folder(id))
+    #expect(home.store.state(id).name == "부하" && home.store.reports(id).count == 1)
+    #expect(home.store.approved(id) == nil, "the schedule runs nothing")
+    let waiting = try #require(home.store.card(id).waiting)
+    try home.store.approve(waiting, for: id, at: now)
+    #expect(home.store.approved(id)?.planned?.plan.scriptTimeout == 60)
+}
+
+@Test func aBotThatCannotBeTrashedRunsNothingAnyMore() throws {
+    let home = try Home()
+    let id = try approvedBot(home)
+    #expect(reason { try home.store.delete(id) { _ in throw BotProblem("no trash") } } == "no trash")
+    #expect(home.store.ids() == [id] && home.store.approved(id) == nil)
+}
+
+@Test func aReportIsNewUntilItIsSeen() throws {
+    let home = try Home()
+    let id = try approvedBot(home)
+    #expect(!home.store.hasNewReport(id))
+    _ = try home.store.addReport("# 하나", to: id, at: now)
+    #expect(home.store.hasNewReport(id))
+    try home.store.sawReports(id)
+    #expect(!home.store.hasNewReport(id))
+    _ = try home.store.addReport("# 둘", to: id, at: now.addingTimeInterval(60))
+    #expect(home.store.hasNewReport(id))
+}

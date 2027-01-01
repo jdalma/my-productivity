@@ -2,8 +2,9 @@ import Foundation
 
 /// By its bytes, as tmux compares names: the disk may give a Hangul name back taken apart. `.`, `:`, `\` and `#`
 /// are replaced as in `AttachTarget.groupName`: tmux would make another name of them, and the user may have named the folder.
+/// The end keeps it apart from the sessions the app shows bots in, which all end in `-ct`.
 public func botSessionName(_ id: String) -> String {
-    "tower-bot-" + String(id.precomposedStringWithCanonicalMapping.map { ".:\\#".contains($0) ? "_" : $0 })
+    "tower-" + String(id.precomposedStringWithCanonicalMapping.map { ".:\\#".contains($0) ? "_" : $0 }) + "-bot"
 }
 
 public struct BotOpening: Equatable, Sendable {
@@ -61,7 +62,7 @@ extension BotStore {
     /// `/clear` and `/resume` in the terminal go on to another conversation, which is then the last one. It may have read
     /// neither the rules nor `bot.md`.
     public func noteConversation(of session: Session) throws {
-        guard let id = bot(at: session.cwd), session.tmux?.session == botSessionName(id), let transcript = session.transcript else { return }
+        guard let id = bot(of: session), let transcript = session.transcript else { return }
         var state = state(id)
         let conversation = URL(fileURLWithPath: transcript).deletingPathExtension().lastPathComponent
         guard state.conversation != conversation else { return }
@@ -69,6 +70,11 @@ extension BotStore {
         state.told = nil
         state.toldBefore = nil
         try save(state, for: id)
+    }
+
+    /// The bot whose terminal `session` is; nil for a session the user started in a bot's folder.
+    public func bot(of session: Session) -> String? {
+        bot(at: session.cwd).flatMap { session.tmux?.session == botSessionName($0) ? $0 : nil }
     }
 
     // MARK: left out of the other lists
@@ -89,6 +95,14 @@ extension BotStore {
     }
 
     public func withoutBots(_ history: [HistorySession]) -> [HistorySession] { history.filter { bot(at: $0.workspace) == nil } }
+}
+
+/// Nothing was typed or answered in `session` for `limit` seconds since its screen was left, and ending it stops nothing:
+/// a question it asked in words is there when its conversation goes on.
+public func botTerminalIsIdle(_ session: Session, leftAt: Date, now: Date, after limit: TimeInterval) -> Bool {
+    guard session.status == .wait, !session.backgroundCommand, !session.dialogOpen, !session.permissionPrompt,
+          let since = parseISO(session.since) else { return false }
+    return now.timeIntervalSince(max(leftAt, Date(timeIntervalSince1970: since / 1000))) >= limit
 }
 
 /// - The hook allows a write in `draft/` and refuses any other; `onFailure` refuses it too when the hook itself cannot run.

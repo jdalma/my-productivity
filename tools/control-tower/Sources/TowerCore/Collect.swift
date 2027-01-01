@@ -37,6 +37,7 @@ struct Proc {
     var transcript: String?
     var title: String
     var dialog: OpenDialog? = nil
+    var dialogOpen = false
     var backgroundCommand = false
     var promptedAt: String? = nil
     var leftTranscript: String? = nil
@@ -57,6 +58,7 @@ private func sessionFields(handle: String, agent: AgentKind, proc: Proc?, tmux: 
         lastUser: "", lastAssistant: "", termProgram: termProgram
     )
     s.dialog = proc?.dialog
+    s.dialogOpen = proc?.dialogOpen ?? false
     s.backgroundCommand = proc?.backgroundCommand ?? false
     s.promptedAt = proc?.promptedAt
     s.leftTranscript = proc?.leftTranscript
@@ -133,7 +135,7 @@ func join(teams: [TeamSeed], panes: [Pane], claude: [ClaudeRecord], codex: [Code
         let tmux = recorded ?? pane.map(tmuxOf)
         let title = pane?.title.nonEmpty ?? c.name.nonEmpty ?? ""
         let proc = Proc(pid: c.pid, cwd: c.cwd, startedAt: c.startedAt, status: c.status, since: c.since,
-                        transcript: c.transcript, title: title, dialog: c.dialog,
+                        transcript: c.transcript, title: title, dialog: c.dialog, dialogOpen: c.dialogOpen,
                         backgroundCommand: c.backgroundCommand, promptedAt: c.promptedAt, leftTranscript: c.leftTranscript)
         if claim(tmux, .claude, proc) { continue }
         loose.append(sessionFields(handle: handleOf(tmux, pid: c.pid), agent: .claude, proc: proc, tmux: tmux, title: title))

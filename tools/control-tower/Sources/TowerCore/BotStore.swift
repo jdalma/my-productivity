@@ -27,6 +27,8 @@ public struct BotState: Codable, Equatable, Sendable {
     public var told: String?
     /// What `told` goes back to when `claude` ends in an error: it may not have read what it was told.
     public var toldBefore: String?
+    /// The newest report when the user last looked.
+    public var seenReport: String?
     /// Scheduled runs that failed in a row; one the user asked for does not count.
     public var failures = 0
     /// The schedule's times up to here are run for or passed over.
@@ -128,8 +130,7 @@ public struct BotStore: Sendable {
 
     /// `request`, as it was typed, becomes the instructions and needs no approval: they are the user's own words.
     public func create(name: String, request: String, at now: Date = Date()) throws -> String {
-        let name = name.trimmed
-        guard !name.isEmpty else { throw BotProblem("이름을 적어야 합니다.") }
+        let name = try botName(name)
         guard !request.trimmed.isEmpty else { throw BotProblem("무엇을 할지 적어야 합니다.") }
         try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
         let base = botID(name)
@@ -159,6 +160,21 @@ public struct BotStore: Sendable {
 
     public func save(_ state: BotState, for id: String) throws {
         try encoder.encode(state).write(to: URL(fileURLWithPath: "\(folder(id))/state.json"), options: .atomic)
+    }
+
+    public func rename(_ id: String, to name: String) throws {
+        let name = try botName(name)
+        var state = state(id)
+        state.name = name
+        try save(state, for: id)
+    }
+
+    /// The approval goes first: a folder taken back from the trash, or never brought there, runs nothing until it is
+    /// approved again.
+    public func delete(_ id: String, trash: (URL) throws -> Void) throws {
+        let approval = approvalPath(id)
+        if FileManager.default.fileExists(atPath: approval) { try FileManager.default.removeItem(atPath: approval) }
+        try trash(URL(fileURLWithPath: folder(id)))
     }
 
     // MARK: approval
@@ -291,6 +307,15 @@ public struct BotStore: Sendable {
             .filter { $0.wholeMatch(of: /\d{4}-\d{2}-\d{2}-\d{6}\.md/) != nil }.sorted(by: >)
     }
 
+    public func hasNewReport(_ id: String) -> Bool { reports(id).first.map { $0 > state(id).seenReport ?? "" } ?? false }
+
+    public func sawReports(_ id: String) throws {
+        guard hasNewReport(id) else { return }
+        var state = state(id)
+        state.seenReport = reports(id).first
+        try save(state, for: id)
+    }
+
     public func report(_ name: String, of id: String) -> String? {
         try? String(contentsOfFile: "\(folder(id))/reports/\(name)", encoding: .utf8)
     }
@@ -323,6 +348,11 @@ private var decoder: JSONDecoder {
     let d = JSONDecoder()
     d.dateDecodingStrategy = .iso8601
     return d
+}
+
+private func botName(_ typed: String) throws(BotProblem) -> String {
+    guard !typed.trimmed.isEmpty else { throw BotProblem("이름을 적어야 합니다.") }
+    return typed.trimmed
 }
 
 /// `name` as one path component: letters, digits and `-`.

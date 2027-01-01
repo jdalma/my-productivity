@@ -118,6 +118,7 @@ private func failure(_ attempt: BotAttempt?) -> String? {
     let claude = try bench.claude(answer("a"))
     let work = bench.path + "/work"
     _ = bench.run("echo hi", read: [work], claude: claude)
+    #expect(bench.text("request")?.contains("\n- \(work)\n") == true, "it starts elsewhere: untold, it finds nothing to read")
     let arguments = try #require(bench.text("arguments"))
     #expect(arguments.contains("--tools\nRead,Grep,Glob\n"))
     #expect(arguments.contains(#"{"permissions":{"allow":["Read(/\#(work)/**)"]}}"#), "two slashes: from the disk's root")

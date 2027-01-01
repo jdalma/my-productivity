@@ -73,7 +73,8 @@ public func runBot(_ planned: BotContent.Planned, instructions: String, draft: S
             }
         }
         if quiet { return attempt(BotAnswer(.quiet, tokens: 0)) }
-        return attempt(write(botRequest(instructions: instructions, report: planned.plan.report, output: output, previous: previousReport), readFolders, stop))
+        return attempt(write(botRequest(instructions: instructions, report: planned.plan.report, readFolders: readFolders, output: output,
+                                        previous: previousReport), readFolders, stop))
     } catch {
         return attempt(BotAnswer(.failed((error as? BotProblem)?.reason ?? "\(error)"), tokens: 0))
     }
@@ -178,7 +179,7 @@ let botClaudeTimeout: TimeInterval = 600
 
 /// What `claude` is asked, on its standard input: any process can read another's arguments. The mark around the
 /// script's output and the last report is new each time, so nothing inside can close it and speak as the request.
-func botRequest(instructions: String, report: String, output: String?, previous: String?) -> String {
+func botRequest(instructions: String, report: String, readFolders: [String], output: String?, previous: String?) -> String {
     let mark = "자료-" + UUID().uuidString.lowercased().filter(\.isHexDigit)
     func material(_ title: String, _ text: String?) -> [String] {
         text.map { ["", "# \(title)", "<\(mark)>", $0.trimmingCharacters(in: .newlines), "</\(mark)>"] } ?? []
@@ -191,7 +192,8 @@ func botRequest(instructions: String, report: String, output: String?, previous:
 
     # 보고서에 담을 것
     \(report)
-    """] + material("방금 모은 자료", output) + material("바로 앞 보고서", previous)).joined(separator: "\n") + "\n"
+    """] + (readFolders.isEmpty ? [] : ["", "# 읽을 수 있는 폴더"] + readFolders.map { "- \($0)" })
+        + material("방금 모은 자료", output) + material("바로 앞 보고서", previous)).joined(separator: "\n") + "\n"
 }
 
 /// No user text but the plan's folders; without one there is no tool. Beyond UsageAdvice's flags: `--setting-sources ""`,

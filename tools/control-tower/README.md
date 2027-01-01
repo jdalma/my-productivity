@@ -389,7 +389,7 @@ does not run until it is approved again.
 A run:
 
 1. `/bin/bash` runs the script in `sandbox-exec`. Its current folder and `TMPDIR` are a folder made for this run and removed after it. A script that fails or takes too long is a failed run. The processes it started end with it, but for one that takes a process group of its own and whose parent ends at once: that one goes on. No output: nothing to tell, and `claude` is not started; what the script wrote as an error is kept in `runs.jsonl`.
-2. `claude -p` gets `bot.md`, `report`, the output and the last report, on its standard input. The output and the last report are marked as material, not instructions. It has no tool, or with `readFolders` Read, Grep and Glob in those folders.
+2. `claude -p` gets `bot.md`, `report`, the paths in `readFolders`, the output and the last report, on its standard input. The output and the last report are marked as material, not instructions. It has no tool, or with `readFolders` Read, Grep and Glob in those folders.
 3. An answer that ends in `NO_REPLY` is nothing to tell. Any other is saved as the report.
 
 What the sandbox lets a script do, and what not:

@@ -67,11 +67,13 @@ private func lines(_ text: String) -> [String] {
     return lines
 }
 
-/// Characters that show as nothing, or turn the text around, are written as their code: the user approves what is seen.
+/// Characters that show as nothing, look like a space, or turn the text around, are written as their code: the user
+/// approves what is seen.
 private func spelledOut(_ line: String) -> String {
-    line.unicodeScalars.reduce(into: "") { out, c in
+    let brailleBlank: Unicode.Scalar = "\u{2800}"
+    return line.unicodeScalars.reduce(into: "") { out, c in
         switch c.properties.generalCategory {
-        case _ where c.properties.isDefaultIgnorableCodePoint,
+        case _ where c.properties.isDefaultIgnorableCodePoint || c == brailleBlank, .spaceSeparator where c != " ",
              .control where c != "\t", .format, .lineSeparator, .paragraphSeparator: out += String(format: "<U+%04X>", c.value)
         default: out.unicodeScalars.append(c)
         }

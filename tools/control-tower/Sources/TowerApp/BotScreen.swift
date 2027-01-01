@@ -112,7 +112,13 @@ struct BotScreen: View {
     private func stopped(_ title: String, _ reason: String?) -> some View {
         VStack(spacing: 12) {
             Text(title).scaledFont(.headline, weight: .semibold)
-            if let reason { Text(reason).scaledFont(.callout, design: .monospaced).foregroundStyle(.secondaryText).textSelection(.enabled) }
+            if let reason {
+                let text = Text(reason).scaledFont(.callout, design: .monospaced).foregroundStyle(.secondaryText).textSelection(.enabled)
+                ViewThatFits(in: .vertical) {
+                    text
+                    ScrollView { text }.defaultScrollAnchor(.bottom)
+                }
+            }
             HStack {
                 Button("이어서 열기") { Task { await terminals.open(bot.id) } }
                 Button("새 대화로 열기") { Task { await terminals.open(bot.id, fresh: true) } }

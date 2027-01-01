@@ -80,10 +80,10 @@ func listPanes(tmux prefix: [String] = towerTmux,
 /// The app's terminal session (`AttachTarget.groupName`) shares its group's panes, so tmux lists each of them twice. It is
 /// the only one that lists them once the user's session is killed.
 func withoutAppGroups(_ panes: [Pane]) -> [Pane] {
-    let users = Dictionary(grouping: panes.filter { $0.appMark == nil }, by: \.pane).mapValues { Set($0.map(\.session)) }
+    let users = Dictionary(grouping: panes.filter { !isTheApps($0.session, mark: $0.appMark) }, by: \.pane).mapValues { Set($0.map(\.session)) }
     return panes.filter {
         guard let users = users[$0.pane] else { return true }
-        return $0.appMark == nil && !(sessionShownUnmarked(by: $0.session).map(users.contains) ?? false)
+        return !isTheApps($0.session, mark: $0.appMark) && !(sessionShownUnmarked(by: $0.session).map(users.contains) ?? false)
     }
 }
 

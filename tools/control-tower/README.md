@@ -320,7 +320,7 @@ of them. The code is `BotPlan`, `BotStore`, `BotRun`, `BotTerminal` and `BotCard
 - **Plan** (right): what the draft would run, every field in words and the whole script, with the changed lines marked when a plan is approved already. 시험 실행 runs the draft once and shows the report without keeping it; 승인 puts it in place. Both take exactly the text shown: when the draft is another by the press, the card shows the new one and nothing else happens. `writeFolders` and `docker` have a warning. A draft the app cannot take shows why, and the bot finds the same words in `draft/error.txt`.
 - **Reports** (right): the runs, newest first; a report opens in place. Runs in a row that came to the same are one line. 지금 실행 runs the approved plan once.
 
-A bot's terminal session is on this screen only: not among the single terminals, in 내 차례, in the notifications or in the past sessions.
+A bot's terminal session is on this screen only: not among the single terminals, in 내 차례, in the notifications, in the past sessions or in what `tower-cli` prints.
 
 What the bot in the terminal may do:
 
@@ -420,7 +420,7 @@ this Mac; the test instance writes these lines to its dry run file instead. Uses
 | line | the user |
 |---|---|
 | `board open`, `taskBoard open`, `diff open`, `settings open` | opened that window, or a task board or diff tab. `board open` is also written when the app's launch opens the board |
-| `dashboard open`, `worker open`, `session open`, `history open` | picked that screen of the board window, in the sidebar or by a link to it: the dashboard, a team's worker, a session of no team, an ended session. The screen already shown, and back and forward, write nothing |
+| `dashboard open`, `worker open`, `session open`, `bot open`, `history open` | picked that screen of the board window, in the sidebar or by a link to it: the dashboard, a team's worker, a session of no team, a bot, an ended session. The screen already shown, and back and forward, write nothing |
 | `dashboard period`, `dashboard advice` | changed the dashboard's period; opened the advice sheet |
 | `terminal focus`, `terminal resume` | went to a session's terminal; resumed an ended session |
 | `detail report`, `detail ticket`, `detail decision` | pressed `아주 자세히` on a report, a ticket, a decision |

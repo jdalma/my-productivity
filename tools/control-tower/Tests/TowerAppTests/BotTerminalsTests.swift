@@ -1,0 +1,141 @@
+import AppKit
+import Testing
+@testable import TowerApp
+@testable import TowerCore
+import TowerTestSupport
+
+private let realTmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"].first { FileManager.default.isExecutableFile(atPath: $0) }
+
+@MainActor private final class Bench {
+    let dir: String
+    let store: BotStore
+    let tmux: [String]
+
+    init() throws {
+        dir = "/private/tmp/bot-terminals-\(UUID().uuidString.prefix(8))"
+        try FileManager.default.createDirectory(atPath: dir + "/projects/any", withIntermediateDirectories: true)
+        store = BotStore(home: dir)
+        tmux = [try #require(realTmux), "-S", dir + "/s", "-f", "/dev/null"]
+        try """
+            #!/bin/sh
+            cd '\(dir)' || exit 9
+            printf '%s\\n' "$@" > said.new; mv said.new said
+            if [ -e fail ]; then cat fail; exit 1; fi
+            for a in "$@"; do case "$last" in --session-id) echo '{}' > "projects/any/$a.jsonl" ;; esac; last="$a"; done
+            exec sleep 600
+            """.write(toFile: dir + "/claude", atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/claude")
+    }
+
+    func end() {
+        _ = try? runCommand(tmux + ["kill-server"], timeout: 10)
+        try? FileManager.default.removeItem(atPath: dir)
+    }
+
+    func terminals() -> BotTerminals {
+        BotTerminals(store: store, claude: dir + "/claude", guardProgram: "/usr/bin/false", projects: dir + "/projects", tmux: tmux, dryRun: nil)
+    }
+
+    func fail(_ text: String?) throws {
+        if let text { try text.write(toFile: dir + "/fail", atomically: true, encoding: .utf8) } else { try FileManager.default.removeItem(atPath: dir + "/fail") }
+    }
+
+    func sessions() -> [String] {
+        (try? runCommand(tmux + ["-u", "list-sessions", "-F", "#{session_name}"], timeout: 10))?.stdout.split(separator: "\n").map(String.init) ?? []
+    }
+
+    func nextArguments() async throws -> [String] {
+        try await until { FileManager.default.fileExists(atPath: self.dir + "/said") }
+        defer { try? FileManager.default.removeItem(atPath: dir + "/said") }
+        return try String(contentsOfFile: dir + "/said", encoding: .utf8).split(separator: "\n").map(String.init)
+    }
+
+    func until(_ done: () async -> Bool) async throws {
+        let end = Date().addingTimeInterval(testPatience)
+        while await !done() {
+            try #require(Date() < end, "timed out")
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+}
+
+private extension BotTerminals {
+    func runs(_ id: String) -> Bool { if case .running = states[id] { true } else { false } }
+    func hasFailed(_ id: String) -> Bool { if case .failed = states[id] { true } else { false } }
+}
+
+@MainActor @Test(.enabled(if: realTmux != nil))
+func aBotsTerminalGoesOnWithItsConversation() async throws {
+    let bench = try Bench()
+    defer { bench.end() }
+    let id = try bench.store.create(name: "아침 보고", request: "r"), terminals = bench.terminals()
+    await terminals.open(id)
+    let first = try await bench.nextArguments(), conversation = try #require(bench.store.state(id).conversation)
+    #expect(terminals.runs(id))
+    #expect(first.dropLast().suffix(2) == ["--session-id", conversation] && first.last?.hasPrefix("CLAUDE.md") == true)
+
+    let later = bench.terminals()
+    await later.open(id)
+    #expect(later.states == terminals.states, "the app opened again finds it running")
+
+    try await FocusRunner.run([bench.tmux + ["kill-server"]], dryRun: nil)
+    await terminals.check(id)
+    #expect(terminals.states[id] == .ended)
+    await terminals.open(id)
+    #expect(try await bench.nextArguments().suffix(2) == ["--resume", conversation], "nothing new to tell it")
+}
+
+@MainActor @Test(.enabled(if: realTmux != nil), arguments: [true, false])
+func whatABotThatFailedToStartWasToldIsToldAgain(screenSeesIt: Bool) async throws {
+    let bench = try Bench()
+    defer { bench.end() }
+    let id = try bench.store.create(name: "x", request: "r"), terminals = bench.terminals()
+    await terminals.open(id)
+    _ = try await bench.nextArguments()
+    try await FocusRunner.run([bench.tmux + ["kill-server"]], dryRun: nil)
+    await terminals.check(id)
+    try "바뀐 지침".write(toFile: bench.store.folder(id) + "/draft/bot.md", atomically: true, encoding: .utf8)
+    try bench.store.approve(bench.store.proposal(id), for: id)
+
+    try bench.fail("example: cannot start")
+    await terminals.open(id)
+    let told = try await bench.nextArguments().last
+    #expect(told?.hasPrefix("bot.md가 바뀌었습니다") == true)
+    if screenSeesIt {
+        try await bench.until { await terminals.check(id); return terminals.hasFailed(id) }
+    } else {
+        try await bench.until { if case .failed = readResume(botSessionName(id), tmux: bench.tmux) { true } else { false } }
+    }
+    try bench.fail(nil)
+    await (screenSeesIt ? terminals : bench.terminals()).open(id)
+    #expect(try await bench.nextArguments().last == told)
+}
+
+@MainActor @Test(.enabled(if: realTmux != nil), arguments: ["load v1.2", "a:b", "a#Sb", "a\\b"])
+func aBotOpensWhateverItsFolderIsNamed(folder: String) async throws {
+    let bench = try Bench()
+    defer { bench.end() }
+    let made = try bench.store.create(name: "x", request: "r")
+    try FileManager.default.moveItem(atPath: bench.store.folder(made), toPath: bench.store.folder(folder))
+    let terminals = bench.terminals()
+    await terminals.open(folder)
+    #expect(terminals.runs(folder), "\(String(describing: terminals.states[folder]))")
+    #expect(bench.sessions() == [botSessionName(folder)])
+}
+
+@MainActor @Test(.enabled(if: realTmux != nil))
+func theEndOfWhatAFailedBotShowedIsInSight() async throws {
+    let bench = try Bench()
+    defer { bench.end() }
+    let id = try bench.store.create(name: "x", request: "r"), terminals = bench.terminals()
+    try bench.fail((1...120).map { "conversation line \($0)" }.joined(separator: "\n") + "\nFINAL ERROR: why it ended\n")
+    let screen = BotScreen(bot: BotLine(id: id, name: "x", paused: false), bots: Bots(store: bench.store, run: { _ in nil }), terminals: terminals,
+                           repick: 0, keyboard: 0)
+    let window = OffscreenWindow(screen, height: 560)
+    defer { window.close() }
+    #expect(try await window.until { window.shows("FINAL ERROR") })
+    func scrolls(in v: NSView) -> [NSScrollView] { ((v as? NSScrollView).map { [$0] } ?? []) + v.subviews.flatMap(scrolls) }
+    let long = scrolls(in: try #require(window.window.contentView)).filter { ($0.documentView?.frame.height ?? 0) > $0.contentSize.height + 1 }
+    let shown = try #require(long.first, "the text is cut off")
+    #expect(abs(shown.documentVisibleRect.maxY - (shown.documentView?.bounds.maxY ?? 0)) < 1)
+}

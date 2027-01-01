@@ -183,6 +183,16 @@ private func call(_ path: String?, tool: String = "Write", key: String = "file_p
     }
 }
 
+@Test func aDraftFolderThatIsALinkIsNoPlaceToWrite() throws {
+    let home = try Home()
+    let draft = home.folder + "/draft", elsewhere = home.path + "/elsewhere"
+    try FileManager.default.moveItem(atPath: draft, toPath: elsewhere)
+    try FileManager.default.createSymbolicLink(atPath: draft, withDestinationPath: elsewhere)
+    for path in ["\(draft)/plan.json", "\(elsewhere)/plan.json"] {
+        #expect(botWriteRefusal(try call(path), draft: draft) != nil, "\(path)")
+    }
+}
+
 @Test func aCallThatCannotBeReadIsRefused() throws {
     let home = try Home()
     let draft = home.folder + "/draft"
@@ -218,6 +228,11 @@ private func session(_ cwd: String, tmux: String = "s", transcript: String? = ni
     #expect(split.bots == [bot, below])
     #expect(home.store.bot(at: home.folder + "/draft") == home.id)
     #expect(home.store.bot(at: bots) == nil)
+    func ended(_ workspace: String) -> HistorySession {
+        HistorySession(id: workspace, agent: .claude, title: "", workspace: workspace, branch: nil, createdAt: nil, updatedAt: "",
+                       lastPrompt: nil, transcriptPath: "", live: false, resumeCommand: [])
+    }
+    #expect(home.store.withoutBots([ended("/w/app"), ended(home.folder), ended(home.folder + "/draft")]).map(\.workspace) == ["/w/app"])
 }
 
 @Test func aConversationTheUserWentOnToIsTheLastOne() throws {

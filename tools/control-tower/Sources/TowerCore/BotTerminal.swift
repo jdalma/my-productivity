@@ -1,7 +1,10 @@
 import Foundation
 
-/// By its bytes, as tmux compares names: the disk may give a Hangul name back taken apart.
-public func botSessionName(_ id: String) -> String { "tower-bot-" + id.precomposedStringWithCanonicalMapping }
+/// By its bytes, as tmux compares names: the disk may give a Hangul name back taken apart. `.`, `:`, `\` and `#`
+/// are replaced as in `AttachTarget.groupName`: tmux would make another name of them, and the user may have named the folder.
+public func botSessionName(_ id: String) -> String {
+    "tower-bot-" + String(id.precomposedStringWithCanonicalMapping.map { ".:\\#".contains($0) ? "_" : $0 })
+}
 
 public struct BotOpening: Equatable, Sendable {
     public var arguments: [String]
@@ -43,8 +46,15 @@ extension BotStore {
 
     public func opened(_ opening: BotOpening, of id: String) throws {
         var state = state(id)
+        state.toldBefore = state.conversation == opening.conversation ? state.told : nil
         state.conversation = opening.conversation
         state.told = opening.told
+        try save(state, for: id)
+    }
+
+    public func openingFailed(of id: String) throws {
+        var state = state(id)
+        state.told = state.toldBefore
         try save(state, for: id)
     }
 
@@ -57,6 +67,7 @@ extension BotStore {
         guard state.conversation != conversation else { return }
         state.conversation = conversation
         state.told = nil
+        state.toldBefore = nil
         try save(state, for: id)
     }
 
@@ -107,14 +118,15 @@ public func botWriteGuardFolder(_ arguments: [String]) -> String? {
 
 public let botWriteAllowed = #"{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow"}}"#
 
-/// Why the tool call `claude` is about to make may not write; nil when what it writes is inside `draft`.
+/// Why the tool call `claude` is about to make may not write; nil when what it writes is inside `draft`. A
+/// `draft` with a link in its path takes no write.
 public func botWriteRefusal(_ call: Data, draft: String) -> String? {
     let refusal = "draft/ 안에만 쓸 수 있습니다"
     guard let input = ((try? JSONSerialization.jsonObject(with: call)) as? [String: Any])?["tool_input"] as? [String: Any],
-          let path = (input["file_path"] ?? input["notebook_path"]) as? String, path.hasPrefix("/"), let draft = realPath(draft)
+          let path = (input["file_path"] ?? input["notebook_path"]) as? String, path.hasPrefix("/")
     else { return "\(refusal). 쓸 파일의 절대 경로를 읽지 못했습니다." }
     // `..` after a link leads elsewhere than its text says
-    guard !path.split(separator: "/").contains(".."), let real = realPathToWrite(path), real != draft, isInside(real, draft) else {
+    guard !path.split(separator: "/").contains(".."), realPath(draft) == draft, let real = realPathToWrite(path), real != draft, isInside(real, draft) else {
         return "\(refusal): \(path)"
     }
     return nil

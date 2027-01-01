@@ -16,14 +16,16 @@ final class BotTerminals {
     private let store: BotStore
     private let claude: String
     private let guardProgram: String
+    private let projects: String?
     private let tmux: [String]
     private let dryRun: String?
 
     init(store: BotStore, claude: String = resumeBins[.claude] ?? "claude", guardProgram: String = Bundle.main.executablePath ?? CommandLine.arguments[0],
-         tmux: [String] = towerTmux, dryRun: String? = attachDryRun()) {
+         projects: String? = nil, tmux: [String] = towerTmux, dryRun: String? = attachDryRun()) {
         self.store = store
         self.claude = claude
         self.guardProgram = guardProgram
+        self.projects = projects
         self.tmux = tmux
         self.dryRun = dryRun
     }
@@ -33,17 +35,19 @@ final class BotTerminals {
         defer { starting.remove(id) }
         let name = botSessionName(id), found = await read(name)
         switch found {
-        case .running, nil: return states[id] = Self.state(found)
-        case .failed: try? await FocusRunner.run([tmux + ["kill-session", "-t", "=" + name]], dryRun: dryRun)
+        case .running, nil: return show(found, of: id)
+        case .failed:
+            show(found, of: id)
+            try? await FocusRunner.run([tmux + ["kill-session", "-t", "=" + name]], dryRun: dryRun)
         case .ended: break
         }
         states[id] = .opening
         do {
-            let opening = try store.opening(id, fresh: fresh, guardProgram: guardProgram)
+            let opening = try store.opening(id, fresh: fresh, guardProgram: guardProgram, projects: projects)
             try await FocusRunner.run([planSession([claude] + opening.arguments, name: name, cwd: store.folder(id), tmux: tmux)],
                                       env: myTeamEnvironment(), dryRun: dryRun)
             try store.opened(opening, of: id)
-            states[id] = Self.state(await read(name))
+            show(await read(name), of: id)
         } catch {
             states[id] = .failed(error.localizedDescription)
         }
@@ -51,8 +55,14 @@ final class BotTerminals {
 
     func check(_ id: String) async {
         guard case .running = states[id], let now = await read(botSessionName(id)), case .running = states[id] else { return }
-        let state = Self.state(now)
-        if state != states[id] { states[id] = state }
+        show(now, of: id)
+    }
+
+    private func show(_ found: ResumeState?, of id: String) {
+        let state = Self.state(found)
+        guard state != states[id] else { return }
+        if case .failed = found { try? store.openingFailed(of: id) }
+        states[id] = state
     }
 
     func note(_ sessions: [Session]) {

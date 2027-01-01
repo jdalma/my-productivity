@@ -25,7 +25,7 @@ func notificationClick(_ info: [AnyHashable: Any]) -> NotificationClick? {
         return .failure(Failure(title: title, reason: reason))
     }
     if let bot = info["bot"] as? String {
-        return (info["report"] as? String).map { .bot(bot, .report($0)) } ?? (info["reason"] as? String).map { .bot(bot, .failure($0)) }
+        return (info["report"] as? String).map { .bot(bot, .report(name: $0)) } ?? (info["reason"] as? String).map { .bot(bot, .failure(reason: $0)) }
     }
     return (info["handle"] as? String).map(NotificationClick.session)
 }
@@ -39,7 +39,6 @@ func botInfo(_ id: String, _ notice: BotNotice) -> [AnyHashable: Any] {
     }
 }
 
-/// `reportTitle`: the report's first line.
 func botNotification(_ name: String, _ notice: BotNotice, reportTitle: String?) -> (title: String, body: String) {
     switch notice {
     case .report: ("\(name) · 보고서", reportTitle ?? "")
@@ -48,7 +47,8 @@ func botNotification(_ name: String, _ notice: BotNotice, reportTitle: String?) 
     }
 }
 
-/// Posts one notification per my_turn transition; clicking one shows that session (`Tower.show`).
+/// Posts one notification per my_turn transition, whose click shows that session (`Tower.show`), and those of decisions,
+/// failures and bots.
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private let onClick: (String) -> Void
@@ -108,7 +108,6 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center?.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
-    /// A click opens the bot's report, or why it failed.
     func post(_ id: String, name: String, _ notice: BotNotice, reportTitle: String?) {
         let (title, body) = botNotification(name, notice, reportTitle: reportTitle)
         if let dryRun { return recordDryRun("notify \(title): \(body)", to: dryRun) }

@@ -1458,7 +1458,6 @@ private struct Confirmations: ViewModifier {
 
 private struct BotDialogs: ViewModifier {
     @Bindable var tower: Tower
-    /// Leaves the screen of the bot with this id.
     let leave: (String) -> Void
 
     func body(content: Content) -> some View {

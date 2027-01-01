@@ -2,7 +2,7 @@ import Foundation
 
 /// By its bytes, as tmux compares names: the disk may give a Hangul name back taken apart. `.`, `:`, `\` and `#`
 /// are replaced as in `AttachTarget.groupName`: tmux would make another name of them, and the user may have named the folder.
-/// The end keeps it apart from the sessions the app shows bots in, which all end in `-ct`.
+/// It ends in `-bot`, so no id gives the name of a session the app shows a bot in: those end in `-ct`.
 public func botSessionName(_ id: String) -> String {
     "tower-" + String(id.precomposedStringWithCanonicalMapping.map { ".:\\#".contains($0) ? "_" : $0 }) + "-bot"
 }
@@ -97,8 +97,8 @@ extension BotStore {
     public func withoutBots(_ history: [HistorySession]) -> [HistorySession] { history.filter { bot(at: $0.workspace) == nil } }
 }
 
-/// Nothing was typed or answered in `session` for `limit` seconds since its screen was left, and ending it stops nothing:
-/// a question it asked in words is there when its conversation goes on.
+/// Counted from the later of `leftAt` and its last answer. A question asked in words does not keep it: it is there when
+/// the conversation goes on.
 public func botTerminalIsIdle(_ session: Session, leftAt: Date, now: Date, after limit: TimeInterval) -> Bool {
     guard session.status == .wait, !session.backgroundCommand, !session.dialogOpen, !session.permissionPrompt,
           let since = parseISO(session.since) else { return false }

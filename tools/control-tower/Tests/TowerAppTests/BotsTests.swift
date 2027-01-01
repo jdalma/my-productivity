@@ -280,8 +280,6 @@ struct BotsTests {
         try await b.until("the runs never ended") { again.running == nil && b.bots.running == nil }
     }
 
-    // MARK: what the sidebar says
-
     @Test func theMostUrgentOfWhatHoldsIsSaid() async throws {
         let b = Bench(), id = try b.bot("a")
         func said(asking: Bool = false) -> BotStatus? {
@@ -312,8 +310,6 @@ struct BotsTests {
         b.bots.sawReports(id)
         #expect(said() == nil)
     }
-
-    // MARK: deleted
 
     @Test func deletingABotEndsItsRunAndKeepsNothingOfIt() async throws {
         let b = Bench(), id = try b.bot("a"), other = try b.bot("b"), trash = b.home + "/trash"

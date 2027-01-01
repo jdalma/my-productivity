@@ -18,13 +18,12 @@ struct BotLine: Equatable, Identifiable {
     let id: String
     let name: String
     let paused: Bool
-    /// The schedule's last run failed.
     var failing = false
     var hasNewReport = false
     var hasPlan = false
 }
 
-/// What the sidebar says of a bot, the most urgent first.
+/// In order of urgency: `Bots.status` gives the first that holds.
 enum BotStatus: CaseIterable {
     case failed, waiting, asking, running, newReport, paused
 
@@ -53,12 +52,9 @@ enum BotAction: Hashable {
     }
 }
 
-/// What the right side of a bot's screen shows in place of its plan and reports.
 enum BotPage: Equatable {
-    /// A report's file name.
-    case report(String)
-    /// Why a run failed.
-    case failure(String)
+    case report(name: String)
+    case failure(reason: String)
     case trial(BotAttempt)
 }
 
@@ -97,8 +93,7 @@ final class Bots {
     private(set) var list: [BotLine] = []
     private(set) var cards: [String: BotCard] = [:]
     private(set) var trials: [String: BotTrial] = [:]
-    /// The page a notification asked for; the bot's screen takes it.
-    var asked: BotPageRequest?
+    var requestedPage: BotPageRequest?
     /// When each bot was last found due. Saved only as its run ends, so a run the app quit in is made again.
     @ObservationIgnored private var handled: [String: Date] = [:]
     @ObservationIgnored private var quit: NSObjectProtocol?
@@ -138,7 +133,6 @@ final class Bots {
         if read != cards { cards = read }
     }
 
-    /// `asking`: the bot in its terminal waits for the user.
     func status(_ bot: BotLine, asking: Bool) -> BotStatus? {
         BotStatus.allCases.first {
             switch $0 {

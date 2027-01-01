@@ -92,10 +92,10 @@ struct BotScreen: View {
             if ["http", "https"].contains(url.scheme?.lowercased()) { openInWebBrowser(url) }
             return .handled
         })
-        .onChange(of: bots.asked, initial: true) { _, asked in
-            guard let asked, asked.id == bot.id else { return }
-            page = asked.page
-            bots.asked = nil
+        .onChange(of: bots.requestedPage, initial: true) { _, request in
+            guard let request, request.id == bot.id else { return }
+            page = request.page
+            bots.requestedPage = nil
         }
         .task {
             terminals.enter(bot.id)
@@ -106,7 +106,7 @@ struct BotScreen: View {
             await terminals.open(bot.id)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                // one that comes while the user is in another app is still new
+                // a report that comes while the user is in another app is still new
                 if NSApp.isActive { bots.sawReports(bot.id) }
                 bots.look()
                 reports.read(bot.id, from: bots.store)
@@ -217,9 +217,9 @@ struct BotScreen: View {
             LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(reports.rows.enumerated()), id: \.offset) { _, row in
                     if let name = row.run.report {
-                        opens(.report(name)) { line(row, reports.titles[name] ?? "보고서", opens: true) }
+                        opens(.report(name: name)) { line(row, reports.titles[name] ?? "보고서", opens: true) }
                     } else if row.run.outcome == .failed, let reason = row.run.reason {
-                        opens(.failure(reason)) { line(row, botRunWords(row), opens: true).foregroundStyle(TaskColor.orange) }
+                        opens(.failure(reason: reason)) { line(row, botRunWords(row), opens: true).foregroundStyle(TaskColor.orange) }
                     } else {
                         line(row, botRunWords(row), opens: false).foregroundStyle(.secondaryText).textSelection(.enabled)
                     }

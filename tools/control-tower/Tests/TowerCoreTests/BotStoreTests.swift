@@ -280,7 +280,7 @@ private func run(_ outcome: BotRun.Outcome, asked: Bool = false) -> BotRun {
     #expect(!always.isQuiet(after: runs, at: now))
 }
 
-// MARK: renamed and deleted
+// MARK: renamed, deleted and seen
 
 @Test func aBotIsRenamedOnTheScreenOnly() throws {
     let home = try Home()

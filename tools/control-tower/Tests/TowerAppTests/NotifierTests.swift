@@ -54,7 +54,7 @@ private func board(_ sessions: Session...) -> Board {
     #expect(said(.report("r.md"), title: "PR 3건") == ["아침 보고 · 보고서", "PR 3건"])
     #expect(said(.failed("시간 초과")) == ["아침 보고 · 실행 실패", "시간 초과"])
     #expect(said(.stopped("시간 초과")) == ["아침 보고 · 정기 실행 멈춤", "5번 이어서 실패했습니다. 시간 초과"])
-    #expect(notificationClick(botInfo("a", .report("r.md"))) == .bot("a", .report("r.md")))
-    #expect(notificationClick(botInfo("a", .failed("시간 초과"))) == .bot("a", .failure("시간 초과")))
-    #expect(notificationClick(botInfo("a", .stopped("시간 초과"))) == .bot("a", .failure("시간 초과")))
+    #expect(notificationClick(botInfo("a", .report("r.md"))) == .bot("a", .report(name: "r.md")))
+    #expect(notificationClick(botInfo("a", .failed("시간 초과"))) == .bot("a", .failure(reason: "시간 초과")))
+    #expect(notificationClick(botInfo("a", .stopped("시간 초과"))) == .bot("a", .failure(reason: "시간 초과")))
 }

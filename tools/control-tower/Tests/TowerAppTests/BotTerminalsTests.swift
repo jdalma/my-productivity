@@ -48,8 +48,7 @@ private let realTmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/b
         AttachTarget(session: botSessionName(id), window: "", pane: nil, othersAttached: false).groupName
     }
 
-    /// As the app's terminal does, but for the client.
-    func show(_ id: String) async throws {
+    func makeGroupedSession(_ id: String) async throws {
         try await FocusRunner.run([tmux + ["new-session", "-d", "-t", "=" + botSessionName(id), "-s", shownIn(id)]], dryRun: nil)
     }
 
@@ -139,10 +138,10 @@ func aBotOpensWhileTheAppShowsTheOneItsNameBeginsWith() async throws {
     let foo = try bench.store.create(name: "foo", request: "r"), longer = try bench.store.create(name: "foo ct", request: "r")
     let terminals = bench.terminals()
     await terminals.open(foo)
-    try await bench.show(foo)
+    try await bench.makeGroupedSession(foo)
     await terminals.open(longer)
     #expect(terminals.runs(foo) && terminals.runs(longer))
-    #expect(Set(bench.sessions()) == [botSessionName(foo), bench.shownIn(foo), botSessionName(longer)])
+    #expect(bench.sessions().sorted() == [botSessionName(foo), bench.shownIn(foo), botSessionName(longer)].sorted())
 }
 
 @MainActor @Test(.enabled(if: realTmux != nil))
@@ -152,7 +151,7 @@ func endingATerminalEndsItsClaudeWhileTheAppShowsIt() async throws {
     let id = try bench.store.create(name: "x", request: "r"), other = try bench.store.create(name: "y", request: "r"), terminals = bench.terminals()
     await terminals.open(id)
     await terminals.open(other)
-    try await bench.show(id)
+    try await bench.makeGroupedSession(id)
     try await terminals.end(id)
     #expect(bench.sessions() == [botSessionName(other)] && terminals.states[id] == nil)
     try await terminals.end(id)

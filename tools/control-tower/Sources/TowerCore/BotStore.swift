@@ -27,7 +27,6 @@ public struct BotState: Codable, Equatable, Sendable {
     public var told: String?
     /// What `told` goes back to when `claude` ends in an error: it may not have read what it was told.
     public var toldBefore: String?
-    /// The newest report when the user last looked.
     public var seenReport: String?
     /// Scheduled runs that failed in a row; one the user asked for does not count.
     public var failures = 0

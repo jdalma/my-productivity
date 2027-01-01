@@ -53,6 +53,13 @@ private func settings(_ opening: BotOpening) throws -> [String: Any] {
     #expect(said.contains("bot.md") && said.contains("CLAUDE.md"), "the first message sends the bot to the request and the common rules")
 }
 
+@Test func noBotsSessionHasTheNameOfTheOneTheAppShowsAnotherBotIn() {
+    for id in ["foo", "foo-ct", "foo-bot", "foo-bot-ct", "a b"] {
+        let shown = AttachTarget(session: botSessionName(id), window: "@1", pane: nil, othersAttached: false).groupName
+        #expect(!["foo", "foo-ct", "foo-bot", "foo-bot-ct", "a b"].map(botSessionName).contains(shown), "\(id)")
+    }
+}
+
 @Test func theLastConversationGoesOnWithNothingSaid() throws {
     let home = try Home()
     let first = try home.open()
@@ -291,11 +298,4 @@ func aSessionSaysThatADialogIsOpenWhicheverItIs(waitingFor: String?) throws {
     }
     #expect(try record(fields).dialogOpen)
     #expect(try !record(["pid": 1, "cwd": "/b", "status": "idle"]).dialogOpen)
-}
-
-@Test func noBotsSessionHasTheNameOfTheOneTheAppShowsAnotherBotIn() {
-    for id in ["foo", "foo-ct", "foo-bot", "foo-bot-ct", "a b"] {
-        let shown = AttachTarget(session: botSessionName(id), window: "@1", pane: nil, othersAttached: false).groupName
-        #expect(!["foo", "foo-ct", "foo-bot", "foo-bot-ct", "a b"].map(botSessionName).contains(shown), "\(id)")
-    }
 }

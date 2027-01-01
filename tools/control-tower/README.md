@@ -325,7 +325,7 @@ The bot's line in the sidebar says one thing of it, the first of these that hold
 
 | Words | When |
 |---|---|
-| 실행 실패 | the schedule's last run failed |
+| 실행 실패 | the schedule's runs fail; a skipped run or a usage limit changes nothing |
 | 승인 대기 | a draft, or a changed file, waits for approval |
 | 답 기다림 | the bot in the terminal handed the turn to the user |
 | 실행 중 | a run or 시험 실행 goes |

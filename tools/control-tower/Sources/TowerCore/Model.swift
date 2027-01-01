@@ -94,7 +94,7 @@ public struct Session: Codable, Hashable, Sendable {
     public var cache: CacheSnapshot?
     /// The dialog its agent says is open; nil also when the agent does not say. Not in the JSON.
     public var dialog: OpenDialog?
-    /// A dialog is open, also when its agent does not say which. Not in the JSON.
+    /// Claude Code says a dialog is open, also when it does not say which. Always false for Codex. Not in the JSON.
     public var dialogOpen = false
     /// Its turn ended with a command of its own still running in the background. Not in the JSON.
     public var backgroundCommand = false

@@ -73,7 +73,6 @@ final class Tower {
     /// The test instance never starts `claude`, and its bots are in a home of its own.
     @ObservationIgnored private(set) lazy var bots = Bots(store: BotStore(), run: towerDryRun.map(dryBotRun) ?? botRun) { [weak self] in self?.tell($0, $1) }
     @ObservationIgnored private(set) lazy var botTerminals = BotTerminals(store: bots.store)
-    /// The bot whose 이름 바꾸기 or bot 지우기 dialog is open.
     var renamingBot: BotLine?
     var deletingBot: BotLine?
 
@@ -85,7 +84,7 @@ final class Tower {
                                 self?.boardOpenRequested = true
                             },
                             onBot: { [weak self] id, page in
-                                self?.bots.asked = BotPageRequest(id: id, page: page)
+                                self?.bots.requestedPage = BotPageRequest(id: id, page: page)
                                 self?.boardSelectRequest = .bot(id)
                                 self?.boardOpenRequested = true
                             })

@@ -21,11 +21,10 @@ final class BotTerminals {
     private let dryRun: String?
     private let now: () -> Date
     private let idleLimit: TimeInterval
-    /// The bots whose terminal waits for the user.
     private(set) var asking: Set<String> = []
-    /// How many screens show each bot: going from one to itself opens the next before the last is closed.
+    /// Counted: a screen left and soon opened again can enter before the task of the one that was left ends.
     @ObservationIgnored private var screens: [String: Int] = [:]
-    /// When each bot's screen was left. A terminal an earlier app left counts from this one's start.
+    /// None for a terminal an earlier run of the app left: that one counts from `started`.
     @ObservationIgnored private var left: [String: Date] = [:]
     @ObservationIgnored private let started: Date
 
@@ -84,8 +83,6 @@ final class BotTerminals {
         if waiting != asking { asking = waiting }
     }
 
-    // MARK: ending it
-
     func enter(_ id: String) { screens[id, default: 0] += 1 }
 
     func leave(_ id: String) {
@@ -97,7 +94,7 @@ final class BotTerminals {
         for session in sessions {
             guard let id = store.bot(of: session), screens[id, default: 0] == 0,
                   botTerminalIsIdle(session, leftAt: left[id] ?? started, now: now(), after: idleLimit) else { continue }
-            // one that stays is found again with the next board
+            // a failed end is tried again with the next board
             try? await end(id)
         }
     }

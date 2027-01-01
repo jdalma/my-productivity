@@ -32,8 +32,9 @@ private let realTmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/b
         try? FileManager.default.removeItem(atPath: dir)
     }
 
-    func terminals(now: @escaping () -> Date = Date.init) -> BotTerminals {
-        BotTerminals(store: store, claude: dir + "/claude", guardProgram: "/usr/bin/false", projects: dir + "/projects", tmux: tmux, dryRun: nil, now: now)
+    func terminals(tmux other: [String]? = nil, now: @escaping () -> Date = Date.init) -> BotTerminals {
+        BotTerminals(store: store, claude: dir + "/claude", guardProgram: "/usr/bin/false", projects: dir + "/projects", tmux: other ?? tmux, dryRun: nil,
+                     now: now)
     }
 
     func fail(_ text: String?) throws {
@@ -155,6 +156,24 @@ func endingATerminalEndsItsClaudeWhileTheAppShowsIt() async throws {
     try await terminals.end(id)
     #expect(bench.sessions() == [botSessionName(other)] && terminals.states[id] == nil)
     try await terminals.end(id)
+}
+
+@MainActor @Test(.enabled(if: realTmux != nil))
+func aTmuxThatDoesNotAnswerOnceSaysNothingOfTheEnd() async throws {
+    let bench = try Bench()
+    defer { bench.end() }
+    let id = try bench.store.create(name: "x", request: "r"), busy = bench.dir + "/busy", program = bench.dir + "/tmux"
+    try """
+    #!/bin/sh
+    case "$*" in *list-panes*) [ -e '\(busy)' ] && rm '\(busy)' && exit 1 ;; esac
+    exec \(shellCommandLine(bench.tmux)) "$@"
+    """.write(toFile: program, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: program)
+    let terminals = bench.terminals(tmux: [program])
+    await terminals.open(id)
+    try "".write(toFile: busy, atomically: true, encoding: .utf8)
+    try await terminals.end(id)
+    #expect(bench.sessions().isEmpty && terminals.states[id] == nil)
 }
 
 @MainActor @Test(.enabled(if: realTmux != nil))

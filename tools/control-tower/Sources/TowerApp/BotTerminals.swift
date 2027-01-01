@@ -104,7 +104,10 @@ final class BotTerminals {
         let name = botSessionName(id)
         // the window too: the session the app shows it in holds the same one, and would keep `claude`
         try? await FocusRunner.run([tmux + ["kill-window", "-t", "=\(name):", ";", "kill-session", "-t", "=" + name]], dryRun: dryRun)
-        guard case .ended = await read(name) else { throw BotProblem("터미널의 claude를 끝내지 못했습니다.") }
+        var left = await read(name)
+        // no answer from a busy tmux says nothing of whether it ended
+        for _ in 0..<4 where left == nil { left = await read(name) }
+        guard case .ended = left else { throw BotProblem("터미널의 claude를 끝내지 못했습니다.") }
         states[id] = nil
     }
 

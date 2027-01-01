@@ -113,5 +113,6 @@ private func run(_ minute: Double, _ outcome: BotRun.Outcome, report: String? = 
 @Test func aReportsTitleIsItsFirstLine() {
     #expect(botReportTitle("\n\n## PR 3건\n\n본문") == "PR 3건")
     #expect(botReportTitle("본문만") == "본문만")
+    #expect(botReportTitle("- **부하 9.43**: `node`가 높다\n- 둘째") == "부하 9.43: node가 높다", "a notification shows no markdown")
     #expect(botReportTitle(" \n") == nil)
 }

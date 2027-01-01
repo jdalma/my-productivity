@@ -147,5 +147,8 @@ public func botRunRows(_ runs: [BotRun]) -> [BotRunRow] {
 }
 
 public func botReportTitle(_ report: String) -> String? {
-    report.split(whereSeparator: \.isNewline).lazy.map { $0.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty }
+    report.split(whereSeparator: \.isNewline).lazy.map { line in
+        let line = line.trimmingCharacters(in: .whitespaces)
+        return (try? AttributedString(markdown: line)).map { String($0.characters) } ?? line
+    }.first { !$0.isEmpty }
 }

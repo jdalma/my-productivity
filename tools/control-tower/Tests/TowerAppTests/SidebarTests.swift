@@ -457,6 +457,12 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     #expect(rowMenuItems(.team("t"), in: m).isEmpty)
     #expect(rowMenuItems(.live("gone"), in: m).isEmpty)
     #expect(RowMenuItem.focus.title == "터미널로 이동")
+    let bots = SidebarModel(bots: [BotLine(id: "talks", name: "", paused: false), BotLine(id: "runs", name: "", paused: false, hasPlan: true),
+                                   BotLine(id: "stopped", name: "", paused: true)], teams: [], singles: [], history: [], historyRemaining: 0, queue: [])
+    #expect(rowMenuItems(.bot("talks"), in: bots) == [.open, .bot(.rename), .bot(.delete)], "no schedule to pause")
+    #expect(rowMenuItems(.bot("runs"), in: bots) == [.open, .bot(.pause), .bot(.rename), .bot(.delete)])
+    #expect(rowMenuItems(.bot("stopped"), in: bots) == [.open, .bot(.resume), .bot(.rename), .bot(.delete)])
+    #expect(rowMenuItems(.bot("gone"), in: bots).isEmpty)
 }
 
 @Test func theBoardStartsOnTheDashboardAndBackReturnsToIt() {

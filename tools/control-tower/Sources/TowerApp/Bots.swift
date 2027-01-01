@@ -14,10 +14,57 @@ struct BotRequest: Sendable {
     let stop: BotStop
 }
 
-struct BotLine: Equatable {
+struct BotLine: Equatable, Identifiable {
     let id: String
     let name: String
     let paused: Bool
+    /// The schedule's last run failed.
+    var failing = false
+    var hasNewReport = false
+    var hasPlan = false
+}
+
+/// What the sidebar says of a bot, the most urgent first.
+enum BotStatus: CaseIterable {
+    case failed, waiting, asking, running, newReport, paused
+
+    var words: String {
+        switch self {
+        case .failed: "실행 실패"
+        case .waiting: "승인 대기"
+        case .asking: "답 기다림"
+        case .running: "실행 중"
+        case .newReport: "새 보고서"
+        case .paused: "멈춤"
+        }
+    }
+}
+
+enum BotAction: Hashable {
+    case pause, resume, rename, delete
+
+    var title: String {
+        switch self {
+        case .pause: "멈춤"
+        case .resume: "다시 시작"
+        case .rename: "이름 바꾸기…"
+        case .delete: "bot 지우기…"
+        }
+    }
+}
+
+/// What the right side of a bot's screen shows in place of its plan and reports.
+enum BotPage: Equatable {
+    /// A report's file name.
+    case report(String)
+    /// Why a run failed.
+    case failure(String)
+    case trial(BotAttempt)
+}
+
+struct BotPageRequest: Equatable {
+    let id: String
+    let page: BotPage
 }
 
 /// No `attempt` while it runs.
@@ -50,6 +97,8 @@ final class Bots {
     private(set) var list: [BotLine] = []
     private(set) var cards: [String: BotCard] = [:]
     private(set) var trials: [String: BotTrial] = [:]
+    /// The page a notification asked for; the bot's screen takes it.
+    var asked: BotPageRequest?
     /// When each bot was last found due. Saved only as its run ends, so a run the app quit in is made again.
     @ObservationIgnored private var handled: [String: Date] = [:]
     @ObservationIgnored private var quit: NSObjectProtocol?
@@ -78,15 +127,32 @@ final class Bots {
     /// A draft's problem is told to its bot here, whatever screen is open.
     func look() {
         let ids = store.ids()
+        let read = Dictionary(uniqueKeysWithValues: ids.map { ($0, store.card($0)) })
         let lines = ids.map { (id: String) -> BotLine in
             let state = store.state(id)
-            return BotLine(id: id, name: state.name, paused: state.paused)
+            return BotLine(id: id, name: state.name, paused: state.paused, failing: state.failures > 0,
+                           hasNewReport: store.hasNewReport(id), hasPlan: read[id]?.approved?.planned != nil)
         }
         let found = lines.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        let read = Dictionary(uniqueKeysWithValues: ids.map { ($0, store.card($0)) })
         if found != list { list = found }
         if read != cards { cards = read }
     }
+
+    /// `asking`: the bot in its terminal waits for the user.
+    func status(_ bot: BotLine, asking: Bool) -> BotStatus? {
+        BotStatus.allCases.first {
+            switch $0 {
+            case .failed: bot.failing
+            case .waiting: cards[bot.id]?.waiting != nil
+            case .asking: asking
+            case .running: running == bot.id
+            case .newReport: bot.hasNewReport
+            case .paused: bot.paused
+            }
+        }
+    }
+
+    func sawReports(_ id: String) { keep { try store.sawReports(id) } }
 
     // MARK: the schedule
 
@@ -170,6 +236,13 @@ final class Bots {
         try store.save(state, for: id)
     }
 
+    func delete(_ id: String, trash: (URL) throws -> Void) throws {
+        stop(id)
+        defer { look() }
+        try store.delete(id, trash: trash)
+        trials[id] = nil
+    }
+
     /// Ends the bot's run and takes the waiting ones out of the line; nothing of them is kept.
     func stop(_ id: String) {
         for job in line where job.id == id { if case .trial(_, let answer) = job.kind { answer.resume(returning: nil) } }
@@ -242,7 +315,7 @@ final class Bots {
     }
 
     private func keep(_ work: () throws -> Void) {
-        do { try work() } catch { Self.log.error("a bot's run is not saved: \(error.localizedDescription, privacy: .public)") }
+        do { try work() } catch { Self.log.error("what a bot's run or screen left is not saved: \(error.localizedDescription, privacy: .public)") }
     }
 }
 

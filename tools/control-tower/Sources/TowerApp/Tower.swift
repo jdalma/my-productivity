@@ -71,14 +71,22 @@ final class Tower {
     /// The dashboard's analysis and advice. The test instance never starts `claude`.
     let advisor = UsageAdvisor(defaults: .standard, store: UsageAdviceStore(), run: towerDryRun.map(dryAdviceRun) ?? claudeAdviceRun)
     /// The test instance never starts `claude`, and its bots are in a home of its own.
-    let bots = Bots(store: BotStore(), run: towerDryRun.map(dryBotRun) ?? botRun)
+    @ObservationIgnored private(set) lazy var bots = Bots(store: BotStore(), run: towerDryRun.map(dryBotRun) ?? botRun) { [weak self] in self?.tell($0, $1) }
     @ObservationIgnored private(set) lazy var botTerminals = BotTerminals(store: bots.store)
+    /// The bot whose 이름 바꾸기 or bot 지우기 dialog is open.
+    var renamingBot: BotLine?
+    var deletingBot: BotLine?
 
     init() {
         notifier = Notifier(onClick: { [weak self] in self?.show($0) },
                             onDecision: { [weak self] team, id in self?.openDecision(team: team, id: id) },
                             onFailure: { [weak self] f in
                                 self?.failure = f
+                                self?.boardOpenRequested = true
+                            },
+                            onBot: { [weak self] id, page in
+                                self?.bots.asked = BotPageRequest(id: id, page: page)
+                                self?.boardSelectRequest = .bot(id)
                                 self?.boardOpenRequested = true
                             })
         // the terminals' sessions an app killed before it could end its tmux clients
@@ -134,6 +142,7 @@ final class Tower {
         let snap = await Task.detached { await collectSnapshot(previous: previous) }.value
         let (next, botSessions) = bots.store.withoutBots(snap.board)
         botTerminals.note(botSessions)
+        await botTerminals.endIdle(botSessions)
         myTeamError = snap.myTeamError
         for s in newlyMyTurn(prev: board, next: next) {
             notifier?.post(s, title: displayTitle(s, in: next))
@@ -352,6 +361,37 @@ final class Tower {
         let id = try bots.store.create(name: name, request: request)
         bots.look()
         boardSelectRequest = .bot(id)
+    }
+
+    private func tell(_ id: String, _ notice: BotNotice) {
+        let title: String? = if case .report(let name) = notice { bots.store.report(name, of: id).flatMap(botReportTitle) } else { nil }
+        notifier?.post(id, name: bots.store.state(id).name, notice, reportTitle: title)
+    }
+
+    func act(_ action: BotAction, on bot: BotLine) {
+        switch action {
+        case .rename: renamingBot = bot
+        case .delete: deletingBot = bot
+        case .pause, .resume:
+            do {
+                try action == .pause ? bots.pause(bot.id) : bots.resume(bot.id)
+                bots.look()
+            } catch { showAlert("“\(bot.name)” bot을 \(action == .pause ? "멈추지" : "다시 시작하지") 못함", error) }
+        }
+    }
+
+    func renameBot(_ bot: BotLine, to name: String) throws {
+        try bots.store.rename(bot.id, to: name)
+        bots.look()
+    }
+
+    func deleteBot(_ bot: BotLine) {
+        Task {
+            do {
+                try await botTerminals.end(bot.id)
+                try bots.delete(bot.id, trash: trashAction())
+            } catch { showAlert("“\(bot.name)” bot을 지우지 못함", error) }
+        }
     }
 
     /// The dev's screen opens once the board sees the session run.

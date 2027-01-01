@@ -279,4 +279,56 @@ struct BotsTests {
         b.runs.end(nil)
         try await b.until("the runs never ended") { again.running == nil && b.bots.running == nil }
     }
+
+    // MARK: what the sidebar says
+
+    @Test func theMostUrgentOfWhatHoldsIsSaid() async throws {
+        let b = Bench(), id = try b.bot("a")
+        func said(asking: Bool = false) -> BotStatus? {
+            b.bots.look()
+            return b.bots.list.first.flatMap { b.bots.status($0, asking: asking) }
+        }
+        #expect(said() == nil)
+        try b.bots.pause(id)
+        #expect(said() == .paused)
+        _ = try b.store.addReport("# 보고", to: id, at: b.now)
+        #expect(said() == .newReport)
+        b.bots.runNow(id)
+        try await b.started(1)
+        #expect(said() == .running)
+        #expect(said(asking: true) == .asking)
+        try "echo\n".write(toFile: b.store.folder(id) + "/draft/collect.sh", atomically: true, encoding: .utf8)
+        #expect(said(asking: true) == .waiting)
+        var state = b.store.state(id)
+        state.failures = 1
+        try b.store.save(state, for: id)
+        #expect(said(asking: true) == .failed)
+
+        b.runs.end(.nothing(nil))
+        try await b.idle()
+        try b.bots.resume(id)
+        try b.store.approve(b.store.proposal(id), for: id, at: b.now)
+        #expect(said() == .newReport)
+        b.bots.sawReports(id)
+        #expect(said() == nil)
+    }
+
+    // MARK: deleted
+
+    @Test func deletingABotEndsItsRunAndKeepsNothingOfIt() async throws {
+        let b = Bench(), id = try b.bot("a"), other = try b.bot("b"), trash = b.home + "/trash"
+        b.bots.runNow(id)
+        b.bots.runNow(other)
+        b.bots.runNow(id)
+        try await b.started(1)
+        try b.bots.delete(id) { try FileManager.default.moveItem(atPath: $0.path, toPath: trash) }
+        #expect(b.runs.going[0].stop.isStopped)
+        #expect(b.bots.list.map(\.id) == [other] && b.bots.waiting == [other])
+        b.runs.end(.report("# late"))
+        try await b.started(2)
+        b.runs.end(.nothing(nil))
+        try await b.idle()
+        #expect(!FileManager.default.fileExists(atPath: b.store.folder(id)) && !FileManager.default.fileExists(atPath: trash + "/reports"))
+        #expect(b.told.isEmpty)
+    }
 }

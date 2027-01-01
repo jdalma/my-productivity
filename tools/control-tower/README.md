@@ -283,6 +283,7 @@ built, never committed. Without node it stops and says so. `swift build` and `sw
   `https` links open. A submission's report and a review's report (`.md`) fold out under 미리 보기 in the history;
   the file is read each time it opens, never written, and the link above it still opens it in the editor.
 - Notification when a session turns into your turn (not for the first snapshot after launch). Click it to jump.
+- Notification when a bot has a report or fails (Bots, below). Click it to open the report or the reason.
 - Settings → Open at Login (off by default).
 
 Notifications and Open at Login need the `.app` bundle; `swift run TowerApp` works without them.
@@ -316,9 +317,29 @@ of them. The code is `BotPlan`, `BotStore`, `BotRun`, `BotTerminal` and `BotCard
 
 `+` beside "bot" in the sidebar makes one from a name and a request, and opens its screen:
 
-- **Terminal** (left): the bot, a `claude` in a tmux session of its own (`tower-bot-<id>`) in the bot's folder. It starts on the request, asks what is not clear and writes a draft. The session goes on while another screen is shown and after the app quits. Opened again, it goes on with the last conversation, or starts a new one when Claude Code has deleted that. When `bot.md` changed since, its first message says to read it again.
+- **Terminal** (left): the bot, a `claude` in a tmux session of its own (`tower-<id>-bot`) in the bot's folder. It starts on the request, asks what is not clear and writes a draft. The session goes on while another screen is shown and after the app quits. It ends after 30 minutes with the bot's screen closed and nothing typed or answered, but not while `claude` works, a background command runs or a dialog is open. Opened again, it goes on with the last conversation, or starts a new one when Claude Code has deleted that. When `bot.md` changed since, its first message says to read it again.
 - **Plan** (right): what the draft would run, every field in words and the whole script, with the changed lines marked when a plan is approved already. 시험 실행 runs the draft once and shows the report without keeping it; 승인 puts it in place. Both take exactly the text shown: when the draft is another by the press, the card shows the new one and nothing else happens. `writeFolders` and `docker` have a warning. A draft the app cannot take shows why, and the bot finds the same words in `draft/error.txt`.
-- **Reports** (right): the runs, newest first; a report opens in place. Runs in a row that came to the same are one line. 지금 실행 runs the approved plan once.
+- **Reports** (right): the runs, newest first; a report, or why a run failed, opens in place. Runs in a row that came to the same are one line. 지금 실행 runs the approved plan once.
+
+The bot's line in the sidebar says one thing of it, the first of these that holds:
+
+| Words | When |
+|---|---|
+| 실행 실패 | the schedule's last run failed |
+| 승인 대기 | a draft, or a changed file, waits for approval |
+| 답 기다림 | the bot in the terminal handed the turn to the user |
+| 실행 중 | a run or 시험 실행 goes |
+| 새 보고서 | a report came since the bot's screen was last shown with the app in front |
+| 멈춤 | the schedule is paused |
+
+A notification comes with each report when the plan has `notify`, with the first failure in a row, and when the fifth pauses
+the schedule.
+
+The buttons over the terminal and the line's context menu:
+
+- **멈춤**, **다시 시작**: the schedule. 지금 실행 still runs the plan while it is paused.
+- **이름 바꾸기…**: the shown name. The folder and the tmux session keep theirs.
+- **bot 지우기…**: asks first, then ends the run and the terminal, removes the approval and moves the folder to the trash. A folder taken back from there is a bot again, and does not run until it is approved. What Claude Code keeps of its conversations stays.
 
 A bot's terminal session is on this screen only: not among the single terminals, in 내 차례, in the notifications, in the past sessions or in what `tower-cli` prints.
 
@@ -338,7 +359,7 @@ What the bot in the terminal may do:
 | `draft/error.txt` | why the app cannot take the draft; gone when it can |
 | `reports/<yyyy-MM-dd-HHmmss>.md` | the last 100 reports, each named by its time in UTC |
 | `runs.jsonl` | the last 1,000 runs, and the last report's however old: `report`, `nothing`, `quiet`, `skipped`, `limited` or `failed`, with time and tokens |
-| `state.json` | shown name, pause, last conversation, failures in a row |
+| `state.json` | shown name, pause, last conversation, failures in a row, the newest report seen |
 
 An approval writes what the user saw, whatever the draft holds by then, and keeps the hashes of the three files in
 `~/Library/Application Support/ControlTower/bots/<id>.json`. A file changed any other way no longer matches, and the bot

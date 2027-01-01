@@ -38,19 +38,44 @@ struct NewBotSheet: View {
     }
 }
 
+struct RenameBotSheet: View {
+    @State var name: String
+    let rename: (String) throws -> Void
+    @State private var problem: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("이름 바꾸기").scaledFont(.headline, weight: .semibold)
+            TextField("이름", text: $name)
+            if let problem { Text(problem).scaledFont(.callout).foregroundStyle(TaskColor.orange) }
+            HStack {
+                Spacer()
+                Button("취소", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("바꾸기") {
+                    commitComposing()
+                    do {
+                        try rename(name)
+                        dismiss()
+                    } catch { problem = error.localizedDescription }
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 360)
+    }
+}
+
 struct BotScreen: View {
     let bot: BotLine
     let bots: Bots
     let terminals: BotTerminals
     let repick: Int
     let keyboard: Int
+    let act: (BotAction) -> Void
     @State private var reports = BotReports()
-    @State private var page: Page?
-
-    private enum Page: Equatable {
-        case report(BotRun)
-        case trial(BotAttempt)
-    }
+    @State private var page: BotPage?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -67,12 +92,22 @@ struct BotScreen: View {
             if ["http", "https"].contains(url.scheme?.lowercased()) { openInWebBrowser(url) }
             return .handled
         })
+        .onChange(of: bots.asked, initial: true) { _, asked in
+            guard let asked, asked.id == bot.id else { return }
+            page = asked.page
+            bots.asked = nil
+        }
         .task {
+            terminals.enter(bot.id)
+            defer { terminals.leave(bot.id) }
+            bots.sawReports(bot.id)
             bots.look()
             reports.read(bot.id, from: bots.store)
             await terminals.open(bot.id)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
+                // one that comes while the user is in another app is still new
+                if NSApp.isActive { bots.sawReports(bot.id) }
                 bots.look()
                 reports.read(bot.id, from: bots.store)
                 await terminals.check(bot.id)
@@ -91,6 +126,17 @@ struct BotScreen: View {
             Button("지금 실행", systemImage: "play") { bots.runNow(bot.id) }
                 .disabled(card?.approved?.planned == nil || bots.running == bot.id || bots.waiting.contains(bot.id))
                 .help("승인된 계획을 지금 한 번 실행합니다. 알림 간격과 상관없이 보고서를 냅니다")
+            if bot.paused {
+                Button(BotAction.resume.title, systemImage: "playpause") { act(.resume) }.help("지금부터 정한 때마다 다시 실행합니다")
+            } else {
+                Button(BotAction.pause.title, systemImage: "pause") { act(.pause) }.disabled(!bot.hasPlan)
+                    .help("정기 실행을 멈춥니다. 도는 실행은 바로 끝내고 결과를 버립니다")
+            }
+            Menu("더 보기", systemImage: "ellipsis") {
+                Button(BotAction.rename.title) { act(.rename) }
+                Button(BotAction.delete.title, role: .destructive) { act(.delete) }
+            }
+            .labelStyle(.iconOnly).menuIndicator(.hidden).fixedSize()
         }
     }
 
@@ -133,12 +179,21 @@ struct BotScreen: View {
                 HStack(spacing: 8) {
                     Button("목록", systemImage: "chevron.backward") { self.page = nil }
                     switch page {
-                    case .report(let run): Text(botTime(run.at)).foregroundStyle(.secondaryText)
+                    case .report(let name):
+                        if let run = reports.rows.first(where: { $0.run.report == name })?.run { Text(botTime(run.at)).foregroundStyle(.secondaryText) }
+                    case .failure: Text("실행이 실패한 이유").foregroundStyle(.secondaryText)
                     case .trial: Text("시험 실행의 보고서. 저장하지 않습니다").foregroundStyle(.secondaryText)
                     }
                 }
                 .scaledFont(.callout)
-                MarkdownView(blocks: markdownBlocks(body(of: page)))
+                switch page {
+                case .report(let name):
+                    MarkdownView(blocks: markdownBlocks(bots.store.report(name, of: bot.id) ?? "이 보고서는 지워졌습니다. 최근 100개만 남깁니다."))
+                case .trial(let attempt):
+                    if case .report(let text) = attempt.result { MarkdownView(blocks: markdownBlocks(text)) }
+                case .failure(let reason):
+                    Text(reason).scaledFont(.callout, design: .monospaced).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -155,13 +210,6 @@ struct BotScreen: View {
         }
     }
 
-    private func body(of page: Page) -> String {
-        switch page {
-        case .report(let run): run.report.flatMap { bots.store.report($0, of: bot.id) } ?? "이 보고서는 지워졌습니다. 최근 100개만 남깁니다."
-        case .trial(let attempt): if case .report(let text) = attempt.result { text } else { "" }
-        }
-    }
-
     private var reportList: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("보고서").scaledFont(.headline, weight: .semibold)
@@ -169,23 +217,27 @@ struct BotScreen: View {
             LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(Array(reports.rows.enumerated()), id: \.offset) { _, row in
                     if let name = row.run.report {
-                        Button { page = .report(row.run) } label: { line(row, reports.titles[name] ?? "보고서").contentShape(.rect) }
-                            .buttonStyle(.plain)
+                        opens(.report(name)) { line(row, reports.titles[name] ?? "보고서", opens: true) }
+                    } else if row.run.outcome == .failed, let reason = row.run.reason {
+                        opens(.failure(reason)) { line(row, botRunWords(row), opens: true).foregroundStyle(TaskColor.orange) }
                     } else {
-                        line(row, botRunWords(row)).foregroundStyle(row.run.outcome == .failed ? TaskColor.orange : TaskColor.secondaryText)
-                            .textSelection(.enabled)
+                        line(row, botRunWords(row), opens: false).foregroundStyle(.secondaryText).textSelection(.enabled)
                     }
                 }
             }
         }
     }
 
-    private func line(_ row: BotRunRow, _ text: String) -> some View {
+    private func opens(_ page: BotPage, @ViewBuilder label: () -> some View) -> some View {
+        Button { self.page = page } label: { label().contentShape(.rect) }.buttonStyle(.plain)
+    }
+
+    private func line(_ row: BotRunRow, _ text: String, opens: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(botTime(row.run.at)).monospacedDigit().foregroundStyle(.secondaryText)
             Text(text).lineLimit(row.run.report == nil ? 3 : 1)
             Spacer(minLength: 0)
-            if row.run.report != nil { Image(systemName: "chevron.forward").foregroundStyle(.secondaryText).accessibilityHidden(true) }
+            if opens { Image(systemName: "chevron.forward").foregroundStyle(.secondaryText).accessibilityHidden(true) }
         }
         .scaledFont(.callout)
         .padding(.vertical, 3)

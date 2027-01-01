@@ -746,6 +746,7 @@ func historyTooltip(_ h: HistorySession, home: String) -> String {
 /// A row's context menu, top to bottom; what does not apply to the row is left out, not dimmed.
 enum RowMenuItem: Hashable {
     case open, focus, diff, copyPath, copyResume, resume
+    case bot(BotAction)
 
     var title: String {
         switch self {
@@ -755,6 +756,7 @@ enum RowMenuItem: Hashable {
         case .copyPath: "폴더 경로 복사"
         case .copyResume: "resume 명령 복사"
         case .resume: "이어서 실행"
+        case .bot(let action): action.title
         }
     }
 }
@@ -766,7 +768,9 @@ func rowMenuItems(_ id: RowID, in model: SidebarModel) -> [RowMenuItem] {
         guard let row = model.liveRows.first(where: { $0.id == id }) else { return [] }
         // Return and a double click run the first: the session's own screen here when it has one (in tmux)
         return (row.session.hasAppScreen ? [.open] : []) + [.focus, .diff, .copyPath] + (row.matched == nil ? [] : [.copyResume])
-    case .bot: return [.open]
+    case .bot(let id):
+        guard let bot = model.bots.first(where: { $0.id == id }) else { return [] }
+        return [.open] + ((bot.paused ? [.resume] : bot.hasPlan ? [.pause] : []) + [.rename, .delete]).map(RowMenuItem.bot)
     case .history: return [.resume, .copyResume]
     case .dashboard, .team: return []
     }

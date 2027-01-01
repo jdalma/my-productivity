@@ -32,8 +32,8 @@ private let realTmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/b
         try? FileManager.default.removeItem(atPath: dir)
     }
 
-    func terminals() -> BotTerminals {
-        BotTerminals(store: store, claude: dir + "/claude", guardProgram: "/usr/bin/false", projects: dir + "/projects", tmux: tmux, dryRun: nil)
+    func terminals(now: @escaping () -> Date = Date.init) -> BotTerminals {
+        BotTerminals(store: store, claude: dir + "/claude", guardProgram: "/usr/bin/false", projects: dir + "/projects", tmux: tmux, dryRun: nil, now: now)
     }
 
     func fail(_ text: String?) throws {
@@ -42,6 +42,15 @@ private let realTmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/b
 
     func sessions() -> [String] {
         (try? runCommand(tmux + ["-u", "list-sessions", "-F", "#{session_name}"], timeout: 10))?.stdout.split(separator: "\n").map(String.init) ?? []
+    }
+
+    func shownIn(_ id: String) -> String {
+        AttachTarget(session: botSessionName(id), window: "", pane: nil, othersAttached: false).groupName
+    }
+
+    /// As the app's terminal does, but for the client.
+    func show(_ id: String) async throws {
+        try await FocusRunner.run([tmux + ["new-session", "-d", "-t", "=" + botSessionName(id), "-s", shownIn(id)]], dryRun: nil)
     }
 
     func nextArguments() async throws -> [String] {
@@ -124,13 +133,73 @@ func aBotOpensWhateverItsFolderIsNamed(folder: String) async throws {
 }
 
 @MainActor @Test(.enabled(if: realTmux != nil))
+func aBotOpensWhileTheAppShowsTheOneItsNameBeginsWith() async throws {
+    let bench = try Bench()
+    defer { bench.end() }
+    let foo = try bench.store.create(name: "foo", request: "r"), longer = try bench.store.create(name: "foo ct", request: "r")
+    let terminals = bench.terminals()
+    await terminals.open(foo)
+    try await bench.show(foo)
+    await terminals.open(longer)
+    #expect(terminals.runs(foo) && terminals.runs(longer))
+    #expect(Set(bench.sessions()) == [botSessionName(foo), bench.shownIn(foo), botSessionName(longer)])
+}
+
+@MainActor @Test(.enabled(if: realTmux != nil))
+func endingATerminalEndsItsClaudeWhileTheAppShowsIt() async throws {
+    let bench = try Bench()
+    defer { bench.end() }
+    let id = try bench.store.create(name: "x", request: "r"), other = try bench.store.create(name: "y", request: "r"), terminals = bench.terminals()
+    await terminals.open(id)
+    await terminals.open(other)
+    try await bench.show(id)
+    try await terminals.end(id)
+    #expect(bench.sessions() == [botSessionName(other)] && terminals.states[id] == nil)
+    try await terminals.end(id)
+}
+
+@MainActor @Test(.enabled(if: realTmux != nil))
+func aTerminalLeftAloneEndsAndOneOnTheScreenDoesNot() async throws {
+    let bench = try Bench()
+    defer { bench.end() }
+    let id = try bench.store.create(name: "x", request: "r"), start = Date()
+    var now = start
+    let terminals = bench.terminals { now }
+    await terminals.open(id)
+    let pane = TmuxRef(session: botSessionName(id), window: "@0", pane: "%0")
+    func session(tmux: TmuxRef? = nil) -> Session {
+        Session(handle: "", agent: .claude, pid: 1, cwd: bench.store.folder(id), startedAt: nil, status: .wait, myTurn: true,
+                since: start.formatted(.iso8601), permissionPrompt: false, title: "", tmux: tmux ?? pane, transcript: nil,
+                lastUser: "", lastAssistant: "", termProgram: nil)
+    }
+    terminals.note([session()])
+    #expect(terminals.asking == [id])
+
+    terminals.enter(id)
+    now = start + 3600
+    await terminals.endIdle([session()])
+    #expect(bench.sessions() == [botSessionName(id)], "its screen is shown")
+    terminals.leave(id)
+    now += 29 * 60
+    await terminals.endIdle([session()])
+    #expect(bench.sessions() == [botSessionName(id)])
+    now += 60
+    await terminals.endIdle([session(tmux: TmuxRef(session: "user", window: "@1", pane: "%1"))])
+    #expect(bench.sessions() == [botSessionName(id)], "a session the user started in the bot's folder")
+    await terminals.endIdle([session()])
+    #expect(bench.sessions().isEmpty && terminals.states[id] == nil)
+    terminals.note([])
+    #expect(terminals.asking.isEmpty)
+}
+
+@MainActor @Test(.enabled(if: realTmux != nil))
 func theEndOfWhatAFailedBotShowedIsInSight() async throws {
     let bench = try Bench()
     defer { bench.end() }
     let id = try bench.store.create(name: "x", request: "r"), terminals = bench.terminals()
     try bench.fail((1...120).map { "conversation line \($0)" }.joined(separator: "\n") + "\nFINAL ERROR: why it ended\n")
     let screen = BotScreen(bot: BotLine(id: id, name: "x", paused: false), bots: Bots(store: bench.store, run: { _ in nil }), terminals: terminals,
-                           repick: 0, keyboard: 0)
+                           repick: 0, keyboard: 0, act: { _ in })
     let window = OffscreenWindow(screen, height: 560)
     defer { window.close() }
     #expect(try await window.until { window.shows("FINAL ERROR") })

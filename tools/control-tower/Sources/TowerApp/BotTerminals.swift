@@ -19,15 +19,28 @@ final class BotTerminals {
     private let projects: String?
     private let tmux: [String]
     private let dryRun: String?
+    private let now: () -> Date
+    private let idleLimit: TimeInterval
+    /// The bots whose terminal waits for the user.
+    private(set) var asking: Set<String> = []
+    /// How many screens show each bot: going from one to itself opens the next before the last is closed.
+    @ObservationIgnored private var screens: [String: Int] = [:]
+    /// When each bot's screen was left. A terminal an earlier app left counts from this one's start.
+    @ObservationIgnored private var left: [String: Date] = [:]
+    @ObservationIgnored private let started: Date
 
     init(store: BotStore, claude: String = resumeBins[.claude] ?? "claude", guardProgram: String = Bundle.main.executablePath ?? CommandLine.arguments[0],
-         projects: String? = nil, tmux: [String] = towerTmux, dryRun: String? = attachDryRun()) {
+         projects: String? = nil, tmux: [String] = towerTmux, dryRun: String? = attachDryRun(),
+         now: @escaping () -> Date = Date.init, idleLimit: TimeInterval = 30 * 60) {
         self.store = store
         self.claude = claude
         self.guardProgram = guardProgram
         self.projects = projects
         self.tmux = tmux
         self.dryRun = dryRun
+        self.now = now
+        self.idleLimit = idleLimit
+        started = now()
     }
 
     func open(_ id: String, fresh: Bool = false) async {
@@ -67,6 +80,35 @@ final class BotTerminals {
 
     func note(_ sessions: [Session]) {
         for session in sessions { try? store.noteConversation(of: session) }
+        let waiting = Set(sessions.filter(\.myTurn).compactMap(store.bot(of:)))
+        if waiting != asking { asking = waiting }
+    }
+
+    // MARK: ending it
+
+    func enter(_ id: String) { screens[id, default: 0] += 1 }
+
+    func leave(_ id: String) {
+        screens[id, default: 0] -= 1
+        left[id] = now()
+    }
+
+    func endIdle(_ sessions: [Session]) async {
+        for session in sessions {
+            guard let id = store.bot(of: session), screens[id, default: 0] == 0,
+                  botTerminalIsIdle(session, leftAt: left[id] ?? started, now: now(), after: idleLimit) else { continue }
+            // one that stays is found again with the next board
+            try? await end(id)
+        }
+    }
+
+    func end(_ id: String) async throws {
+        while starting.contains(id) { try await Task.sleep(for: .milliseconds(100)) }
+        let name = botSessionName(id)
+        // the window too: the session the app shows it in holds the same one, and would keep `claude`
+        try? await FocusRunner.run([tmux + ["kill-window", "-t", "=\(name):", ";", "kill-session", "-t", "=" + name]], dryRun: dryRun)
+        guard case .ended = await read(name) else { throw BotProblem("터미널의 claude를 끝내지 못했습니다.") }
+        states[id] = nil
     }
 
     private func read(_ name: String) async -> ResumeState? {

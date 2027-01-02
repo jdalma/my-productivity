@@ -14,15 +14,16 @@ struct CommandError: LocalizedError {
 enum FocusRunner {
     /// Under `TOWER_DRY_RUN` each command is written to that file instead of run, and counts as done (T96).
     /// `env` replaces the app's environment for the commands (my-team's, `myTeamEnvironment`); nil keeps it.
-    /// A command still running after `timeout` seconds is sent SIGTERM and counts as failed.
+    /// A command still running after `timeout` seconds is sent SIGTERM, then SIGKILL if it still runs `grace` seconds
+    /// later, and counts as failed.
     static func run(_ commands: [[String]], env: [String: String]? = nil, cwd: String? = nil, timeout: TimeInterval? = nil,
-                    dryRun: String? = towerDryRun) async throws {
+                    grace: TimeInterval = killGrace, dryRun: String? = towerDryRun) async throws {
         for argv in commands {
             let argv = resolved(argv)
             if let dryRun {
                 recordDryRun((cwd.map { "cd \(shellCommandLine([$0])) && " } ?? "") + shellCommandLine(argv), to: dryRun)
             } else {
-                try await exec(argv, env: env, cwd: cwd, timeout: timeout)
+                try await exec(argv, env: env, cwd: cwd, timeout: timeout, grace: grace)
             }
         }
     }
@@ -34,7 +35,8 @@ enum FocusRunner {
         return argv[0] == "tmux" ? tmux + argv.dropFirst() : ["/usr/bin/\(argv[0])"] + argv.dropFirst()
     }
 
-    private static func exec(_ argv: [String], env: [String: String]?, cwd: String?, timeout: TimeInterval?) async throws {
+    private static func exec(_ argv: [String], env: [String: String]?, cwd: String?, timeout: TimeInterval?,
+                             grace: TimeInterval) async throws {
         let err = childPipe()
         // Drain stderr while the child runs: a full pipe (64 KB) would block it from exiting.
         let drained = Task.detached { await onOwnThread { err.fileHandleForReading.readDataToEndOfFile() } }
@@ -61,22 +63,28 @@ enum FocusRunner {
                 // worker came back, so with all of them blocked a 1 s timeout took 27 s (T223).
                 let deadline = DispatchTime.now() + timeout
                 Thread {
-                    guard exited.wait(timeout: deadline) == .timedOut else { return }
-                    state.withLock { s in
-                        guard !s.ended else { return }
-                        s.timedOut = true
-                        kill(pid, SIGTERM)
+                    func end(_ signal: Int32) {
+                        state.withLock { s in
+                            guard !s.ended else { return }
+                            s.timedOut = true
+                            kill(pid, signal)
+                        }
                     }
+                    guard exited.wait(timeout: deadline) == .timedOut else { return }
+                    end(SIGTERM)
+                    // a tmux client does not get to its SIGTERM while it has more to send than a stopped server takes in
+                    if exited.wait(timeout: .now() + grace) == .timedOut { end(SIGKILL) }
                 }.start()
             }
         } catch {
             try? err.fileHandleForWriting.close()  // never launched: end the drain
             throw error
         }
-        let text = String(decoding: await drained.value, as: UTF8.self)
+        // before the drain: a child the command leaves running keeps its stderr open
         if let timeout, state.withLock({ $0.timedOut }) {
             throw CommandError(argv: argv, output: "\(Int(timeout))초 안에 끝나지 않아 멈췄습니다.", status: status)
         }
+        let text = String(decoding: await drained.value, as: UTF8.self)
         guard status == 0 else {
             throw CommandError(argv: argv, output: text.trimmingCharacters(in: .whitespacesAndNewlines), status: status)
         }

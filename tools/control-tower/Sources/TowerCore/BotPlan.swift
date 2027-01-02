@@ -22,7 +22,13 @@ public enum BotDay: String, CaseIterable, Sendable {
 public enum BotTrigger: Equatable, Sendable {
     case at(days: Set<BotDay>, hour: Int, minute: Int)
     case every(minutes: Int)
+
+    public static func every(typed text: String) throws(BotProblem) -> BotTrigger {
+        .every(minutes: try whole(Int(text.trimmed) ?? text, "실행 간격", botMinutes, "분"))
+    }
 }
+
+private let botMinutes = 1...1440
 
 public struct BotPlan: Equatable, Sendable {
     public var when: [BotTrigger]
@@ -83,7 +89,7 @@ private func whole(_ value: Any, _ name: String, _ range: ClosedRange<Int>, _ un
 private func trigger(_ condition: [String: Any]) throws(BotProblem) -> BotTrigger {
     if let minutes = condition["everyMinutes"] {
         try onlyKeys(["everyMinutes"], in: condition, of: "몇 분마다 도는 when 조건")
-        return .every(minutes: try whole(minutes, "everyMinutes", 1...1440, "분"))
+        return .every(minutes: try whole(minutes, "everyMinutes", botMinutes, "분"))
     }
     try onlyKeys(["days", "time"], in: condition, of: "요일과 시각으로 정하는 when 조건")
     guard let names = condition["days"] as? [String], !names.isEmpty, case let days = names.compactMap(BotDay.init), days.count == names.count else {
@@ -126,7 +132,7 @@ private func folders(_ name: String, in object: [String: Any]) throws(BotProblem
 
 /// The folders in the disk's spelling: two spellings of a Hangul name are equal here. A link is refused: what it leads to
 /// can change after the approval. So is one that holds a folder of `closed`: a script that may write above a folder can put
-/// another in its place.
+/// another in its place. So is one inside: the sandbox keeps it closed, and the approved plan could not write there.
 func botFolders(_ paths: [String], closed: [String] = []) throws(BotProblem) -> [String] {
     let closed = closed.map { realPath($0) ?? $0 }
     var out: [String] = []
@@ -135,8 +141,8 @@ func botFolders(_ paths: [String], closed: [String] = []) throws(BotProblem) -> 
               (try? URL(fileURLWithPath: real).resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         else { throw BotProblem("폴더가 없습니다: \(path)") }
         guard real == path else { throw BotProblem("\(path)는 다른 폴더를 가리킵니다. 실제 경로를 적어야 합니다: \(real)") }
-        guard !closed.contains(where: { isInside($0, real) }) else {
-            throw BotProblem("\(path)에는 앱의 승인 기록이 들어 있어 쓰기를 열 수 없습니다. 더 좁은 폴더를 적어야 합니다.")
+        guard !closed.contains(where: { isInside($0, real) || isInside(real, $0) }) else {
+            throw BotProblem("\(path)는 앱의 승인 기록이나 bot의 폴더와 겹쳐 쓰기를 열 수 없습니다. 다른 폴더를 적어야 합니다.")
         }
         out.append(real)
     }

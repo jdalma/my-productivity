@@ -5,7 +5,7 @@ import Foundation
 // hashes of what was approved where the bot has no business, so a file changed any other way is never run.
 
 public struct BotContent: Equatable, Sendable {
-    public struct Planned: Equatable, Sendable {
+    public struct Planned: Sendable {
         /// `plan.json` as written, and as read.
         public internal(set) var text: String
         public internal(set) var plan: BotPlan
@@ -16,6 +16,10 @@ public struct BotContent: Equatable, Sendable {
     public internal(set) var instructions: String
     /// nil for a bot that only talks.
     public internal(set) var planned: Planned?
+
+    /// By the files' bytes, as they are hashed and run: `String` takes `;` and U+037E for the same text, and bash does not.
+    public static func == (a: BotContent, b: BotContent) -> Bool { a.files == b.files }
+    private var files: [Data?] { [instructions, planned?.text, planned?.script].map { $0.map { Data($0.utf8) } } }
 }
 
 public struct BotState: Codable, Equatable, Sendable {
@@ -121,14 +125,18 @@ public struct BotStore: Sendable {
 
     public func folder(_ id: String) -> String { "\(root)/\(id)" }
 
+    /// What no script may write in: it could approve itself, or lead what the app writes in a bot's folder elsewhere by a link.
+    public var closed: [String] { [approvals, root] }
+
     public func ids() -> [String] {
         let urls = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: root), includingPropertiesForKeys: [.isDirectoryKey],
                                                                  options: .skipsHiddenFiles)) ?? []
         return urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }.map(\.lastPathComponent).sorted()
     }
 
-    /// `request`, as it was typed, becomes the instructions and needs no approval: they are the user's own words.
-    public func create(name: String, request: String, at now: Date = Date()) throws -> String {
+    /// The instructions need no approval: `request` and `when` are the user's own. `when` starts no run: the bot drafts its
+    /// plan by it.
+    public func create(name: String, request: String, when: BotTrigger? = nil, at now: Date = Date()) throws -> String {
         let name = try botName(name)
         guard !request.trimmed.isEmpty else { throw BotProblem("무엇을 할지 적어야 합니다.") }
         try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
@@ -145,7 +153,8 @@ public struct BotStore: Sendable {
         }
         try FileManager.default.createDirectory(atPath: "\(folder(id))/draft", withIntermediateDirectories: true)
         try save(BotState(name: name, handledUntil: now), for: id)
-        try install(BotContent(instructions: request), for: id, at: now)
+        let chosen = when.map { "\n\n\(botWhenLabel) \($0.words)\n" } ?? ""
+        try install(BotContent(instructions: request + chosen), for: id, at: now)
         return id
     }
 
@@ -209,7 +218,7 @@ public struct BotStore: Sendable {
         let proposed = try content(instructions, plan, draft ?? (plansScript ? read("\(dir)/scripts/collect.sh") : nil))
         if let plan = proposed.planned?.plan {
             _ = try botFolders(plan.readFolders)
-            _ = try botFolders(plan.writeFolders, closed: [approvals])
+            _ = try botFolders(plan.writeFolders, closed: closed)
         }
         return proposed
     }

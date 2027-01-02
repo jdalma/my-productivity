@@ -27,6 +27,9 @@ private let realTmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/b
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/claude")
     }
 
+    /// A tmux client sends its whole environment, here more than a stopped server takes in. It skips a variable over 16 KB.
+    var crowdedTmux: [String] { ["/usr/bin/env"] + (0..<40).map { "BIG\($0)=" + String(repeating: "0", count: 490) } + tmux }
+
     func end() {
         _ = try? runCommand(tmux + ["kill-server"], timeout: 10)
         try? FileManager.default.removeItem(atPath: dir)
@@ -35,6 +38,20 @@ private let realTmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/b
     func terminals(tmux other: [String]? = nil, now: @escaping () -> Date = Date.init) -> BotTerminals {
         BotTerminals(store: store, claude: dir + "/claude", guardProgram: "/usr/bin/false", projects: dir + "/projects", tmux: other ?? tmux, dryRun: nil,
                      now: now)
+    }
+
+    var first: String { dir + "/first" }
+
+    func tmuxThatFirst(_ script: String, at command: String) throws -> String {
+        let program = dir + "/tmux"
+        try "".write(toFile: first, atomically: true, encoding: .utf8)
+        try """
+        #!/bin/sh
+        case "$*" in *\(command)*) if [ -e '\(first)' ]; then rm '\(first)'; \(script); fi ;; esac
+        exec \(shellCommandLine(crowdedTmux)) "$@"
+        """.write(toFile: program, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: program)
+        return program
     }
 
     func fail(_ text: String?) throws {
@@ -51,6 +68,11 @@ private let realTmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/b
 
     func makeGroupedSession(_ id: String) async throws {
         try await FocusRunner.run([tmux + ["new-session", "-d", "-t", "=" + botSessionName(id), "-s", shownIn(id)]], dryRun: nil)
+    }
+
+    /// A tmux busy with the other tests may not answer the read an opening begins with.
+    func open(_ id: String, in terminals: BotTerminals) async throws {
+        try await until { await terminals.open(id); return terminals.runs(id) }
     }
 
     func nextArguments() async throws -> [String] {
@@ -180,7 +202,7 @@ func aTmuxThatDoesNotAnswerOnceSaysNothingOfTheEnd() async throws {
 func aTmuxThatStopsDoesNotHoldTheEndOfATerminal() async throws {
     let bench = try Bench()
     defer { bench.end() }
-    let id = try bench.store.create(name: "x", request: "r"), terminals = bench.terminals()
+    let id = try bench.store.create(name: "x", request: "r"), terminals = bench.terminals(tmux: bench.crowdedTmux)
     await terminals.open(id)
     let asked = try runCommand(bench.tmux + ["display-message", "-p", "#{pid}"], timeout: 10).stdout
     let server = try #require(pid_t(asked.trimmingCharacters(in: .whitespacesAndNewlines)))
@@ -195,7 +217,68 @@ func aTmuxThatStopsDoesNotHoldTheEndOfATerminal() async throws {
     #expect(failure is BotProblem, "its claude still runs")
 }
 
-@MainActor @Test func aBotStillAsksWhenTmuxDoesNotAnswerOnce() async throws {
+@MainActor @Test(.enabled(if: realTmux != nil), .timeLimit(.minutes(testPatienceMinutes)), arguments: ["new-session", "kill-session"])
+func aTmuxThatStopsDoesNotHoldTheOpeningOfATerminal(at command: String) async throws {
+    let bench = try Bench()
+    defer { bench.end() }
+    let other = try bench.store.create(name: "y", request: "r"), id = try bench.store.create(name: "x", request: "r")
+    try await bench.open(other, in: bench.terminals())
+    let asked = try runCommand(bench.tmux + ["display-message", "-p", "#{pid}"], timeout: 10).stdout
+    let server = try #require(pid_t(asked.trimmingCharacters(in: .whitespacesAndNewlines)))
+    defer { kill(server, SIGCONT) }
+    let program = try bench.tmuxThatFirst("kill -STOP \(server)", at: command)
+    let terminals = bench.terminals(tmux: [program])
+    if command == "kill-session" {
+        try bench.fail("example: cannot start")
+        let failing = bench.terminals()
+        try await bench.until {
+            await failing.open(id)
+            return if case .failed = readResume(botSessionName(id), tmux: bench.tmux) { true } else { false }
+        }
+        try bench.fail(nil)
+    }
+
+    var returned = false
+    Task {
+        repeat { await terminals.open(id) } while FileManager.default.fileExists(atPath: bench.first)
+        returned = true
+    }
+    try await bench.until { returned }
+    #expect(terminals.hasFailed(id), "\(String(describing: terminals.states[id]))")
+
+    kill(server, SIGCONT)
+    try await bench.open(id, in: terminals)
+    #expect(bench.sessions().sorted() == [botSessionName(id), botSessionName(other)].sorted())
+}
+
+@MainActor @Test(.enabled(if: realTmux != nil))
+func aBotOpenedWhileTheAppEndsItsIdleTerminalIsNotLeftOpening() async throws {
+    let bench = try Bench()
+    defer { bench.end() }
+    let id = try bench.store.create(name: "x", request: "r"), start = Date()
+    var now = start
+    let ending = bench.dir + "/ending", shown = bench.dir + "/shown"
+    let program = try bench.tmuxThatFirst("touch '\(ending)'; while [ ! -e '\(shown)' ]; do sleep 0.02; done", at: "kill-window")
+    let terminals = bench.terminals(tmux: [program]) { now }
+    try await bench.open(id, in: terminals)
+    now += 3600
+    let idle = Session(handle: "", agent: .claude, pid: 1, cwd: bench.store.folder(id), startedAt: nil, status: .wait, myTurn: true,
+                       since: start.formatted(.iso8601), permissionPrompt: false, title: "",
+                       tmux: TmuxRef(session: botSessionName(id), window: "@0", pane: "%0"), transcript: nil, lastUser: "", lastAssistant: "", termProgram: nil)
+    let end = Task { await terminals.endIdle([idle]) }
+    try await bench.until { FileManager.default.fileExists(atPath: ending) }
+    terminals.enter(id)
+    await terminals.open(id)
+    try "".write(toFile: shown, atomically: true, encoding: .utf8)
+    await end.value
+    await terminals.check(id)
+    #expect(terminals.states[id] != nil)
+    try await bench.open(id, in: terminals)
+    #expect(bench.sessions() == [botSessionName(id)])
+}
+
+@MainActor @Test(.enabled(if: realTmux != nil))
+func aBotStillAsksWhenTmuxDoesNotAnswerOnce() async throws {
     let bench = try Bench()
     defer { bench.end() }
     let id = try bench.store.create(name: "x", request: "r"), terminals = bench.terminals()
@@ -246,6 +329,16 @@ func aTerminalLeftAloneEndsAndOneOnTheScreenDoesNot() async throws {
     #expect(bench.sessions().isEmpty && terminals.states[id] == nil)
     terminals.note([])
     #expect(terminals.asking.isEmpty)
+}
+
+@MainActor @Test func theCardOpensInstructionsOfOtherBytes() async throws {
+    let approved = BotContent(instructions: "echo a\u{37E} ps"), draft = BotContent(instructions: "echo a; ps")
+    let card = BotPlanCard(card: BotCard(approved: approved, offer: .success(draft)), trial: nil, isTrialWaiting: false,
+                           tryOut: { _ in true }, approve: { _ in true }, open: { _ in })
+    let window = OffscreenWindow(card, height: 560)
+    defer { window.close() }
+    #expect(try await window.until { window.shows("더한 줄, echo a; ps") })
+    #expect(window.shows("뺀 줄, echo a\u{37E} ps"))
 }
 
 @MainActor @Test(.enabled(if: realTmux != nil))

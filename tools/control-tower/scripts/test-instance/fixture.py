@@ -143,17 +143,18 @@ transcript("00000000-0000-4000-8000-0000000000e1", f"{T}/work/solo", "Example re
 old_root = f"{T}/my-team/sessions/old-example-team"
 transcript("00000000-0000-4000-8000-0000000000e2", f"{T}/work/alpha",
            f"Team is live. Follow {old_root}/workers/zeta/AGENTS.md for the peer protocol.", "Example team work done.", 30 * 60)
-transcript("00000000-0000-4000-8000-0000000000e3", f"{T}/work/solo", "Example request whose resume fails.",
+FAILS = "00000000-0000-4000-8000-0000000000e3"
+transcript(FAILS, f"{T}/work/solo", "Example request whose resume fails.",
            "Example answer, session ended.", 28 * 60, title="example: resume fails")
 os.makedirs(f"{HOME}/.codex", exist_ok=True)
-# what a resume, or a bot's terminal, runs in place of claude: a live session after 4 s, or for e3 claude's error
+# what a resume, or a bot's terminal, runs in place of claude: a live session after 4 s, or for FAILS claude's error
 write(f"{T}/bin/claude", f"""#!/bin/sh
 id="" last=""
 for arg in "$@"; do
     case "$last" in --resume|--session-id) id="$arg" ;; esac
     last="$arg"
 done
-case "$id" in *e3) echo "No conversation found with session ID: $id" >&2; exit 1 ;; esac
+case "$id" in {FAILS}) echo "No conversation found with session ID: $id" >&2; exit 1 ;; esac
 echo "example: conversation $id in $PWD"
 printf 'argument: %s\n' "$@"
 sleep 4

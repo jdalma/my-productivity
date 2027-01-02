@@ -2,7 +2,7 @@
 
 One view of every my-team worker and every Claude Code / Codex session on this Mac: who is waiting for you, for how long, and a click to jump to that tmux pane.
 
-Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a tmux session of its own runs `claude --resume <id>` or `codex resume <id>` in that session's directory, and the app's terminal shows it); starting a session or a team in the background (실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); writing the `아주 자세히` version of a report, ticket or decision when they press that button; starting a bot's `claude` in a tmux session of its own when they open the bot's screen; and running a bot the user approved, or trying out its draft when they press 시험 실행 (Bots, below): its script in a sandbox, then `claude` for a report, both kept in the bot's own folder. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session (only the tmux session of a resume, or of a bot, that failed), and never reads a my-team mailbox in a way that consumes it.
+Read-only except for what the user asks for: moving focus; resuming an ended session they double-click (a tmux session of its own runs `claude --resume <id>` or `codex resume <id>` in that session's directory, and the app's terminal shows it); starting a session or a team in the background (실행) or in a new Ghostty window (새 팀 만들기…); shutting down a running my-team team (팀 종료…), only after the user confirms the dialog; saving a worktree file in the board's editor, only a file the user unlocked there (잠금 해제) and only when they save it; answering an open decision on a task board, which runs `my-team api board-answer` as `user` (my-team then tells the workers the decision concerns); writing the `아주 자세히` version of a report, ticket or decision when they press that button; starting a bot's `claude` in a tmux session of its own when they open the bot's screen; running a bot the user approved, or trying out its draft when they press 시험 실행 (Bots, below): its script in a sandbox, then `claude` for a report, both kept in the bot's own folder; and deleting a bot (bot 지우기…), only after the user confirms the dialog, which ends its run and its terminal and moves its folder to the trash. A screen's terminal is a tmux client of the app's own, in a session grouped with the one it shows: what the user types there while it has the keyboard goes to that pane, and the app types nothing into a pane by itself. It never closes a single session (only the tmux session of a resume, or of a bot, that failed, and a bot's terminal when it was left idle for 30 minutes or the bot is deleted), and never reads a my-team mailbox in a way that consumes it.
 
 A Swift package for macOS 14+. `TowerCore` collects and judges, `TowerApp` is the menu bar app, and `tower-cli` prints the same data for scripts.
 
@@ -315,7 +315,11 @@ A bot is one goal and one folder, `~/.control-tower/bots/<id>`. Its plan says wh
 of them. The code is `BotPlan`, `BotStore`, `BotRun`, `BotTerminal` and `BotCard` in TowerCore, and `Bots`,
 `BotTerminals` and `BotScreen` in TowerApp.
 
-`+` beside "bot" in the sidebar makes one from a name and a request, and opens its screen:
+`+` beside "bot" in the sidebar makes one from a name and a request, and opens its screen. 실행 in that window says when it
+runs: `bot과 정하기` (as it opens) leaves that to the talk with the bot, `몇 분마다` takes 1 to 1440 minutes (60 as it opens)
+and `매일` a time (09:00 as it opens). What is chosen becomes a line of `bot.md`, `실행할 때: 30분마다`: the bot does not ask
+again and drafts the plan's `when` by it, until the user tells it another. Nothing runs before the plan is approved. Days of
+the week and several times are for the talk. The screen has:
 
 - **Terminal** (left): the bot, a `claude` in a tmux session of its own (`tower-<id>-bot`) in the bot's folder. It starts on the request, asks what is not clear and writes a draft. The session goes on while another screen is shown and after the app quits. It ends after 30 minutes with the bot's screen closed and nothing typed or answered, but not while `claude` works, a background command runs or a dialog is open. Opened again, it goes on with the last conversation, or starts a new one when Claude Code has deleted that. When `bot.md` changed since, its first message says to read it again.
 - **Plan** (right): what the draft would run, every field in words and the whole script, with the changed lines marked when a plan is approved already. 시험 실행 runs the draft once and shows the report without keeping it; 승인 puts it in place. Both take exactly the text shown: when the draft is another by the press, the card shows the new one and nothing else happens. `writeFolders` and `docker` have a warning. A draft the app cannot take shows why, and the bot finds the same words in `draft/error.txt`.
@@ -352,7 +356,7 @@ What the bot in the terminal may do:
 
 | File in the bot's folder | What it holds |
 |---|---|
-| `bot.md` | goal and instructions; the user's first request as typed, until a draft replaces it |
+| `bot.md` | goal and instructions; the user's first request as typed and a line for the 실행 chosen with it, until a draft replaces it |
 | `plan.json`, `scripts/collect.sh` | the approved plan and script |
 | `CLAUDE.md` | the rules every bot has, and the format of a draft. The app writes it anew each time the terminal opens |
 | `draft/bot.md`, `draft/plan.json`, `draft/collect.sh` | what waits for approval: the only files the bot writes. A file with no draft keeps the approved one |
@@ -395,7 +399,7 @@ A run:
 What the sandbox lets a script do, and what not:
 
 - It reads what the user can read, and uses the network. `gh`, `git log`, `ps` and `top` work, and `docker ps` with `docker`.
-- It writes only in the run's folder, in `writeFolders` and to `/dev/null`. A plan whose `writeFolders` hold the app's own approvals (the home folder, `~/Library`) is refused.
+- It writes only in the run's folder, in `writeFolders` and to `/dev/null`. A plan whose `writeFolders` hold the app's own approvals or the bots' folders, or are in them (the home folder, `~/Library`, `~/.control-tower/bots/<id>`), is refused: a script that put a link in place of `reports/` would have the app write and delete where it leads.
 - `mktemp` needs a path, as in `mktemp ./x.XXXXXX`: without one it takes the user's temporary folder, not `TMPDIR`, and fails.
 - It ends no process but its own children.
 - It cannot have another program do these for it: no socket on this Mac is open but the one for looking up names, and Docker's with `docker` (so no tmux server, and no ssh agent), and it opens no app, sends no Apple event and changes no `defaults`.

@@ -304,7 +304,7 @@ final class Bots {
         content.planned.map {
             BotRequest(id: job.id, planned: $0, instructions: content.instructions, draft: store.folder(job.id) + "/draft",
                        previousReport: store.reports(job.id).first.flatMap { store.report($0, of: job.id) }, quiet: quiet,
-                       protected: [store.approvals], stop: job.stop)
+                       protected: store.closed, stop: job.stop)
         }
     }
 

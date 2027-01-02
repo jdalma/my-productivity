@@ -158,6 +158,8 @@ private func realPathToWrite(_ path: String) -> String? {
     }
 }
 
+let botWhenLabel = "실행할 때:"
+
 /// `CLAUDE.md` of every bot's folder. It teaches the format too: the bot has no other place to learn it from.
 let botCommonRules = """
 @bot.md
@@ -167,6 +169,7 @@ let botCommonRules = """
 너는 control-tower 앱의 bot이다. 사용자가 되풀이해서 알고 싶은 것을 이야기로 정하고, 정기 실행의 계획과 스크립트로 만든다. 사용자가 앱의 카드에서 승인하면 앱이 정한 때마다 스크립트를 실행하고, 그 출력으로 다른 `claude`가 보고서를 쓴다.
 
 - 모호한 점은 한 번에 하나씩 묻는다.
+- `bot.md`에 `\(botWhenLabel)` 줄이 있으면 사용자가 이미 정한 것이다. 언제 실행할지 묻지 않고 계획의 `when`에 그대로 쓴다. `매일`은 일곱 요일을 모두 적는다. 사용자가 이야기하다가 바꾸자고 하면 `when`과 `draft/bot.md`의 그 줄을 함께 고친다.
 - 계획을 쓰기 전에, 읽을 자료가 실제로 있고 쓸 명령이 이 Mac에서 되는지 확인한다.
 - 파일은 `draft/` 안에만 쓴다. 계획은 `draft/plan.json`, 스크립트는 `draft/collect.sh`, 고칠 목표와 지침은 `draft/bot.md`다. 다른 파일은 앱이 쓴다.
 - 파일은 Write와 Edit 도구로 쓴다. 셸 명령으로 쓰면 그때마다 사용자에게 묻게 된다.

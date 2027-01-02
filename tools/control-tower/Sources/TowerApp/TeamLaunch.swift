@@ -334,6 +334,8 @@ func teamStartArgv(config: String, myTeam: String) -> [String] {
 
 /// my-team waits up to 30 s for a team's panes; a start still running after this is stopped and reported.
 let teamStartTimeout: TimeInterval = 120
+/// my-team, stopped while it makes the panes, closes them before it ends.
+let teamStartGrace: TimeInterval = 30
 
 /// A resumed run's config, written where `teamStartArgv` starts it from, its folder made if it is not there yet.
 func writeTeamConfig(_ data: Data, to path: String) throws {

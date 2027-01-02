@@ -62,6 +62,33 @@ func theTimeoutFiresWhileEveryGCDWorkerIsBlocked() async throws {
     #expect(took < 10, "the child died after \(took) s")
 }
 
+@Test(.timeLimit(.minutes(testPatienceMinutes)))
+func aCommandThatIgnoresSIGTERMIsKilledAndNotWaitedForThroughItsChild() async throws {
+    let pidFile = FileManager.default.temporaryDirectory.appending(path: "tower-focus-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: pidFile) }
+    let script = "trap '' TERM; echo $$ > '\(pidFile)'; /bin/sleep 60; exit 0"
+    var error: CommandError?
+    // a SIGTERM that comes before the trap is set ends the script: start it again
+    repeat {
+        error = await #expect(throws: CommandError.self) { try await FocusRunner.run([["/bin/sh", "-c", script]], timeout: 2, dryRun: nil) }
+    } while !FileManager.default.fileExists(atPath: pidFile)
+    #expect(error?.status == SIGKILL)
+    let group = try #require(pid_t(try String(contentsOfFile: pidFile, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)))
+    #expect(kill(-group, SIGKILL) == 0, "its child still runs, and holds its stderr")
+}
+
+@Test(.timeLimit(.minutes(testPatienceMinutes)))
+func aCommandGivenLongerToEndCleansUp() async throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "tower-focus-\(UUID().uuidString)").path
+    defer { try? FileManager.default.removeItem(atPath: file) }
+    let script = "trap '/bin/sleep 3; echo cleaned > \(file); exit 0' TERM; echo ready > \(file); while :; do /bin/sleep 0.1; done"
+    // a SIGTERM that comes before the trap is set ends the script: start it again
+    repeat {
+        await #expect(throws: CommandError.self) { try await FocusRunner.run([["/bin/sh", "-c", script]], timeout: 2, grace: 60, dryRun: nil) }
+    } while !FileManager.default.fileExists(atPath: file)
+    #expect(try String(contentsOfFile: file, encoding: .utf8) == "cleaned\n")
+}
+
 /// A focus plan's command gets a Hangul name letter for letter (a tmux session's, a team's).
 @Test(.timeLimit(.minutes(1))) func aFocusCommandGetsItsArgumentsLetterForLetter() async throws {
     let file = FileManager.default.temporaryDirectory.appending(path: "tower-focus-\(UUID().uuidString)").path

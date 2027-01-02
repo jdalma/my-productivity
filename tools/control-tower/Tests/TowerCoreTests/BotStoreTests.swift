@@ -50,6 +50,15 @@ private func approvedBot(_ home: Home) throws -> String {
     #expect(home.store.approved(id) == BotContent(instructions: "매일 아침\n PR 정리해 줘 "), "the user's own words need no approval")
 }
 
+@Test(arguments: [(BotTrigger.every(minutes: 30), "30분마다"), (.at(days: Set(BotDay.allCases), hour: 9, minute: 5), "매일 09:05")])
+func aNewBotIsToldWhenToRun(when: BotTrigger, words: String) throws {
+    let home = try Home()
+    let id = try home.store.create(name: "x", request: "PR 정리해 줘 ", when: when, at: now)
+    #expect(home.read(id, "bot.md") == "PR 정리해 줘 \n\n실행할 때: \(words)\n")
+    #expect(home.store.approved(id)?.instructions == home.read(id, "bot.md"), "the user's own choice needs no approval")
+    #expect(home.store.approved(id)?.planned == nil, "nothing runs before a plan is approved")
+}
+
 @Test func anIdIsAPlainFolderNameOfItsOwn() throws {
     let home = try Home()
     #expect(try home.store.create(name: "../../x", request: "r", at: now) == "x")
@@ -157,9 +166,10 @@ func aFileChangedAfterItsApprovalNeedsANewOne(name: String) throws {
     try FileManager.default.createSymbolicLink(atPath: "\(home.path)/link", withDestinationPath: "\(home.path)/.control-tower")
     try home.write(id, "draft/plan.json", #"{"when": [{"everyMinutes": 5}], "script": 60, "report": "x", "writeFolders": ["\#(home.path)/link"]}"#)
     #expect(refusal()?.contains("\(home.path)/.control-tower") == true, "a link is refused with the folder it leads to")
-    for folder in [home.path, home.store.approvals] {
+    try FileManager.default.createDirectory(atPath: "\(home.store.folder(id))/reports", withIntermediateDirectories: false)
+    for folder in [home.path, home.store.approvals, "\(home.path)/.control-tower", home.store.root, home.store.folder(id), "\(home.store.folder(id))/reports"] {
         try home.write(id, "draft/plan.json", #"{"when": [{"everyMinutes": 5}], "script": 60, "report": "x", "writeFolders": ["\#(folder)"]}"#)
-        #expect(refusal()?.contains("승인 기록") == true, "\(folder) holds the approvals")
+        #expect(refusal()?.contains("쓰기를 열 수 없습니다") == true, "\(folder)")
     }
 }
 

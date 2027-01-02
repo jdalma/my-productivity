@@ -278,6 +278,7 @@ private struct TreeRun {
 /// its reader waiting. Time asleep is not counted.
 private func runTree(_ argv: [String], cwd: String, env: [String: String] = [:], input: Data? = nil, timeout: TimeInterval,
                      maxOutput: Int, in folder: URL, stop: BotStop) throws -> TreeRun {
+    if stop.isStopped { return TreeRun(end: .stopped, stdout: "", stderr: "") }
     let out = folder.appending(path: "out"), err = folder.appending(path: "err")
     for file in [out, err] { try Data().write(to: file) }
     let stdout = try FileHandle(forWritingTo: out), stderr = try FileHandle(forWritingTo: err)

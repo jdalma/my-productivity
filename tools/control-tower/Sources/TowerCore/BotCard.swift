@@ -37,7 +37,7 @@ extension BotStore {
 public func changedLines(from old: String?, to new: String) -> [DiffLine] {
     let new = lines(new), old = old.map(lines) ?? new
     var gone = Set<Int>(), added = Set<Int>()
-    for change in new.difference(from: old) {
+    for change in new.difference(from: old, by: { $0.utf8.elementsEqual($1.utf8) }) {
         switch change {
         case .remove(let i, _, _): gone.insert(i)
         case .insert(let i, _, _): added.insert(i)
@@ -106,7 +106,7 @@ extension BotPlan {
 }
 
 extension BotTrigger {
-    fileprivate var words: String {
+    var words: String {
         switch self {
         case .every(let minutes): "\(minutes)분마다"
         case .at(let days, let hour, let minute): dayWords(days) + String(format: " %02d:%02d", hour, minute)

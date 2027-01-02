@@ -354,8 +354,8 @@ final class Tower {
         startTeam(config.team, config: config.path)
     }
 
-    func makeBot(name: String, request: String) throws {
-        let id = try bots.store.create(name: name, request: request)
+    func makeBot(name: String, request: String, when: BotTrigger?) throws {
+        let id = try bots.store.create(name: name, request: request, when: when)
         bots.look()
         boardSelectRequest = .bot(id)
     }
@@ -410,7 +410,7 @@ final class Tower {
         guard launches.begin(team, at: Date(), picks: screenPicks, session: asked) else { return }
         Task {
             do {
-                try await FocusRunner.run([argv], env: myTeamEnvironment(), cwd: asked.folder, timeout: teamStartTimeout)
+                try await FocusRunner.run([argv], env: myTeamEnvironment(), cwd: asked.folder, timeout: teamStartTimeout, grace: teamStartGrace)
             } catch where mayRunAlready && teamAlreadyRuns(error) {
             } catch {
                 launches.cancel(team)
@@ -434,7 +434,7 @@ final class Tower {
             var failed: (any Error)?
             do {
                 try await FocusRunner.run([teamStartArgv(config: config, myTeam: myTeamBin)], env: myTeamEnvironment(),
-                                          timeout: teamStartTimeout)
+                                          timeout: teamStartTimeout, grace: teamStartGrace)
             } catch {
                 failed = error
             }

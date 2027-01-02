@@ -262,6 +262,15 @@ func aRunStoppedWhileClaudeWritesEndsClaude() async throws {
     try await waitUntilGone(program)
 }
 
+@Test func aRunStoppedBeforeItBeganStartsNothing() throws {
+    let bench = try Bench(), stop = BotStop()
+    stop.stop()
+    let claude = try bench.claude("")
+    try "#!/none\n".write(toFile: claude, atomically: false, encoding: .utf8)
+    #expect(askClaude("x", readFolders: [], stop: stop, executables: [claude]) == nil, "one that cannot start says so when it is tried")
+    #expect(askClaude("x", readFolders: [], stop: BotStop(), executables: [claude]) != nil)
+}
+
 // MARK: the sandbox
 
 @Test func aScriptWritesNothingAndDeletesNothing() throws {

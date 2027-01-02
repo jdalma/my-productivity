@@ -79,13 +79,19 @@ struct EveryGCDWorkerBlocked {
     #expect(Date().timeIntervalSince(start) < 30)
 }
 
+/// A tmux client whose server does not answer does this.
+@Test func aCommandThatEndsWellWhenItsTimeIsUpDidNotSucceed() throws {
+    let r = try runCommand(["/bin/sh", "-c", "trap 'kill $!; exit 0' TERM; /bin/sleep 300 & wait"], timeout: 0.5)
+    #expect(r.status == SIGTERM)
+}
+
 @Test func theExitStatusIsReported() throws {
     #expect(try runCommand(["/bin/sh", "-c", "exit 3"], timeout: 5).status == 3)
     #expect(try runCommand(["/bin/sh", "-c", "printf hi"], timeout: 5).stdout == "hi")
 }
 
 /// R55 L1: the child ends at SIGTERM while a grandchild it started holds the output on: no SIGKILL follows, nor any
-/// signal once the child is gone, and the call returns when the grandchild lets the output go.
+/// signal once the child is gone.
 @Test func noSignalFollowsAChildThatEndedWhileAGrandchildHoldsItsOutput() throws {
     final class Sent: @unchecked Sendable {
         let lock = NSLock()
@@ -95,10 +101,11 @@ struct EveryGCDWorkerBlocked {
     let sent = Sent()
     let start = Date()
     // the timeout leaves the shell time to start the grandchild, tests running side by side
-    let r = try runCommand(["/bin/sh", "-c", "/bin/sleep 6 & exec /bin/sleep 300"], timeout: 3,
+    let r = try runCommand(["/bin/sh", "-c", "/bin/sleep 30 & exec /bin/sleep 300"], timeout: 3,
                            signal: { pid, s in sent.add(s); _ = kill(pid, s) })
     #expect(r.status == SIGTERM)
-    #expect(Date().timeIntervalSince(start) >= 5.5, "returned before the grandchild let the output go")
+    #expect(Date().timeIntervalSince(start) < 25, "waited for the grandchild to let the output go")
+    Thread.sleep(forTimeInterval: killGrace + 0.5)
     #expect(sent.signals == [SIGTERM])
 }
 

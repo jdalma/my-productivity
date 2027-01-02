@@ -176,6 +176,25 @@ func aTmuxThatDoesNotAnswerOnceSaysNothingOfTheEnd() async throws {
     #expect(bench.sessions().isEmpty && terminals.states[id] == nil)
 }
 
+@MainActor @Test(.enabled(if: realTmux != nil))
+func aTmuxThatStopsDoesNotHoldTheEndOfATerminal() async throws {
+    let bench = try Bench()
+    defer { bench.end() }
+    let id = try bench.store.create(name: "x", request: "r"), terminals = bench.terminals()
+    await terminals.open(id)
+    let asked = try runCommand(bench.tmux + ["display-message", "-p", "#{pid}"], timeout: 10).stdout
+    let server = try #require(pid_t(asked.trimmingCharacters(in: .whitespacesAndNewlines)))
+    kill(server, SIGSTOP)
+    defer { kill(server, SIGCONT) }
+    var failure: (any Error)?, returned = false
+    Task {
+        do { try await terminals.end(id) } catch { failure = error }
+        returned = true
+    }
+    try await bench.until { returned }
+    #expect(failure is BotProblem, "its claude still runs")
+}
+
 @MainActor @Test func aBotStillAsksWhenTmuxDoesNotAnswerOnce() async throws {
     let bench = try Bench()
     defer { bench.end() }

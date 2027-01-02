@@ -111,7 +111,7 @@ final class BotTerminals {
         while starting.contains(id) { try await Task.sleep(for: .milliseconds(100)) }
         let name = botSessionName(id)
         // the window too: the session the app shows it in holds the same one, and would keep `claude`
-        try? await FocusRunner.run([tmux + ["kill-window", "-t", "=\(name):", ";", "kill-session", "-t", "=" + name]], dryRun: dryRun)
+        try? await FocusRunner.run([tmux + ["kill-window", "-t", "=\(name):", ";", "kill-session", "-t", "=" + name]], timeout: 2, dryRun: dryRun)
         var left = await read(name)
         // no answer from a busy tmux says nothing of whether it ended
         for _ in 0..<4 where left == nil { left = await read(name) }

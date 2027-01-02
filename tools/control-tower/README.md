@@ -315,7 +315,11 @@ A bot is one goal and one folder, `~/.control-tower/bots/<id>`. Its plan says wh
 of them. The code is `BotPlan`, `BotStore`, `BotRun`, `BotTerminal` and `BotCard` in TowerCore, and `Bots`,
 `BotTerminals` and `BotScreen` in TowerApp.
 
-`+` beside "bot" in the sidebar makes one from a name and a request, and opens its screen:
+`+` beside "bot" in the sidebar makes one from a name and a request, and opens its screen. 실행 in that window says when it
+runs: `bot과 정하기` (as it opens) leaves that to the talk with the bot, `몇 분마다` takes 1 to 1440 minutes (60 as it opens)
+and `매일` a time (09:00 as it opens). What is chosen becomes a line of `bot.md`, `실행할 때: 30분마다`: the bot does not ask
+again and drafts the plan's `when` by it, until the user tells it another. Nothing runs before the plan is approved. Days of
+the week and several times are for the talk. The screen has:
 
 - **Terminal** (left): the bot, a `claude` in a tmux session of its own (`tower-<id>-bot`) in the bot's folder. It starts on the request, asks what is not clear and writes a draft. The session goes on while another screen is shown and after the app quits. It ends after 30 minutes with the bot's screen closed and nothing typed or answered, but not while `claude` works, a background command runs or a dialog is open. Opened again, it goes on with the last conversation, or starts a new one when Claude Code has deleted that. When `bot.md` changed since, its first message says to read it again.
 - **Plan** (right): what the draft would run, every field in words and the whole script, with the changed lines marked when a plan is approved already. 시험 실행 runs the draft once and shows the report without keeping it; 승인 puts it in place. Both take exactly the text shown: when the draft is another by the press, the card shows the new one and nothing else happens. `writeFolders` and `docker` have a warning. A draft the app cannot take shows why, and the bot finds the same words in `draft/error.txt`.
@@ -352,7 +356,7 @@ What the bot in the terminal may do:
 
 | File in the bot's folder | What it holds |
 |---|---|
-| `bot.md` | goal and instructions; the user's first request as typed, until a draft replaces it |
+| `bot.md` | goal and instructions; the user's first request as typed and a line for the 실행 chosen with it, until a draft replaces it |
 | `plan.json`, `scripts/collect.sh` | the approved plan and script |
 | `CLAUDE.md` | the rules every bot has, and the format of a draft. The app writes it anew each time the terminal opens |
 | `draft/bot.md`, `draft/plan.json`, `draft/collect.sh` | what waits for approval: the only files the bot writes. A file with no draft keeps the approved one |

@@ -2,10 +2,29 @@ import AppKit
 import SwiftUI
 import TowerCore
 
+struct BotRunChoice {
+    enum Kind { case talk, minutes, daily }
+
+    var kind = Kind.talk
+    var minutes = "60"
+    var time = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: Date()) ?? Date()
+
+    func trigger() throws(BotProblem) -> BotTrigger? {
+        switch kind {
+        case .talk: return nil
+        case .minutes: return try .every(typed: minutes)
+        case .daily:
+            let at = Calendar.current.dateComponents([.hour, .minute], from: time)
+            return .at(days: Set(BotDay.allCases), hour: at.hour!, minute: at.minute!)
+        }
+    }
+}
+
 struct NewBotSheet: View {
-    let make: (_ name: String, _ request: String) throws -> Void
+    let make: (_ name: String, _ request: String, _ when: BotTrigger?) throws -> Void
     @State private var name = ""
     @State private var request = ""
+    @State private var run = BotRunChoice()
     @State private var problem: String?
     @Environment(\.dismiss) private var dismiss
 
@@ -16,6 +35,17 @@ struct NewBotSheet: View {
                 TextField("이름", text: $name, prompt: Text("아침 보고"))
                 TextField("무엇을 해 주면 됩니까?", text: $request, prompt: Text("매일 아침 어제 머지된 PR이랑 남은 일 정리해 줘"), axis: .vertical)
                     .lineLimit(3...8)
+                Picker("실행", selection: $run.kind) {
+                    Text("bot과 정하기").tag(BotRunChoice.Kind.talk)
+                    Text("몇 분마다").tag(BotRunChoice.Kind.minutes)
+                    Text("매일").tag(BotRunChoice.Kind.daily)
+                }
+                .onChange(of: run.kind) { problem = nil }
+                switch run.kind {
+                case .talk: EmptyView()
+                case .minutes: TextField("간격(분)", text: $run.minutes).frame(maxWidth: 160)
+                case .daily: DatePicker("시각", selection: $run.time, displayedComponents: .hourAndMinute)
+                }
             }
             if let problem { Text(problem).scaledFont(.callout).foregroundStyle(TaskColor.orange) }
             Text("줄은 ⌥Return으로 바꿉니다. bot이 이 요구로 대화를 시작합니다. 승인하기 전에는 아무것도 정기 실행하지 않습니다.")
@@ -26,7 +56,7 @@ struct NewBotSheet: View {
                 Button("만들기") {
                     commitComposing()
                     do {
-                        try make(name, request)
+                        try make(name, request, run.trigger())
                         dismiss()
                     } catch { problem = error.localizedDescription }
                 }

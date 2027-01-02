@@ -134,8 +134,9 @@ public struct BotStore: Sendable {
         return urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }.map(\.lastPathComponent).sorted()
     }
 
-    /// `request`, as it was typed, becomes the instructions and needs no approval: they are the user's own words.
-    public func create(name: String, request: String, at now: Date = Date()) throws -> String {
+    /// The instructions need no approval: `request` and `when` are the user's own. `when` starts no run: the bot drafts its
+    /// plan by it.
+    public func create(name: String, request: String, when: BotTrigger? = nil, at now: Date = Date()) throws -> String {
         let name = try botName(name)
         guard !request.trimmed.isEmpty else { throw BotProblem("무엇을 할지 적어야 합니다.") }
         try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
@@ -152,7 +153,8 @@ public struct BotStore: Sendable {
         }
         try FileManager.default.createDirectory(atPath: "\(folder(id))/draft", withIntermediateDirectories: true)
         try save(BotState(name: name, handledUntil: now), for: id)
-        try install(BotContent(instructions: request), for: id, at: now)
+        let chosen = when.map { "\n\n\(botWhenLabel) \($0.words)\n" } ?? ""
+        try install(BotContent(instructions: request + chosen), for: id, at: now)
         return id
     }
 

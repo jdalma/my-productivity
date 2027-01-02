@@ -50,6 +50,15 @@ private func approvedBot(_ home: Home) throws -> String {
     #expect(home.store.approved(id) == BotContent(instructions: "매일 아침\n PR 정리해 줘 "), "the user's own words need no approval")
 }
 
+@Test(arguments: [(BotTrigger.every(minutes: 30), "30분마다"), (.at(days: Set(BotDay.allCases), hour: 9, minute: 5), "매일 09:05")])
+func aNewBotIsToldWhenToRun(when: BotTrigger, words: String) throws {
+    let home = try Home()
+    let id = try home.store.create(name: "x", request: "PR 정리해 줘 ", when: when, at: now)
+    #expect(home.read(id, "bot.md") == "PR 정리해 줘 \n\n실행할 때: \(words)\n")
+    #expect(home.store.approved(id)?.instructions == home.read(id, "bot.md"), "the user's own choice needs no approval")
+    #expect(home.store.approved(id)?.planned == nil, "nothing runs before a plan is approved")
+}
+
 @Test func anIdIsAPlainFolderNameOfItsOwn() throws {
     let home = try Home()
     #expect(try home.store.create(name: "../../x", request: "r", at: now) == "x")

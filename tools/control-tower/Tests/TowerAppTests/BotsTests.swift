@@ -76,6 +76,25 @@ private final class Runs: Sendable {
     func idle() async throws { try await until("the run never ended") { bots.running == nil } }
 }
 
+@Test func theWindowThatMakesABotGivesItsRunsOnlyWhenTheUserChoseThem() throws {
+    var run = BotRunChoice()
+    #expect(try run.trigger() == nil)
+    run.minutes = "x"
+    #expect(try run.trigger() == nil, "what is not chosen is not read")
+    run.kind = .daily
+    #expect(try run.trigger() == .at(days: Set(BotDay.allCases), hour: 9, minute: 0))
+    run.kind = .minutes
+    #expect(BotRunChoice(kind: .minutes).minutes == "60")
+    for (typed, minutes) in [("1", 1), (" 30 ", 30), ("1440", 1440)] {
+        run.minutes = typed
+        #expect(try run.trigger() == .every(minutes: minutes))
+    }
+    for typed in ["", "0", "1441", "-5", "1.5", "30분", "99999999999999999999"] {
+        run.minutes = typed
+        #expect(throws: BotProblem("실행 간격에는 1부터 1440까지의 정수를 적어야 합니다(단위: 분)."), "\(typed)") { try run.trigger() }
+    }
+}
+
 @MainActor @Suite(.timeLimit(.minutes(testPatienceMinutes)))
 struct BotsTests {
     @Test func aBotRunsWhenItsTimeComesAndItsReportIsKept() async throws {

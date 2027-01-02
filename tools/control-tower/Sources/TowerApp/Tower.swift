@@ -354,8 +354,8 @@ final class Tower {
         startTeam(config.team, config: config.path)
     }
 
-    func makeBot(name: String, request: String) throws {
-        let id = try bots.store.create(name: name, request: request)
+    func makeBot(name: String, request: String, when: BotTrigger?) throws {
+        let id = try bots.store.create(name: name, request: request, when: when)
         bots.look()
         boardSelectRequest = .bot(id)
     }

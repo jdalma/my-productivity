@@ -106,7 +106,7 @@ extension BotPlan {
 }
 
 extension BotTrigger {
-    fileprivate var words: String {
+    var words: String {
         switch self {
         case .every(let minutes): "\(minutes)분마다"
         case .at(let days, let hour, let minute): dayWords(days) + String(format: " %02d:%02d", hour, minute)

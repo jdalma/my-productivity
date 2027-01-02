@@ -22,7 +22,13 @@ public enum BotDay: String, CaseIterable, Sendable {
 public enum BotTrigger: Equatable, Sendable {
     case at(days: Set<BotDay>, hour: Int, minute: Int)
     case every(minutes: Int)
+
+    public static func every(typed text: String) throws(BotProblem) -> BotTrigger {
+        .every(minutes: try whole(Int(text.trimmed) ?? text, "실행 간격", botMinutes, "분"))
+    }
 }
+
+private let botMinutes = 1...1440
 
 public struct BotPlan: Equatable, Sendable {
     public var when: [BotTrigger]
@@ -83,7 +89,7 @@ private func whole(_ value: Any, _ name: String, _ range: ClosedRange<Int>, _ un
 private func trigger(_ condition: [String: Any]) throws(BotProblem) -> BotTrigger {
     if let minutes = condition["everyMinutes"] {
         try onlyKeys(["everyMinutes"], in: condition, of: "몇 분마다 도는 when 조건")
-        return .every(minutes: try whole(minutes, "everyMinutes", 1...1440, "분"))
+        return .every(minutes: try whole(minutes, "everyMinutes", botMinutes, "분"))
     }
     try onlyKeys(["days", "time"], in: condition, of: "요일과 시각으로 정하는 when 조건")
     guard let names = condition["days"] as? [String], !names.isEmpty, case let days = names.compactMap(BotDay.init), days.count == names.count else {

@@ -139,9 +139,7 @@ final class Tower {
         // collect blocks for about a second; keep it off the main actor.
         let previous = board
         let snap = await Task.detached { await collectSnapshot(previous: previous) }.value
-        let (next, botSessions) = bots.store.withoutBots(snap.board)
-        botTerminals.note(botSessions)
-        await botTerminals.endIdle(botSessions)
+        let next = await botTerminals.takeBots(from: snap)
         myTeamError = snap.myTeamError
         for s in newlyMyTurn(prev: board, next: next) {
             notifier?.post(s, title: displayTitle(s, in: next))

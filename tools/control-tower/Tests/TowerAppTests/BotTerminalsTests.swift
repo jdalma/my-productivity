@@ -176,6 +176,25 @@ func aTmuxThatDoesNotAnswerOnceSaysNothingOfTheEnd() async throws {
     #expect(bench.sessions().isEmpty && terminals.states[id] == nil)
 }
 
+@MainActor @Test func aBotStillAsksWhenTmuxDoesNotAnswerOnce() async throws {
+    let bench = try Bench()
+    defer { bench.end() }
+    let id = try bench.store.create(name: "x", request: "r"), terminals = bench.terminals()
+    let asks = Session(handle: "", agent: .claude, pid: 1, cwd: bench.store.folder(id), startedAt: nil, status: .wait, myTurn: true,
+                       since: nil, permissionPrompt: false, title: "", tmux: TmuxRef(session: botSessionName(id), window: "@0", pane: "%0"),
+                       transcript: nil, lastUser: "", lastAssistant: "", termProgram: nil)
+    let board = await terminals.takeBots(from: Snapshot(board: Board(at: "", teams: [], loose: [asks])))
+    #expect(terminals.asking == [id] && board.loose.isEmpty)
+
+    var deps = CollectDeps.live
+    deps.listPanes = { nil }
+    let kept = await terminals.takeBots(from: snapshot(deps: deps, previous: board))
+    #expect(terminals.asking == [id] && kept == board)
+
+    _ = await terminals.takeBots(from: Snapshot(board: board))
+    #expect(terminals.asking.isEmpty, "a read that found it gone")
+}
+
 @MainActor @Test(.enabled(if: realTmux != nil))
 func aTerminalLeftAloneEndsAndOneOnTheScreenDoesNot() async throws {
     let bench = try Bench()

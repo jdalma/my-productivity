@@ -226,6 +226,8 @@ public struct Snapshot: Sendable {
     /// Why the board's teams are not all read this time, one line per failure: tmux or my-team's state folder (the
     /// previous board kept whole), a team's manifest (that team left out), a worker's mailbox (its last counts kept).
     public var myTeamError: String?
+    /// `board` is the one of an earlier read, kept whole: this read tells nothing of the sessions.
+    public var isPrevious = false
 }
 
 /// What one read alone does not tell of a worker: how many in a row found only a shell in its pane, and when its turn
@@ -264,7 +266,7 @@ private func turnBegan(_ s: Session, after last: Worker?) -> Double? {
 func snapshot(deps: CollectDeps, previous: Board? = nil, now: Date = Date()) -> Snapshot {
     let paneRead = deps.listPanes()
     let tmuxFailed = "tmux가 pane 목록에 답하지 않음" + (previous == nil ? "" : " · 직전 목록을 보입니다")
-    if paneRead == nil, let previous { return Snapshot(board: previous, myTeamError: tmuxFailed) }
+    if paneRead == nil, let previous { return Snapshot(board: previous, myTeamError: tmuxFailed, isPrevious: true) }
     let rows = deps.psSnapshot()
     let panes = paneRead ?? []
     var errors = paneRead == nil ? [tmuxFailed] : []
@@ -273,7 +275,7 @@ func snapshot(deps: CollectDeps, previous: Board? = nil, now: Date = Date()) -> 
         read = try deps.loadTeams(panes)
     } catch {
         warn("\(error)")
-        if let previous { return Snapshot(board: previous, myTeamError: "\(error) · 직전 목록을 보입니다") }
+        if let previous { return Snapshot(board: previous, myTeamError: "\(error) · 직전 목록을 보입니다", isPrevious: true) }
         errors.append("\(error)")
         read = []
     }

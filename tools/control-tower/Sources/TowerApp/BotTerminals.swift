@@ -77,6 +77,14 @@ final class BotTerminals {
         states[id] = state
     }
 
+    func takeBots(from read: Snapshot) async -> Board {
+        let (board, sessions) = store.withoutBots(read.board)
+        guard !read.isPrevious else { return board }
+        note(sessions)
+        await endIdle(sessions)
+        return board
+    }
+
     func note(_ sessions: [Session]) {
         for session in sessions { try? store.noteConversation(of: session) }
         let waiting = Set(sessions.filter(\.myTurn).compactMap(store.bot(of:)))

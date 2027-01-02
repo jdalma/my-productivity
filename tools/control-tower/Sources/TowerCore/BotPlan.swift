@@ -126,7 +126,7 @@ private func folders(_ name: String, in object: [String: Any]) throws(BotProblem
 
 /// The folders in the disk's spelling: two spellings of a Hangul name are equal here. A link is refused: what it leads to
 /// can change after the approval. So is one that holds a folder of `closed`: a script that may write above a folder can put
-/// another in its place.
+/// another in its place. So is one inside: the sandbox keeps it closed, and the approved plan could not write there.
 func botFolders(_ paths: [String], closed: [String] = []) throws(BotProblem) -> [String] {
     let closed = closed.map { realPath($0) ?? $0 }
     var out: [String] = []

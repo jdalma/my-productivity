@@ -280,7 +280,7 @@ func runCommand(_ argv: [String], timeout: TimeInterval, base: [String: String] 
 }
 
 /// How long a child has to end after SIGTERM before SIGKILL.
-let killGrace: TimeInterval = 1
+public let killGrace: TimeInterval = 1
 
 func warn(_ message: String) {
     FileHandle.standardError.write(Data("control-tower: \(message)\n".utf8))

@@ -27,6 +27,9 @@ private let realTmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/b
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir + "/claude")
     }
 
+    /// A tmux client sends its whole environment, here more than a stopped server takes in. It skips a variable over 16 KB.
+    var crowdedTmux: [String] { ["/usr/bin/env"] + (0..<40).map { "BIG\($0)=" + String(repeating: "0", count: 490) } + tmux }
+
     func end() {
         _ = try? runCommand(tmux + ["kill-server"], timeout: 10)
         try? FileManager.default.removeItem(atPath: dir)
@@ -45,7 +48,7 @@ private let realTmux = ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/b
         try """
         #!/bin/sh
         case "$*" in *\(command)*) if [ -e '\(first)' ]; then rm '\(first)'; \(script); fi ;; esac
-        exec \(shellCommandLine(tmux)) "$@"
+        exec \(shellCommandLine(crowdedTmux)) "$@"
         """.write(toFile: program, atomically: true, encoding: .utf8)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: program)
         return program
@@ -199,7 +202,7 @@ func aTmuxThatDoesNotAnswerOnceSaysNothingOfTheEnd() async throws {
 func aTmuxThatStopsDoesNotHoldTheEndOfATerminal() async throws {
     let bench = try Bench()
     defer { bench.end() }
-    let id = try bench.store.create(name: "x", request: "r"), terminals = bench.terminals()
+    let id = try bench.store.create(name: "x", request: "r"), terminals = bench.terminals(tmux: bench.crowdedTmux)
     await terminals.open(id)
     let asked = try runCommand(bench.tmux + ["display-message", "-p", "#{pid}"], timeout: 10).stdout
     let server = try #require(pid_t(asked.trimmingCharacters(in: .whitespacesAndNewlines)))

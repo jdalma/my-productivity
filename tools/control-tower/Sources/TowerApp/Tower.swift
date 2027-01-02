@@ -410,7 +410,7 @@ final class Tower {
         guard launches.begin(team, at: Date(), picks: screenPicks, session: asked) else { return }
         Task {
             do {
-                try await FocusRunner.run([argv], env: myTeamEnvironment(), cwd: asked.folder, timeout: teamStartTimeout)
+                try await FocusRunner.run([argv], env: myTeamEnvironment(), cwd: asked.folder, timeout: teamStartTimeout, grace: teamStartGrace)
             } catch where mayRunAlready && teamAlreadyRuns(error) {
             } catch {
                 launches.cancel(team)
@@ -434,7 +434,7 @@ final class Tower {
             var failed: (any Error)?
             do {
                 try await FocusRunner.run([teamStartArgv(config: config, myTeam: myTeamBin)], env: myTeamEnvironment(),
-                                          timeout: teamStartTimeout)
+                                          timeout: teamStartTimeout, grace: teamStartGrace)
             } catch {
                 failed = error
             }

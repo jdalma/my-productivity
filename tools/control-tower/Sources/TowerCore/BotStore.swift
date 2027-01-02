@@ -125,6 +125,9 @@ public struct BotStore: Sendable {
 
     public func folder(_ id: String) -> String { "\(root)/\(id)" }
 
+    /// What no script may write in: it could approve itself, or lead what the app writes in a bot's folder elsewhere by a link.
+    public var closed: [String] { [approvals, root] }
+
     public func ids() -> [String] {
         let urls = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: root), includingPropertiesForKeys: [.isDirectoryKey],
                                                                  options: .skipsHiddenFiles)) ?? []
@@ -213,7 +216,7 @@ public struct BotStore: Sendable {
         let proposed = try content(instructions, plan, draft ?? (plansScript ? read("\(dir)/scripts/collect.sh") : nil))
         if let plan = proposed.planned?.plan {
             _ = try botFolders(plan.readFolders)
-            _ = try botFolders(plan.writeFolders, closed: [approvals])
+            _ = try botFolders(plan.writeFolders, closed: closed)
         }
         return proposed
     }

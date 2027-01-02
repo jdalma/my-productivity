@@ -395,7 +395,7 @@ A run:
 What the sandbox lets a script do, and what not:
 
 - It reads what the user can read, and uses the network. `gh`, `git log`, `ps` and `top` work, and `docker ps` with `docker`.
-- It writes only in the run's folder, in `writeFolders` and to `/dev/null`. A plan whose `writeFolders` hold the app's own approvals (the home folder, `~/Library`) is refused.
+- It writes only in the run's folder, in `writeFolders` and to `/dev/null`. A plan whose `writeFolders` hold the app's own approvals or the bots' folders, or are in them (the home folder, `~/Library`, `~/.control-tower/bots/<id>`), is refused: a script that put a link in place of `reports/` would have the app write and delete where it leads.
 - `mktemp` needs a path, as in `mktemp ./x.XXXXXX`: without one it takes the user's temporary folder, not `TMPDIR`, and fails.
 - It ends no process but its own children.
 - It cannot have another program do these for it: no socket on this Mac is open but the one for looking up names, and Docker's with `docker` (so no tmux server, and no ssh agent), and it opens no app, sends no Apple event and changes no `defaults`.

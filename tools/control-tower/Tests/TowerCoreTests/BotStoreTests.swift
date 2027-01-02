@@ -157,9 +157,10 @@ func aFileChangedAfterItsApprovalNeedsANewOne(name: String) throws {
     try FileManager.default.createSymbolicLink(atPath: "\(home.path)/link", withDestinationPath: "\(home.path)/.control-tower")
     try home.write(id, "draft/plan.json", #"{"when": [{"everyMinutes": 5}], "script": 60, "report": "x", "writeFolders": ["\#(home.path)/link"]}"#)
     #expect(refusal()?.contains("\(home.path)/.control-tower") == true, "a link is refused with the folder it leads to")
-    for folder in [home.path, home.store.approvals] {
+    try FileManager.default.createDirectory(atPath: "\(home.store.folder(id))/reports", withIntermediateDirectories: false)
+    for folder in [home.path, home.store.approvals, "\(home.path)/.control-tower", home.store.root, home.store.folder(id), "\(home.store.folder(id))/reports"] {
         try home.write(id, "draft/plan.json", #"{"when": [{"everyMinutes": 5}], "script": 60, "report": "x", "writeFolders": ["\#(folder)"]}"#)
-        #expect(refusal()?.contains("승인 기록") == true, "\(folder) holds the approvals")
+        #expect(refusal()?.contains("쓰기를 열 수 없습니다") == true, "\(folder)")
     }
 }
 

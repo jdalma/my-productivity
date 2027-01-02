@@ -135,8 +135,8 @@ func botFolders(_ paths: [String], closed: [String] = []) throws(BotProblem) -> 
               (try? URL(fileURLWithPath: real).resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         else { throw BotProblem("폴더가 없습니다: \(path)") }
         guard real == path else { throw BotProblem("\(path)는 다른 폴더를 가리킵니다. 실제 경로를 적어야 합니다: \(real)") }
-        guard !closed.contains(where: { isInside($0, real) }) else {
-            throw BotProblem("\(path)에는 앱의 승인 기록이 들어 있어 쓰기를 열 수 없습니다. 더 좁은 폴더를 적어야 합니다.")
+        guard !closed.contains(where: { isInside($0, real) || isInside(real, $0) }) else {
+            throw BotProblem("\(path)는 앱의 승인 기록이나 bot의 폴더와 겹쳐 쓰기를 열 수 없습니다. 다른 폴더를 적어야 합니다.")
         }
         out.append(real)
     }

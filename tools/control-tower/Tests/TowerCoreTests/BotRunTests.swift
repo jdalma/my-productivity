@@ -283,11 +283,14 @@ func aRunStoppedWhileClaudeWritesEndsClaude() async throws {
 /// A script that could change the approvals could approve itself. With a folder above theirs open it would put another in
 /// their place, whatever is closed below, so that plan is refused.
 @Test func theApprovalsStayClosedWhateverThePlanOpens() throws {
-    let bench = try Bench()
-    #expect(failure(bench.run("echo x > \(bench.path)/work/new", write: [bench.path]))?.contains("승인 기록") == true)
-    #expect(bench.text("work/new") == nil, "the script did not run")
-    try FileManager.default.createDirectory(atPath: bench.path + "/private/inner", withIntermediateDirectories: false)
-    _ = bench.run("cd \(bench.path); echo x > private/inner/new; echo x > work/new", write: [bench.path + "/private/inner", bench.path + "/work"])
+    let bench = try Bench(), inner = bench.path + "/private/inner", work = bench.path + "/work"
+    try FileManager.default.createDirectory(atPath: inner, withIntermediateDirectories: false)
+    for folder in [bench.path, inner] {
+        #expect(failure(bench.run("echo x > \(work)/new", write: [folder, work]))?.contains("승인 기록") == true)
+        #expect(bench.text("work/new") == nil, "the script did not run")
+    }
+    let sandbox = BotSandbox(writeFolders: [inner, work], protected: [bench.path + "/private"], draft: bench.draft)
+    _ = try runCommand(["/usr/bin/sandbox-exec"] + sandbox.arguments(work: work) + ["/bin/bash", "-c", "echo x > \(inner)/new; echo x > \(work)/new"], timeout: 60)
     #expect(bench.text("private/inner/new") == nil)
     #expect(bench.text("work/new") == "x\n")
 }

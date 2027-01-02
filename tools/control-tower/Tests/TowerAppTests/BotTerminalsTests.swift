@@ -328,6 +328,16 @@ func aTerminalLeftAloneEndsAndOneOnTheScreenDoesNot() async throws {
     #expect(terminals.asking.isEmpty)
 }
 
+@MainActor @Test func theCardOpensInstructionsOfOtherBytes() async throws {
+    let approved = BotContent(instructions: "echo a\u{37E} ps"), draft = BotContent(instructions: "echo a; ps")
+    let card = BotPlanCard(card: BotCard(approved: approved, offer: .success(draft)), trial: nil, isTrialWaiting: false,
+                           tryOut: { _ in true }, approve: { _ in true }, open: { _ in })
+    let window = OffscreenWindow(card, height: 560)
+    defer { window.close() }
+    #expect(try await window.until { window.shows("더한 줄, echo a; ps") })
+    #expect(window.shows("뺀 줄, echo a\u{37E} ps"))
+}
+
 @MainActor @Test(.enabled(if: realTmux != nil))
 func theEndOfWhatAFailedBotShowedIsInSight() async throws {
     let bench = try Bench()

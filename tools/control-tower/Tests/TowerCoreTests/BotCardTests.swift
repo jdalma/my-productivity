@@ -12,6 +12,17 @@ private func marked(_ lines: [DiffLine]) -> [String] {
     #expect(marked(changedLines(from: "a", to: "b")) == ["-a", "+b"])
 }
 
+/// Swift takes both lines of each pair for the same text. bash does not: U+037E ends no command, and the two spellings of
+/// a Hangul name are two words.
+private let sameTextOtherBytes = [("echo a\u{37E} ps", "echo a; ps"), ("echo \u{AC00}", "echo \u{1100}\u{1161}")]
+
+@Test(arguments: sameTextOtherBytes)
+func aLineOfOtherBytesIsAChangedOne(old: String, new: String) {
+    let lines = changedLines(from: "uptime\n" + old, to: "uptime\n" + new)
+    #expect(lines.map(\.kind) == [.context, .removed, .added])
+    #expect(lines.last.map { Array($0.text.utf8) } == Array(new.utf8))
+}
+
 @Test func withNothingApprovedNoLineIsMarked() {
     #expect(marked(changedLines(from: nil, to: "a\n\nb\n")) == [" a", " ", " b"], "the last line break is not a line")
 }
@@ -82,6 +93,24 @@ private final class Home {
     #expect(home.store.card(home.id).waiting == nil)
     try home.draft("bot.md", "부하가 높을 때만")
     #expect(home.store.card(home.id).waiting?.instructions == "부하가 높을 때만")
+}
+
+@Test(arguments: ["bot.md", "plan.json", "collect.sh"], sameTextOtherBytes)
+func aDraftOfOtherBytesWaitsForApproval(file: String, text: (old: String, new: String)) throws {
+    let home = try Home()
+    func draft(_ text: String) throws {
+        let plan = #"{"when": [{"everyMinutes": 5}], "script": 60, "report": "\#(file == "plan.json" ? text : "x")"}"#
+        try home.draft("bot.md", file == "bot.md" ? text : "x")
+        try home.draft("plan.json", plan)
+        try home.draft("collect.sh", file == "collect.sh" ? text : "x")
+    }
+    try draft(text.old)
+    try home.store.approve(home.store.proposal(home.id), for: home.id)
+    #expect(home.store.card(home.id).waiting == nil)
+    try draft(text.new)
+    let waiting = try #require(home.store.card(home.id).waiting)
+    try home.store.approve(waiting, for: home.id)
+    #expect(home.store.card(home.id).waiting == nil)
 }
 
 @Test func theBotIsToldWhatIsWrongWithItsDraftUntilItIsRight() throws {

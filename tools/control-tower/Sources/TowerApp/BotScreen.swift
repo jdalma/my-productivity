@@ -312,7 +312,8 @@ struct BotPlanCard: View {
         if let script = shown.planned?.script {
             part("스크립트", open: waits, lines: changedLines(from: before?.planned.map { $0.script ?? "" }, to: script))
         }
-        part("지침", open: waits && before?.instructions != shown.instructions, lines: changedLines(from: before?.instructions, to: shown.instructions))
+        let sameInstructions = before.map { $0.instructions.utf8.elementsEqual(shown.instructions.utf8) } ?? false
+        part("지침", open: waits && !sameInstructions, lines: changedLines(from: before?.instructions, to: shown.instructions))
     }
 
     @ViewBuilder private func part(_ title: String, open: Bool, lines: [DiffLine]) -> some View {

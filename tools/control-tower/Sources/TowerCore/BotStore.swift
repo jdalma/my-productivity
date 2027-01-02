@@ -5,7 +5,7 @@ import Foundation
 // hashes of what was approved where the bot has no business, so a file changed any other way is never run.
 
 public struct BotContent: Equatable, Sendable {
-    public struct Planned: Equatable, Sendable {
+    public struct Planned: Sendable {
         /// `plan.json` as written, and as read.
         public internal(set) var text: String
         public internal(set) var plan: BotPlan
@@ -16,6 +16,10 @@ public struct BotContent: Equatable, Sendable {
     public internal(set) var instructions: String
     /// nil for a bot that only talks.
     public internal(set) var planned: Planned?
+
+    /// By the files' bytes, as they are hashed and run: `String` takes `;` and U+037E for the same text, and bash does not.
+    public static func == (a: BotContent, b: BotContent) -> Bool { a.files == b.files }
+    private var files: [Data?] { [instructions, planned?.text, planned?.script].map { $0.map { Data($0.utf8) } } }
 }
 
 public struct BotState: Codable, Equatable, Sendable {

@@ -5,7 +5,7 @@ import Foundation
 // it can never carry a path, a team, a worker or a task.
 
 public enum ActionScreen: String, CaseIterable, Sendable {
-    case board, taskBoard, diff, settings, dashboard, worker, session, history, terminal, detail, editor, search
+    case board, taskBoard, diff, settings, dashboard, worker, session, bot, history, terminal, detail, editor, search
 }
 
 public enum ActionName: String, CaseIterable, Sendable {
@@ -14,8 +14,8 @@ public enum ActionName: String, CaseIterable, Sendable {
 
 public enum ActionEvent: CaseIterable, Sendable {
     case boardOpened, taskBoardOpened, diffOpened, settingsOpened
-    /// A screen of the board window picked: a team's worker, a session of no team, an ended session.
-    case workerOpened, sessionOpened, historyOpened
+    /// A screen of the board window picked: a team's worker, a session of no team, a bot, an ended session.
+    case workerOpened, sessionOpened, botOpened, historyOpened
     case dashboardOpened, dashboardPeriodPicked, dashboardAdviceOpened
     case terminalFocused, terminalResumed
     /// The `아주 자세히` button, by what it writes again.
@@ -31,6 +31,7 @@ public enum ActionEvent: CaseIterable, Sendable {
         case .settingsOpened: .settings
         case .workerOpened: .worker
         case .sessionOpened: .session
+        case .botOpened: .bot
         case .historyOpened: .history
         case .dashboardOpened, .dashboardPeriodPicked, .dashboardAdviceOpened: .dashboard
         case .terminalFocused, .terminalResumed: .terminal
@@ -42,7 +43,7 @@ public enum ActionEvent: CaseIterable, Sendable {
 
     public var action: ActionName {
         switch self {
-        case .boardOpened, .taskBoardOpened, .diffOpened, .settingsOpened, .workerOpened, .sessionOpened, .historyOpened,
+        case .boardOpened, .taskBoardOpened, .diffOpened, .settingsOpened, .workerOpened, .sessionOpened, .botOpened, .historyOpened,
              .dashboardOpened: .open
         case .dashboardPeriodPicked: .period
         case .dashboardAdviceOpened: .advice

@@ -97,6 +97,11 @@ func sessionFailure(_ asked: NewSession, kept: Bool, error: any Error) -> Failur
     return Failure(title: "“\(basename(asked.folder))” 폴더에서 세션을 열지 못함", reason: myTeamSaid(error) + purpose)
 }
 
+/// A syllable the input method still composes is not in the binding yet: it gets there once the field ends editing.
+@MainActor func commitComposing() {
+    NSApp.windows.first { ($0.firstResponder as? NSTextView)?.hasMarkedText() == true }?.makeFirstResponder(nil)
+}
+
 /// 취소 keeps what was written for the next time.
 struct NewSessionSheet: View {
     @Binding var session: NewSession
@@ -135,11 +140,6 @@ struct NewSessionSheet: View {
         .padding(20)
         .frame(width: 480)
         .onAppear { if session.folder.isEmpty { session.folder = recent.first ?? "" } }
-    }
-
-    /// A syllable the input method still composes is not in the binding yet: it gets there once the field ends editing.
-    private func commitComposing() {
-        NSApp.windows.first { ($0.firstResponder as? NSTextView)?.hasMarkedText() == true }?.makeFirstResponder(nil)
     }
 
     private var folders: [String] {

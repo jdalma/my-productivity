@@ -16,6 +16,7 @@ enum NotificationClick: Equatable {
     case session(String)
     case decision(team: String, id: String)
     case failure(Failure)
+    case bot(String, BotPage)
 }
 
 func notificationClick(_ info: [AnyHashable: Any]) -> NotificationClick? {
@@ -23,12 +24,31 @@ func notificationClick(_ info: [AnyHashable: Any]) -> NotificationClick? {
     if let title = info["failureTitle"] as? String, let reason = info["failureReason"] as? String {
         return .failure(Failure(title: title, reason: reason))
     }
+    if let bot = info["bot"] as? String {
+        return (info["report"] as? String).map { .bot(bot, .report(name: $0)) } ?? (info["reason"] as? String).map { .bot(bot, .failure(reason: $0)) }
+    }
     return (info["handle"] as? String).map(NotificationClick.session)
 }
 
 func failureInfo(_ f: Failure) -> [AnyHashable: Any] { ["failureTitle": f.title, "failureReason": f.reason] }
 
-/// Posts one notification per my_turn transition; clicking one shows that session (`Tower.show`).
+func botInfo(_ id: String, _ notice: BotNotice) -> [AnyHashable: Any] {
+    switch notice {
+    case .report(let name): ["bot": id, "report": name]
+    case .failed(let reason), .stopped(let reason): ["bot": id, "reason": reason]
+    }
+}
+
+func botNotification(_ name: String, _ notice: BotNotice, reportTitle: String?) -> (title: String, body: String) {
+    switch notice {
+    case .report: ("\(name) · 보고서", reportTitle ?? "")
+    case .failed(let reason): ("\(name) · 실행 실패", reason)
+    case .stopped(let reason): ("\(name) · 정기 실행 멈춤", "\(botFailureLimit)번 이어서 실패했습니다. \(reason)")
+    }
+}
+
+/// Posts one notification per my_turn transition, whose click shows that session (`Tower.show`), and those of decisions,
+/// failures and bots.
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private let onClick: (String) -> Void
@@ -36,16 +56,18 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private let onDecision: (String, String) -> Void
     /// A failure notification's click: the failure, for the board to show (T164 U35).
     private let onFailure: (Failure) -> Void
+    private let onBot: (String, BotPage) -> Void
     /// Under `TOWER_DRY_RUN` a notification is a line in that file (T96).
     private let dryRun: String?
     /// UNUserNotificationCenter throws outside an app bundle (`swift run`), so it stays nil there, and under a dry run.
     let center: UNUserNotificationCenter?
 
     init(onClick: @escaping (String) -> Void, onDecision: @escaping (String, String) -> Void = { _, _ in },
-         onFailure: @escaping (Failure) -> Void = { _ in }, dryRun: String? = towerDryRun) {
+         onFailure: @escaping (Failure) -> Void = { _ in }, onBot: @escaping (String, BotPage) -> Void = { _, _ in }, dryRun: String? = towerDryRun) {
         self.onClick = onClick
         self.onDecision = onDecision
         self.onFailure = onFailure
+        self.onBot = onBot
         self.dryRun = dryRun
         center = dryRun != nil || Bundle.main.bundleIdentifier == nil ? nil : UNUserNotificationCenter.current()
         super.init()
@@ -86,6 +108,17 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center?.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
+    func post(_ id: String, name: String, _ notice: BotNotice, reportTitle: String?) {
+        let (title, body) = botNotification(name, notice, reportTitle: reportTitle)
+        if let dryRun { return recordDryRun("notify \(title): \(body)", to: dryRun) }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.userInfo = botInfo(id, notice)
+        center?.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
@@ -95,6 +128,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             case .session(let handle): onClick(handle)
             case .decision(let team, let id): onDecision(team, id)
             case .failure(let f): onFailure(f)
+            case .bot(let id, let page): onBot(id, page)
             }
         }
     }

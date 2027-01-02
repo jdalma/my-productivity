@@ -18,6 +18,7 @@ struct BoardView: View {
     @State private var keyboardScreen: Screen?
     @State private var keyboardRequests = 0
     @State private var askingSession = false
+    @State private var askingBot = false
     /// Bumped to put the keyboard in the search field.
     @State private var searchFocus = 0
     /// The sidebar list that has the keyboard.
@@ -123,13 +124,13 @@ struct BoardView: View {
                     go(Screen(line.id))
                     typeInto(Screen(line.id))
                 }) }))
+        .modifier(Confirmations(tower: tower, leaveBot: leaveBot))
         .environment(\.boardFontScale, scale.value)
         .background(BoardWindowBehavior())
         .alert(tower.failure?.title ?? "", isPresented: Binding { tower.failure != nil } set: { if !$0 { tower.failure = nil } },
                presenting: tower.failure) { _ in
             Button("확인") {}
         } message: { Text($0.reason) }
-        .modifier(ShutdownConfirmation(tower: tower))
         .modifier(OnResumed(tower: tower, follow: followResumed, known: followed, followKnown: follow))
         .onChange(of: activeState, initial: true) { tower.windows.boardKey = activeState == .key }
         .onAppear {
@@ -156,7 +157,7 @@ struct BoardView: View {
 
     private func readModels(_ board: Board) -> BoardModels {
         boardModels(board: board, history: tower.history, query: query, filter: filter, historyLimit: historyLimit, home: home,
-                    taskBoards: tower.taskBoardStatuses)
+                    taskBoards: tower.taskBoardStatuses, bots: tower.bots.list)
     }
 
     private var firstResult: RowID? { tower.board.flatMap { readModels($0).firstResult } }
@@ -183,6 +184,10 @@ struct BoardView: View {
         query = ""
         reveal(screen.row)
         pick(screen, leavesTerminal: leavesTerminal)
+    }
+
+    private func leaveBot(_ id: String) {
+        if nav.current.row == .bot(id) { go(Screen(.dashboard)) }
     }
 
     /// A screen the user chose, from the sidebar or a link to it. Back and forward return to one and are not noted.
@@ -240,7 +245,7 @@ struct BoardView: View {
         switch id {
         case .live: model.liveRows.first { $0.id == id }?.session.cwd
         case .history(let path): (model.history + tower.history).first { $0.transcriptPath == path }?.workspace
-        case .dashboard, .team: nil
+        case .dashboard, .bot, .team: nil
         }
     }
 
@@ -283,7 +288,7 @@ struct BoardView: View {
             DetailView(board: board, model: models.unsearched, history: tower.history, selection: selection,
                        starting: tower.launches.teams, repick: repicks,
                        keyboard: keyboardScreen == nav.current ? keyboardRequests : 0, home: home,
-                       taskBoards: tower.taskBoards, resumes: tower.resumes.targets, ide: ide,
+                       taskBoards: tower.taskBoards, resumes: tower.resumes.targets, bots: tower.bots, botTerminals: tower.botTerminals, actOnBot: tower.act, ide: ide,
                        openTask: { openTaskBoard($0.team, task: $0.task) },
                        openBoard: { openTaskBoard($0) }, openPane: { pane in
                            // F1 to F12 in a team's terminal: the worker of that pane, in the board as it is now
@@ -312,6 +317,19 @@ struct BoardView: View {
     private func liveList(_ board: Board, _ model: SidebarModel) -> some View {
         List(selection: paneSelection(.live)) {
             DashboardRow().tag(RowID.dashboard)
+            Section {
+                ForEach(model.bots, id: \.id) { bot in
+                    BotRowView(name: bot.name, status: tower.bots.status(bot, asking: tower.botTerminals.asking.contains(bot.id))).tag(RowID.bot(bot.id))
+                }
+            } header: {
+                HStack {
+                    Text("bot").scaledFont(.callout, weight: .semibold)
+                    Spacer()
+                    Button("새 bot", systemImage: "plus") { askingBot = true }
+                        .labelStyle(.iconOnly).buttonStyle(.borderless)
+                        .help("새 bot: 되풀이해서 알고 싶은 것을 정기 보고서로 받습니다")
+                }
+            }
             if model.teams.isEmpty && model.singles.isEmpty {
                 Text(query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "실행 중인 세션 없음" : "검색과 맞는 실행 중 세션 없음").foregroundStyle(.secondaryText)
             }
@@ -350,6 +368,7 @@ struct BoardView: View {
                 ForEach(model.singles, id: \.id) { LiveRowView(row: $0).padding(.leading, TeamHeader.singleInset(scale.value)).tag($0.id) }
             }
         }
+        .sheet(isPresented: $askingBot) { NewBotSheet(make: tower.makeBot) }
         .focused($listKeyboard, equals: .live)
         .contextMenu(forSelectionType: RowID.self) { rowMenu($0, model) } primaryAction: { rowAction($0, model) }
         .onKeyPress(.rightArrow) { arrow(unfold: true, model) }
@@ -396,7 +415,7 @@ struct BoardView: View {
     private func rowMenu(_ ids: Set<RowID>, _ model: SidebarModel) -> some View {
         if let id = ids.first {
             ForEach(rowMenuItems(id, in: model), id: \.self) { item in
-                Button(item.title) { perform(item, on: id, model) }
+                Button(item.title, role: item == .bot(.delete) ? .destructive : nil) { perform(item, on: id, model) }
             }
         }
     }
@@ -419,6 +438,7 @@ struct BoardView: View {
         case .copyPath: if let row { copy(row.session.cwd) }
         case .copyResume: if let h = historyEntry(id, model) { copy(resumeCopyText(h)) }
         case .resume: if let h = historyEntry(id, model) { resume(h) }
+        case .bot(let action): if let bot = model.bots.first(where: { .bot($0.id) == id }) { tower.act(action, on: bot) }
         }
     }
 
@@ -568,7 +588,7 @@ struct BoardView: View {
         switch id {
         case .history(let path): model.history.first { $0.transcriptPath == path } ?? tower.history.first { $0.transcriptPath == path }
         case .live: model.liveRows.first { $0.id == id }?.matched
-        case .dashboard, .team: nil
+        case .dashboard, .bot, .team: nil
         }
     }
 }
@@ -780,6 +800,38 @@ private struct DashboardRow: View {
     }
 }
 
+struct BotRowView: View {
+    let name: String
+    let status: BotStatus?
+    @Environment(\.boardFontScale) private var scale
+
+    var body: some View {
+        let size = StatusIconView.size(.body, scale: scale)
+        HStack(spacing: 6) {
+            icon(size).frame(width: size, height: size)
+            Text(name).scaledFont(.body).foregroundStyle(.primary).lineLimit(1)
+            Spacer(minLength: 8)
+            if let status { Text(status.words).scaledFont(.caption1).foregroundStyle(.secondaryText).fixedSize() }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([name, status?.words].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    @ViewBuilder private func icon(_ size: CGFloat) -> some View {
+        switch status {
+        case .failed: symbol("exclamationmark.triangle.fill", size).foregroundStyle(.red)
+        case .waiting: symbol("checklist.unchecked", size).foregroundStyle(.orange)
+        case .asking: StatusIconView(badge: .waitingForUser(minutes: nil), style: .body)
+        case .running: StatusIconView(badge: .working, style: .body)
+        case .newReport: symbol("doc.text.fill", size).foregroundStyle(.blue)
+        case .paused: symbol("pause.circle", size).foregroundStyle(.secondaryText)
+        case nil: symbol("clock.badge.checkmark", size).foregroundStyle(.secondaryText)
+        }
+    }
+
+    private func symbol(_ name: String, _ size: CGFloat) -> some View { Image(systemName: name).font(.system(size: size)) }
+}
+
 struct LiveRowView: View {
     let row: LiveRow
     var change: RowChange?
@@ -896,6 +948,9 @@ private struct DetailView: View {
     let taskBoards: [String: TaskBoardState]
     /// The terminals of the history rows being resumed, by transcript path.
     let resumes: [String: AttachTarget]
+    let bots: Bots
+    let botTerminals: BotTerminals
+    let actOnBot: (BotAction, BotLine) -> Void
     let ide: IdeState
     /// Opens the task's team's task board window on it.
     let openTask: (TaskRef) -> Void
@@ -916,6 +971,11 @@ private struct DetailView: View {
                     if let row = model.liveRows.first(where: { $0.id == selection }) { live(row) } else { gone }
                 case .history(let path):
                     if let h = (model.history + history).first(where: { $0.transcriptPath == path }) { past(h) } else { empty }
+                case .bot(let id):
+                    if let bot = bots.list.first(where: { $0.id == id }) {
+                        BotScreen(bot: bot, bots: bots, terminals: botTerminals, repick: repick, keyboard: keyboard,
+                                  act: { actOnBot($0, bot) }).id(id)
+                    } else { gone }
                 case .dashboard:
                     dashboard
                 }
@@ -1121,7 +1181,7 @@ private struct ActiveWorkerLabel: View {
 }
 
 /// A tmux window under a detail's head. Its terminal stays while the selection moves within one group.
-private struct TerminalArea: View {
+struct TerminalArea: View {
     let target: AttachTarget
     /// A team's or a worker's: the pane F1 to F12 picks, to show its worker's screen.
     var picked: ((String) -> Void)?
@@ -1383,6 +1443,37 @@ private struct ShutdownConfirmation: ViewModifier {
         } message: { team in
             Text(shutdownMessage(workers: tower.board?.teams.first { $0.name == team }?.workers.count ?? 0))
         }
+    }
+}
+
+/// One modifier for both: two are too much for the type checker in the board's body.
+private struct Confirmations: ViewModifier {
+    let tower: Tower
+    let leaveBot: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content.modifier(ShutdownConfirmation(tower: tower)).modifier(BotDialogs(tower: tower, leave: leaveBot))
+    }
+}
+
+private struct BotDialogs: ViewModifier {
+    @Bindable var tower: Tower
+    let leave: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $tower.renamingBot) { bot in RenameBotSheet(name: bot.name) { try tower.renameBot(bot, to: $0) } }
+            .alert("“\(tower.deletingBot?.name ?? "")” bot을 지울까요?",
+                   isPresented: Binding { tower.deletingBot != nil } set: { if !$0 { tower.deletingBot = nil } },
+                   presenting: tower.deletingBot) { bot in
+                Button("취소", role: .cancel) {}.keyboardShortcut(.defaultAction)
+                Button("bot 지우기", role: .destructive) {
+                    leave(bot.id)
+                    tower.deleteBot(bot)
+                }
+            } message: { _ in
+                Text("정기 실행을 멈추고 폴더를 휴지통으로 옮깁니다. 도는 실행과 터미널의 대화는 바로 끝납니다. "
+                    + "휴지통에서 폴더를 되돌리면 bot도 돌아오고, 계획을 다시 승인해야 정기 실행을 합니다.")
+            }
     }
 }
 

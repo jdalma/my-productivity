@@ -32,8 +32,11 @@ public struct AttachTarget: Hashable, Sendable {
     }
 }
 
-/// The session option that says the app made a session. The name does not: the user may have given one the same.
+/// The session option that says the app made a session. The name alone does not: the user may have given one the same.
 let appMark = "@control-tower"
+
+/// `mark` is `appMark` as a format reads it: that is the user's global option for a session without its own.
+func isTheApps(_ session: String, mark: String?) -> Bool { mark?.isEmpty == false && session.hasSuffix("-ct") }
 
 /// The session that one named `name` shows if a version of the app that named its own `ct-<session>` made it: that one
 /// set no mark.
@@ -209,7 +212,8 @@ public func staleGroupSessions(_ output: String) -> [String] {
         .filter { $0.count == 4 }
     let groups = Dictionary(sessions.map { ($0[0], $0[2]) }, uniquingKeysWith: { $1 })
     return sessions.filter { s in
-        s[1] == "0" && (!s[3].isEmpty || !s[2].isEmpty && sessionShownUnmarked(by: s[0]).map { $0 == s[2] || groups[$0] == s[2] } == true)
+        guard s[1] == "0", !s[2].isEmpty else { return false }
+        return isTheApps(s[0], mark: s[3]) || sessionShownUnmarked(by: s[0]).map { $0 == s[2] || groups[$0] == s[2] } == true
     }.map { $0[0] }
 }
 

@@ -70,12 +70,22 @@ final class Tower {
     let diffTotals = WorkerDiffTotals()
     /// The dashboard's analysis and advice. The test instance never starts `claude`.
     let advisor = UsageAdvisor(defaults: .standard, store: UsageAdviceStore(), run: towerDryRun.map(dryAdviceRun) ?? claudeAdviceRun)
+    /// The test instance never starts `claude`, and its bots are in a home of its own.
+    @ObservationIgnored private(set) lazy var bots = Bots(store: BotStore(), run: towerDryRun.map(dryBotRun) ?? botRun) { [weak self] in self?.tell($0, $1) }
+    @ObservationIgnored private(set) lazy var botTerminals = BotTerminals(store: bots.store)
+    var renamingBot: BotLine?
+    var deletingBot: BotLine?
 
     init() {
         notifier = Notifier(onClick: { [weak self] in self?.show($0) },
                             onDecision: { [weak self] team, id in self?.openDecision(team: team, id: id) },
                             onFailure: { [weak self] f in
                                 self?.failure = f
+                                self?.boardOpenRequested = true
+                            },
+                            onBot: { [weak self] id, page in
+                                self?.bots.requestedPage = BotPageRequest(id: id, page: page)
+                                self?.boardSelectRequest = .bot(id)
                                 self?.boardOpenRequested = true
                             })
         // the terminals' sessions an app killed before it could end its tmux clients
@@ -100,6 +110,13 @@ final class Tower {
         }
         Task {
             while true {
+                bots.look()
+                bots.lineUpDue()
+                try? await Task.sleep(for: .seconds(5))
+            }
+        }
+        Task {
+            while true {
                 await diffTotals.refresh()
                 try? await Task.sleep(for: .seconds(5))
             }
@@ -110,7 +127,8 @@ final class Tower {
                     try? await Task.sleep(for: .seconds(1))
                     continue
                 }
-                history = await Task.detached { await collectHistory(board: board) }.value
+                let store = bots.store
+                history = await Task.detached { store.withoutBots(await collectHistory(board: board)) }.value
                 historyRead = true
                 try? await Task.sleep(for: .seconds(15))
             }
@@ -121,7 +139,7 @@ final class Tower {
         // collect blocks for about a second; keep it off the main actor.
         let previous = board
         let snap = await Task.detached { await collectSnapshot(previous: previous) }.value
-        let next = snap.board
+        let next = await botTerminals.takeBots(from: snap)
         myTeamError = snap.myTeamError
         for s in newlyMyTurn(prev: board, next: next) {
             notifier?.post(s, title: displayTitle(s, in: next))
@@ -334,6 +352,43 @@ final class Tower {
         if isRunning(config.team) { return showTeam(config.team) }
         guard launches.begin(config.team, at: Date(), picks: screenPicks) else { return }
         startTeam(config.team, config: config.path)
+    }
+
+    func makeBot(name: String, request: String) throws {
+        let id = try bots.store.create(name: name, request: request)
+        bots.look()
+        boardSelectRequest = .bot(id)
+    }
+
+    private func tell(_ id: String, _ notice: BotNotice) {
+        let title: String? = if case .report(let name) = notice { bots.store.report(name, of: id).flatMap(botReportTitle) } else { nil }
+        notifier?.post(id, name: bots.store.state(id).name, notice, reportTitle: title)
+    }
+
+    func act(_ action: BotAction, on bot: BotLine) {
+        switch action {
+        case .rename: renamingBot = bot
+        case .delete: deletingBot = bot
+        case .pause, .resume:
+            do {
+                try action == .pause ? bots.pause(bot.id) : bots.resume(bot.id)
+                bots.look()
+            } catch { showAlert("“\(bot.name)” bot을 \(action == .pause ? "멈추지" : "다시 시작하지") 못함", error) }
+        }
+    }
+
+    func renameBot(_ bot: BotLine, to name: String) throws {
+        try bots.store.rename(bot.id, to: name)
+        bots.look()
+    }
+
+    func deleteBot(_ bot: BotLine) {
+        Task {
+            do {
+                try await botTerminals.end(bot.id)
+                try bots.delete(bot.id, trash: trashAction())
+            } catch { showAlert("“\(bot.name)” bot을 지우지 못함", error) }
+        }
     }
 
     /// The dev's screen opens once the board sees the session run.

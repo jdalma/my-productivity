@@ -7,6 +7,7 @@ import TowerCore
 enum RowID: Hashable {
     /// The sidebar's first line: the usage dashboard.
     case dashboard
+    case bot(String)
     /// A team's own line (name): its whole tmux window.
     case team(String)
     /// `Session.rowID`.
@@ -24,6 +25,7 @@ func goneReason(_ id: RowID, starting: [String] = []) -> String? {
     case .live(let row) where row.hasPrefix("pane:"):
         "고른 세션이 더 이상 실행 중이 아닙니다. tmux pane이 닫혔거나 워커가 내려갔습니다."
     case .team(let name): "팀 \(name)이(가) 더 이상 실행 중이 아닙니다."
+    case .bot: "이 bot의 폴더가 없습니다."
     default: nil
     }
 }
@@ -161,6 +163,7 @@ struct TaskCounts: Equatable {
 }
 
 struct SidebarModel: Equatable {
+    var bots: [BotLine] = []
     var teams: [TeamGroup]
     /// The sessions outside teams, whatever their agent.
     var singles: [LiveRow]
@@ -339,7 +342,7 @@ enum HistoryFilter: Hashable {
 let historyPageSize = 30
 
 func sidebarModel(board: Board, history: [HistorySession], query: String, filter: HistoryFilter, historyLimit: Int,
-                  home: String, taskBoards: [String: TaskBoardStatus] = [:]) -> SidebarModel {
+                  home: String, taskBoards: [String: TaskBoardStatus] = [:], bots: [BotLine] = []) -> SidebarModel {
     let byTranscript = Dictionary(history.map { ($0.transcriptPath, $0) }, uniquingKeysWith: { a, _ in a })
     let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     func hit(_ fields: [String?]) -> Bool {
@@ -395,7 +398,7 @@ func sidebarModel(board: Board, history: [HistorySession], query: String, filter
         default: a.offset < b.offset
         }
     }.map(\.element)
-    return SidebarModel(teams: teams, singles: singles.filter { hit([agentName($0.session.agent)]) || matches($0) },
+    return SidebarModel(bots: bots.filter { hit([$0.name]) }, teams: teams, singles: singles.filter { hit([agentName($0.session.agent)]) || matches($0) },
                         history: Array(past.prefix(historyLimit)), historyRemaining: max(0, past.count - historyLimit),
                         queue: queue)
 }
@@ -411,10 +414,10 @@ struct BoardModels: Equatable {
 }
 
 func boardModels(board: Board, history: [HistorySession], query: String, filter: HistoryFilter, historyLimit: Int,
-                 home: String, taskBoards: [String: TaskBoardStatus] = [:]) -> BoardModels {
+                 home: String, taskBoards: [String: TaskBoardStatus] = [:], bots: [BotLine] = []) -> BoardModels {
     func model(_ query: String) -> SidebarModel {
         sidebarModel(board: board, history: history, query: query, filter: filter, historyLimit: historyLimit, home: home,
-                     taskBoards: taskBoards)
+                     taskBoards: taskBoards, bots: bots)
     }
     let unsearched = model("")
     let list = query.isEmpty ? unsearched : model(query)
@@ -426,6 +429,7 @@ func boardModels(board: Board, history: [HistorySession], query: String, filter:
 private func firstResult(in model: SidebarModel, query: String) -> RowID? {
     let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     guard !q.isEmpty else { return nil }
+    if let bot = model.bots.first { return .bot(bot.id) }
     if let team = model.teams.first {
         let named = [team.name, team.group].contains { $0?.lowercased().contains(q) == true }
         return named ? .team(team.name) : team.rows.first?.id
@@ -448,12 +452,13 @@ enum TeamArrowStep: Equatable {
 
 /// The arrow keys to and from a team's line. A team's line is a list header: the list's own keys skip it, and with
 /// one picked the list has nothing selected, so its ↑ would go to its last line and its ↓ to its first. The step is
-/// to the line above or below as the sidebar shows them: the dashboard, each team's line with its workers under it
+/// to the line above or below as the sidebar shows them: the dashboard, the bots, each team's line with its workers under it
 /// when unfolded, then the single terminals. On a team's line with no line that way the pick stays, and its screen is
 /// not picked again: that would take the team's window out of its zoom.
 func teamArrowStep(up: Bool, selection: RowID?, model: SidebarModel, expanded: (String) -> Bool) -> TeamArrowStep {
-    let lines = [RowID.dashboard] + model.teams.flatMap { [.team($0.name)] + (expanded($0.name) ? $0.rows.map(\.id) : []) }
-        + model.singles.map(\.id)
+    let bots = model.bots.map { RowID.bot($0.id) }
+    let teams = model.teams.flatMap { [RowID.team($0.name)] + (expanded($0.name) ? $0.rows.map(\.id) : []) }
+    let lines = [.dashboard] + bots + teams + model.singles.map(\.id)
     func isTeam(_ id: RowID) -> Bool { if case .team = id { true } else { false } }
     guard let selection, let i = lines.firstIndex(of: selection) else { return .list }
     let to = up ? i - 1 : i + 1
@@ -741,6 +746,7 @@ func historyTooltip(_ h: HistorySession, home: String) -> String {
 /// A row's context menu, top to bottom; what does not apply to the row is left out, not dimmed.
 enum RowMenuItem: Hashable {
     case open, focus, diff, copyPath, copyResume, resume
+    case bot(BotAction)
 
     var title: String {
         switch self {
@@ -750,6 +756,7 @@ enum RowMenuItem: Hashable {
         case .copyPath: "폴더 경로 복사"
         case .copyResume: "resume 명령 복사"
         case .resume: "이어서 실행"
+        case .bot(let action): action.title
         }
     }
 }
@@ -761,6 +768,9 @@ func rowMenuItems(_ id: RowID, in model: SidebarModel) -> [RowMenuItem] {
         guard let row = model.liveRows.first(where: { $0.id == id }) else { return [] }
         // Return and a double click run the first: the session's own screen here when it has one (in tmux)
         return (row.session.hasAppScreen ? [.open] : []) + [.focus, .diff, .copyPath] + (row.matched == nil ? [] : [.copyResume])
+    case .bot(let id):
+        guard let bot = model.bots.first(where: { $0.id == id }) else { return [] }
+        return [.open] + ((bot.paused ? [.resume] : bot.hasPlan ? [.pause] : []) + [.rename, .delete]).map(RowMenuItem.bot)
     case .history: return [.resume, .copyResume]
     case .dashboard, .team: return []
     }
@@ -824,7 +834,7 @@ enum SidebarPane {
 
     private func holds(_ id: RowID) -> Bool {
         switch id {
-        case .dashboard, .team, .live: self == .live
+        case .dashboard, .bot, .team, .live: self == .live
         case .history: self == .history
         }
     }
@@ -904,7 +914,8 @@ func workerScreen(of row: LiveRow, in board: Board) -> (target: AttachTarget, sc
     return (target, ViewSwitch.pane(pane))
 }
 
-/// nil on a screen without a terminal: the dashboard, history, a session or a team not in tmux.
+/// nil on a screen without a terminal: the dashboard, history, a session or a team not in tmux; and on a bot's, which has
+/// no editor.
 func viewSwitch(for screen: Screen, board: Board, liveRows: [LiveRow]) -> ViewSwitch? {
     switch screen.row {
     case .team(let name):
@@ -916,7 +927,7 @@ func viewSwitch(for screen: Screen, board: Board, liveRows: [LiveRow]) -> ViewSw
             return attachTarget(worker: row.session, team: team).flatMap(\.pane).map { .screen(ViewSwitch.pane($0)) }
         }
         return attachTarget(loose: row.session).map { .screen(ViewSwitch.session($0)) }
-    case .dashboard, .history:
+    case .dashboard, .bot, .history:
         return nil
     }
 }
@@ -927,6 +938,7 @@ func pickEvent(from current: Screen, to screen: Screen, liveRows: [LiveRow]) -> 
     guard screen != current else { return nil }
     switch screen.row {
     case .dashboard: return .dashboardOpened
+    case .bot: return .botOpened
     case .history: return .historyOpened
     case .team: return .workerOpened
     case .live: return liveRows.first { $0.id == screen.row }?.teamName == nil ? .sessionOpened : .workerOpened
@@ -941,6 +953,9 @@ func screenTitle(_ screen: Screen, model: SidebarModel, history: [HistorySession
     switch screen.row {
     case .dashboard:
         return ("대시보드", dashboardSubtitle(usage))
+    case .bot(let id):
+        guard let bot = model.bots.first(where: { $0.id == id }) else { break }
+        return (bot.name, "bot")
     case .team(let name):
         return (name, "my-team")
     case .live:

@@ -14,6 +14,7 @@ struct ClaudeRecord: Decodable, Hashable {
     var transcript: String?
     // the rest is not in the fixtures' JSON form
     var dialog: OpenDialog? = nil
+    var dialogOpen = false
     var backgroundCommand = false
     var promptedAt: String? = nil
     /// Set on a background job's own record.
@@ -96,7 +97,8 @@ func isAlive(_ pid: Int) -> Bool {
     kill(pid_t(pid), 0) == 0 || errno == EPERM
 }
 
-private func findTranscript(projectsDir: String, cwd: String, sessionId: String, exists: (String) -> Bool) -> String? {
+func findTranscript(projectsDir: String, cwd: String, sessionId: String,
+                    exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> String? {
     let file = "\(sessionId).jsonl"
     let primary = "\(projectsDir)/\(transcriptDirName(cwd))/\(file)"
     if exists(primary) { return primary }
@@ -148,6 +150,7 @@ func fromSessionJson(
             findTranscript(projectsDir: projectsDir, cwd: json.cwd, sessionId: $0, exists: transcriptExists)
         },
         dialog: openDialog(json.waitingFor),
+        dialogOpen: json.status == "waiting",
         backgroundCommand: json.status == "shell",
         promptedAt: iso(json.promptedAt),
         jobId: json.jobId,
@@ -168,10 +171,10 @@ func foldParked(_ records: [ClaudeRecord]) -> [ClaudeRecord] {
         if let job = jobs[id] {
             r.leftTranscript = r.transcript
             (r.sessionId, r.transcript, r.promptedAt) = (job.sessionId, job.transcript, job.promptedAt)
-            (r.status, r.since, r.dialog, r.backgroundCommand) = (job.status, job.since, job.dialog, job.backgroundCommand)
+            (r.status, r.since, r.dialog, r.dialogOpen, r.backgroundCommand) = (job.status, job.since, job.dialog, job.dialogOpen, job.backgroundCommand)
         } else {
             // the job is starting, or was removed: what the pane's record says it was doing is over
-            (r.dialog, r.backgroundCommand) = (nil, false)
+            (r.dialog, r.dialogOpen, r.backgroundCommand) = (nil, false, false)
             if r.status == .busy { r.status = .unknown }
         }
         return r

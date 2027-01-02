@@ -146,15 +146,21 @@ transcript("00000000-0000-4000-8000-0000000000e2", f"{T}/work/alpha",
 transcript("00000000-0000-4000-8000-0000000000e3", f"{T}/work/solo", "Example request whose resume fails.",
            "Example answer, session ended.", 28 * 60, title="example: resume fails")
 os.makedirs(f"{HOME}/.codex", exist_ok=True)
-# what a resume runs in place of claude: a live session after 4 s, or for e3 claude's error
+# what a resume, or a bot's terminal, runs in place of claude: a live session after 4 s, or for e3 claude's error
 write(f"{T}/bin/claude", f"""#!/bin/sh
-case "$2" in *e3) echo "No conversation found with session ID: $2" >&2; exit 1 ;; esac
-echo "example: resumed $2 in $PWD"
+id="" last=""
+for arg in "$@"; do
+    case "$last" in --resume|--session-id) id="$arg" ;; esac
+    last="$arg"
+done
+case "$id" in *e3) echo "No conversation found with session ID: $id" >&2; exit 1 ;; esac
+echo "example: conversation $id in $PWD"
+printf 'argument: %s\n' "$@"
 sleep 4
 at=$(tmux display-message -p -t "$TMUX_PANE" '#{{session_name}}:#{{window_id}}.#{{pane_id}}')
 now=$(date +%s)000
 cat > "{HOME}/.claude/sessions/$$.json" <<END
-{{"pid": $$, "sessionId": "$2", "cwd": "$PWD", "startedAt": $now, "status": "wait", "statusUpdatedAt": $now, "updatedAt": $now, "entrypoint": "cli", "tmux": "$at"}}
+{{"pid": $$, "sessionId": "$id", "cwd": "$PWD", "startedAt": $now, "status": "wait", "statusUpdatedAt": $now, "updatedAt": $now, "entrypoint": "cli", "tmux": "$at"}}
 END
 exec sleep 86400
 """)

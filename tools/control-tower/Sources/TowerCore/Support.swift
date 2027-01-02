@@ -123,9 +123,12 @@ func asciiJSON(_ json: String) -> String {
 /// and has no other descriptor of the app's; its signals are the defaults, none blocked, and it leads a process
 /// group of its own, as a child of `Process` does. `exited` is called once, on a thread of its own, with what
 /// `Process.terminationStatus` would give: the exit status, or the number of the signal that ended it.
+/// `ending` is called just before, with the pid, while the ended child still holds it: until then the pid and its
+/// group are no other process's, so what the child left in its group can be signalled.
 /// Returns the pid. Throws when the program cannot be started.
 public func startProgram(_ exe: String, _ args: [String], env: [String: String], cwd: String? = nil,
                          stdin: Int32?, stdout: Int32?, stderr: Int32?,
+                         ending: (@Sendable (pid_t) -> Void)? = nil,
                          exited: @escaping @Sendable (Int32) -> Void) throws -> pid_t {
     var actions: posix_spawn_file_actions_t?
     posix_spawn_file_actions_init(&actions)
@@ -158,6 +161,11 @@ public func startProgram(_ exe: String, _ args: [String], env: [String: String],
     }
     let child = pid
     Thread {
+        if let ending {
+            var info = siginfo_t()
+            while waitid(P_PID, id_t(child), &info, WEXITED | WNOWAIT) == -1 && errno == EINTR {}
+            ending(child)
+        }
         var raw: Int32 = 0
         while waitpid(child, &raw, 0) == -1 && errno == EINTR {}
         let signal = raw & 0x7f
@@ -185,7 +193,8 @@ public func childPipe() -> Pipe {
 
 /// Runs `argv` directly, never through a shell. A non-zero exit is a result, not a
 /// throw; the caller decides what to do with the output. Throws only when
-/// the program cannot be found or started.
+/// the program cannot be found or started. A child stopped by `timeout` never has the status 0: one that
+/// ends with it at the SIGTERM, as a tmux client does, has SIGTERM.
 /// `unset` names variables the child must not inherit.
 /// `input` is what the child reads as its standard input, nothing without it; `cwd` is the folder it runs in.
 /// `maxOutput` stops reading once that many bytes of output are in (a few more may come with the last read): the
@@ -216,12 +225,12 @@ func runCommand(_ argv: [String], timeout: TimeInterval, base: [String: String] 
     }
     defer { try? stdin?.close() }
     let exited = DispatchSemaphore(value: 0), ended = DispatchSemaphore(value: 0)
-    let status = OSAllocatedUnfairLock(initialState: Int32(0))
+    let state = OSAllocatedUnfairLock(initialState: (status: Int32?.none, timedOut: false))
     let pid: pid_t
     do {
         pid = try startProgram(exe, Array(argv.dropFirst()), env: environment, cwd: cwd, stdin: stdin?.fileDescriptor,
                                stdout: out.fileHandleForWriting.fileDescriptor, stderr: errFile.fileDescriptor) { code in
-            status.withLock { $0 = code }
+            state.withLock { $0.status = code }
             exited.signal()
             ended.signal()
         }
@@ -242,25 +251,30 @@ func runCommand(_ argv: [String], timeout: TimeInterval, base: [String: String] 
     let deadline = DispatchTime.now() + timeout
     startKiller {
         guard ended.wait(timeout: deadline) == .timedOut else { return }
+        state.withLock { $0.timedOut = true }
         signal(pid, SIGTERM)
         if ended.wait(timeout: .now() + killGrace) == .timedOut { signal(pid, SIGKILL) }
     }
     let reader = out.fileHandleForReading
     var data = Data()
-    if let maxOutput {
-        while data.count < maxOutput {
-            let chunk = reader.availableData
-            if chunk.isEmpty { break }
-            data.append(chunk)
+    while data.count < maxOutput ?? .max {
+        var output = pollfd(fd: reader.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        guard poll(&output, 1, 100) > 0 else {
+            // A tmux client hands its output to the server, and a server that does not answer holds it open after the
+            // client ended.
+            if state.withLock({ $0.timedOut && $0.status != nil }) { break }
+            continue
         }
-        // no signal here: the child may have ended, and its pid may be another process's by now (R55 L1)
-        try? reader.close()
-    } else {
-        data = reader.readDataToEndOfFile()
+        let chunk = reader.availableData
+        if chunk.isEmpty { break }
+        data.append(chunk)
     }
+    // no signal here: the child may have ended, and its pid may be another process's by now (R55 L1)
+    try? reader.close()
     exited.wait()
     let err = (try? Data(contentsOf: errURL)) ?? Data()
-    return CommandResult(status: status.withLock { $0 },
+    let (status, timedOut) = state.withLock { ($0.status ?? 0, $0.timedOut) }
+    return CommandResult(status: timedOut && status == 0 ? SIGTERM : status,
                          stdout: String(decoding: data, as: UTF8.self),
                          stderr: String(decoding: err, as: UTF8.self))
 }

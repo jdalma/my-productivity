@@ -457,6 +457,12 @@ private func isoOf(_ d: Date) -> String { d.formatted(.iso8601) }
     #expect(rowMenuItems(.team("t"), in: m).isEmpty)
     #expect(rowMenuItems(.live("gone"), in: m).isEmpty)
     #expect(RowMenuItem.focus.title == "터미널로 이동")
+    let bots = SidebarModel(bots: [BotLine(id: "talks", name: "", paused: false), BotLine(id: "runs", name: "", paused: false, hasPlan: true),
+                                   BotLine(id: "stopped", name: "", paused: true)], teams: [], singles: [], history: [], historyRemaining: 0, queue: [])
+    #expect(rowMenuItems(.bot("talks"), in: bots) == [.open, .bot(.rename), .bot(.delete)], "no schedule to pause")
+    #expect(rowMenuItems(.bot("runs"), in: bots) == [.open, .bot(.pause), .bot(.rename), .bot(.delete)])
+    #expect(rowMenuItems(.bot("stopped"), in: bots) == [.open, .bot(.resume), .bot(.rename), .bot(.delete)])
+    #expect(rowMenuItems(.bot("gone"), in: bots).isEmpty)
 }
 
 @Test func theBoardStartsOnTheDashboardAndBackReturnsToIt() {
@@ -1064,6 +1070,22 @@ private func task(_ id: String, _ state: String, to assignee: String, base: Stri
     // the last team's line, folded, with no line under it: its screen is not picked again, which would undo a zoom
     let teamsOnly = model(Board(at: at, teams: board.teams, loose: []))
     #expect(teamArrowStep(up: false, selection: .team("t2"), model: teamsOnly, expanded: { $0 != "t2" }) == .stay)
+}
+
+@Test func aBotIsALineAboveTheTeams() {
+    let board = Board(at: at, teams: [team("t1", [worker("a")])], loose: [])
+    func shown(_ query: String) -> BoardModels {
+        boardModels(board: board, history: [], query: query, filter: .claude, historyLimit: 0, home: "/Users/me",
+                    bots: [BotLine(id: "b1", name: "아침 보고", paused: false), BotLine(id: "b2", name: "PR 감시", paused: true)])
+    }
+    let m = shown("").list
+    #expect(m.bots.map(\.id) == ["b1", "b2"])
+    func step(_ up: Bool, _ from: RowID) -> TeamArrowStep { teamArrowStep(up: up, selection: from, model: m, expanded: { _ in false }) }
+    #expect(step(false, .bot("b2")) == .to(.team("t1")) && step(true, .team("t1")) == .to(.bot("b2")))
+    #expect(step(false, .dashboard) == .list, "the list's own keys go from line to line")
+    #expect(shown("아침").list.bots.map(\.id) == ["b1"])
+    #expect(shown("아침").firstResult == .bot("b1"))
+    #expect(goneReason(.bot("b1")) != nil)
 }
 
 /// The user's request: a team's line counts no worker waiting for an answer; each worker's line still shows ✋, and

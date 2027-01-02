@@ -71,14 +71,16 @@ struct OutputsSummary: Encodable {
     }
 }
 
+let bots = BotStore()
+
 if args.contains("--count") {
-    let n = myTurnCount(await collect())
+    let n = myTurnCount(bots.withoutBots(await collect()).board)
     if n > 0 { print(n) }
 } else if args.contains("--once") {
-    try printJSON(await collect())
+    try printJSON(bots.withoutBots(await collect()).board)
 } else if args.contains("--history") {
     let limit = args.firstIndex(of: "--limit").flatMap { args.indices.contains($0 + 1) ? Int(args[$0 + 1]) : nil }
-    let history = await collectHistory(board: await collect())
+    let history = bots.withoutBots(await collectHistory(board: await collect()))
     try printJSON(limit.map { Array(history.prefix($0)) } ?? history)
 } else if let i = args.firstIndex(of: "--diff"), args.indices.contains(i + 1) {
     func fail(_ why: String) -> Never {

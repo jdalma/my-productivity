@@ -37,6 +37,7 @@ struct Proc {
     var transcript: String?
     var title: String
     var dialog: OpenDialog? = nil
+    var dialogOpen = false
     var backgroundCommand = false
     var promptedAt: String? = nil
     var leftTranscript: String? = nil
@@ -57,6 +58,7 @@ private func sessionFields(handle: String, agent: AgentKind, proc: Proc?, tmux: 
         lastUser: "", lastAssistant: "", termProgram: termProgram
     )
     s.dialog = proc?.dialog
+    s.dialogOpen = proc?.dialogOpen ?? false
     s.backgroundCommand = proc?.backgroundCommand ?? false
     s.promptedAt = proc?.promptedAt
     s.leftTranscript = proc?.leftTranscript
@@ -133,7 +135,7 @@ func join(teams: [TeamSeed], panes: [Pane], claude: [ClaudeRecord], codex: [Code
         let tmux = recorded ?? pane.map(tmuxOf)
         let title = pane?.title.nonEmpty ?? c.name.nonEmpty ?? ""
         let proc = Proc(pid: c.pid, cwd: c.cwd, startedAt: c.startedAt, status: c.status, since: c.since,
-                        transcript: c.transcript, title: title, dialog: c.dialog,
+                        transcript: c.transcript, title: title, dialog: c.dialog, dialogOpen: c.dialogOpen,
                         backgroundCommand: c.backgroundCommand, promptedAt: c.promptedAt, leftTranscript: c.leftTranscript)
         if claim(tmux, .claude, proc) { continue }
         loose.append(sessionFields(handle: handleOf(tmux, pid: c.pid), agent: .claude, proc: proc, tmux: tmux, title: title))
@@ -224,6 +226,8 @@ public struct Snapshot: Sendable {
     /// Why the board's teams are not all read this time, one line per failure: tmux or my-team's state folder (the
     /// previous board kept whole), a team's manifest (that team left out), a worker's mailbox (its last counts kept).
     public var myTeamError: String?
+    /// `board` is the one of an earlier read, kept whole: this read tells nothing of the sessions.
+    public var isPrevious = false
 }
 
 /// What one read alone does not tell of a worker: how many in a row found only a shell in its pane, and when its turn
@@ -262,7 +266,7 @@ private func turnBegan(_ s: Session, after last: Worker?) -> Double? {
 func snapshot(deps: CollectDeps, previous: Board? = nil, now: Date = Date()) -> Snapshot {
     let paneRead = deps.listPanes()
     let tmuxFailed = "tmux가 pane 목록에 답하지 않음" + (previous == nil ? "" : " · 직전 목록을 보입니다")
-    if paneRead == nil, let previous { return Snapshot(board: previous, myTeamError: tmuxFailed) }
+    if paneRead == nil, let previous { return Snapshot(board: previous, myTeamError: tmuxFailed, isPrevious: true) }
     let rows = deps.psSnapshot()
     let panes = paneRead ?? []
     var errors = paneRead == nil ? [tmuxFailed] : []
@@ -271,7 +275,7 @@ func snapshot(deps: CollectDeps, previous: Board? = nil, now: Date = Date()) -> 
         read = try deps.loadTeams(panes)
     } catch {
         warn("\(error)")
-        if let previous { return Snapshot(board: previous, myTeamError: "\(error) · 직전 목록을 보입니다") }
+        if let previous { return Snapshot(board: previous, myTeamError: "\(error) · 직전 목록을 보입니다", isPrevious: true) }
         errors.append("\(error)")
         read = []
     }

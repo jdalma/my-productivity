@@ -19,6 +19,7 @@ private func row(_ id: String, team: String?) -> LiveRow {
     #expect(pickEvent(from: Screen(.live("w")), to: Screen(.live("solo")), liveRows: rows) == .sessionOpened)
     #expect(pickEvent(from: Screen(.live("solo")), to: Screen(.history("/h.jsonl")), liveRows: rows) == .historyOpened)
     #expect(pickEvent(from: Screen(.history("/h.jsonl")), to: Screen(.dashboard), liveRows: rows) == .dashboardOpened)
+    #expect(pickEvent(from: Screen(.dashboard), to: Screen(.bot("b")), liveRows: rows) == .botOpened)
 
     #expect(pickEvent(from: Screen(.dashboard), to: Screen(.team("t")), liveRows: rows) == .workerOpened)
     #expect(pickEvent(from: Screen(.team("t")), to: Screen(.team("t")), liveRows: rows) == nil)

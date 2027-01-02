@@ -11,7 +11,7 @@ import TowerTestSupport
 // can kill it the way a killed app would.
 
 // TOWER_TEST_TMUX: another tmux to run these against (a newer one in a temp folder), the user's left as it is
-private let realTmux = ([ProcessInfo.processInfo.environment["TOWER_TEST_TMUX"]].compactMap { $0 }
+let realTmux = ([ProcessInfo.processInfo.environment["TOWER_TEST_TMUX"]].compactMap { $0 }
     + ["/opt/homebrew/bin/tmux", "/usr/local/bin/tmux", "/usr/bin/tmux"])
     .first { FileManager.default.isExecutableFile(atPath: $0) }
 
@@ -362,6 +362,10 @@ func aStaleSessionOfTheAppIsFoundByTheFormatTheAppReads() throws {
         app.end()
         try eventually("nobody is on team-ct") { server.clients().isEmpty }
         #expect(readStaleGroupSessions(tmux: server.tmux) == ["team-ct"])
+        try server.run(["new-session", "-d", "-s", "mine", "cat"])
+        try server.run(["new-session", "-d", "-s", "mine-ct", "cat"])
+        try server.run(["set-option", "-g", "@control-tower", "1"])
+        #expect(readStaleGroupSessions(tmux: server.tmux) == ["team-ct"], "a format reads the user's global option for a session without its own")
     }
 }
 
@@ -404,6 +408,8 @@ func theBoardReadsAUsersSessionThatSharesAWindowAndNotTheAppsOwn() throws {
         let panes = try #require(listPanes(tmux: server.tmux))
         #expect(Set(panes.map { "\($0.session) \($0.pane)" })
             == ["team %0", "team %1", "team %2", "team-ct %0", "team-ct %1", "team-ct %2", "team-ct %4", "user %3"])
+        try server.run(["set-option", "-g", "@control-tower", "1"])
+        #expect(Set(try #require(listPanes(tmux: server.tmux)).map(\.session)) == ["team", "team-ct", "user"])
     }
 }
 

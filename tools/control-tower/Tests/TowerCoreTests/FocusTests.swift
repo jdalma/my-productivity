@@ -45,17 +45,18 @@ private func fixtureBoard() throws -> Board { try JSONDecoder().decode(Board.sel
 }
 
 /// The read-only invariant: TowerCore never types into, ends, or runs focus on a session,
-/// and never goes through a shell. `select-*` may appear only as argv literals of planFocus and of the attach command,
-/// which selects the window and pane inside the app's own grouped session.
+/// and goes through a shell only for a bot's script, in its sandbox. `select-*` may appear only as argv literals of
+/// planFocus and of the attach command, which selects the window and pane inside the app's own grouped session.
 @Test func towerCoreNeverTypesIntoOrEndsASession() throws {
     let dir = URL(fileURLWithPath: #filePath).appending(path: "../../../Sources/TowerCore").standardizedFileURL
     let files = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)!
         .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
     #expect(files.count > 5)
     for f in files {
-        // tmux's own `-c`, the folder planResume's session starts in, is no shell's
+        // tmux's own `-c`, the folder planSession's session starts in, is no shell's
         let src = try String(contentsOf: f, encoding: .utf8)
-            .replacingOccurrences(of: #""new-session", "-d", "-s", name, "-c", s.workspace"#, with: "")
+            .replacingOccurrences(of: #""new-session", "-d", "-s", name, "-c", cwd"#, with: "")
+            .replacingOccurrences(of: #"[sandboxExec] + sandbox.arguments(work: work.path) + ["/bin/bash", file.path]"#, with: "")
         for banned in ["send-keys", "send-text", "kill-session", "kill-pane", "kill-server", "kill-window", "/bin/sh", "/bin/bash", "\"-c\""] {
             #expect(!src.contains(banned), "\(f.lastPathComponent) contains \(banned)")
         }

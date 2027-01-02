@@ -232,7 +232,7 @@ private func answer(_ status: Int32, _ stderr: String = "") -> ([String]) throws
     var d = deps()
     d.loadTeams = { _ in throw MyTeamError(description: "cannot read my-team state dir /x: boom") }
     let s = snapshot(deps: d, previous: previous)
-    #expect(s.board == previous)
+    #expect(s.board == previous && s.isPrevious)
     #expect(s.myTeamError?.contains("boom") == true)
 }
 

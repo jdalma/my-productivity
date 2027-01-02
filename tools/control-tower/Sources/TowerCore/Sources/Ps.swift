@@ -63,7 +63,7 @@ func procArgs(_ pid: Int) -> ProcArgs? {
     return parseProcArgs(Array(buf.prefix(size)))
 }
 
-private func kinfoProcs() -> [kinfo_proc] {
+func kinfoProcs() -> [kinfo_proc] {
     var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_ALL]
     let stride = MemoryLayout<kinfo_proc>.stride
     // ENOMEM: more processes started between sizing and reading than the slack covers; size again once

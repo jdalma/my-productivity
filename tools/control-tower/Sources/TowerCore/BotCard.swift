@@ -149,6 +149,8 @@ public func botRunRows(_ runs: [BotRun]) -> [BotRunRow] {
 public func botReportTitle(_ report: String) -> String? {
     report.split(whereSeparator: \.isNewline).lazy.map { line in
         let line = line.trimmingCharacters(in: .whitespaces)
+            // markdown takes the `2026. ` a date begins with for the number of a list, and drops it
+            .replacing(#/^([-+*>\s]*\d+)\./#, maxReplacements: 1) { "\($0.1)\\." }
         return (try? AttributedString(markdown: line)).map { String($0.characters) } ?? line
     }.first { !$0.isEmpty }
 }

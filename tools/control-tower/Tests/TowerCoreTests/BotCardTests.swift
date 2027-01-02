@@ -116,3 +116,8 @@ private func run(_ minute: Double, _ outcome: BotRun.Outcome, report: String? = 
     #expect(botReportTitle("- **부하 9.43**: `node`가 높다\n- 둘째") == "부하 9.43: node가 높다", "a notification shows no markdown")
     #expect(botReportTitle(" \n") == nil)
 }
+
+@Test(arguments: ["2026. 12. 31. 아침 보고", "12. 31. 아침 보고"], ["", "# ", "- ", "> ", "**"])
+func aReportsTitleKeepsTheDateItBeginsWith(title: String, mark: String) {
+    #expect(botReportTitle(mark + title + (mark == "**" ? mark : "") + "\n\n본문") == title)
+}

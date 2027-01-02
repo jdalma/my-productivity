@@ -50,14 +50,14 @@ final class BotTerminals {
         case .running, nil: return show(found, of: id)
         case .failed:
             show(found, of: id)
-            try? await FocusRunner.run([tmux + ["kill-session", "-t", "=" + name]], dryRun: dryRun)
+            try? await FocusRunner.run([tmux + ["kill-session", "-t", "=" + name]], timeout: 2, dryRun: dryRun)
         case .ended: break
         }
         states[id] = .opening
         do {
             let opening = try store.opening(id, fresh: fresh, guardProgram: guardProgram, projects: projects)
             try await FocusRunner.run([planSession([claude] + opening.arguments, name: name, cwd: store.folder(id), tmux: tmux)],
-                                      env: myTeamEnvironment(), dryRun: dryRun)
+                                      env: myTeamEnvironment(), timeout: 10, dryRun: dryRun)
             try store.opened(opening, of: id)
             show(await read(name), of: id)
         } catch {
@@ -66,6 +66,8 @@ final class BotTerminals {
     }
 
     func check(_ id: String) async {
+        // the app ended it, as idle or to delete the bot, and its screen is still there
+        if states[id] == nil { return await open(id) }
         guard case .running = states[id], let now = await read(botSessionName(id)), case .running = states[id] else { return }
         show(now, of: id)
     }

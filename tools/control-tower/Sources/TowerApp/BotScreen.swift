@@ -104,8 +104,7 @@ struct BotScreen: View {
             bots.look()
             reports.read(bot.id, from: bots.store)
             await terminals.open(bot.id)
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(1))
+            while (try? await Task.sleep(for: .seconds(1))) != nil {
                 // a report that comes while the user is in another app is still new
                 if NSApp.isActive { bots.sawReports(bot.id) }
                 bots.look()
